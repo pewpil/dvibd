@@ -7,7 +7,7 @@ This file is the authoritative source of repository-wide standards that must be 
 - `social/`: a standalone SolidStart app (self-contained backend, Node runtime).
 - `message/`: a standalone Next.js App Router app (self-contained backend, Node runtime).
 - `mail/`: a standalone Vite + Svelte 5 app (client-side SPA; Node tooling). Its backend (`mail/api`, port 3007) is planned but not yet scaffolded. See `mail/AGENTS.md`.
-- `cv/`: the personal CV site (React 19 + Vite, static SPA; Node tooling, port 3006). It carries its own git repository, and its content source is described in `cv/AGENTS.md`.
+- `cv/`: the personal CV site (React 19 + Vite, static SPA; Node tooling, port 3999). It carries its own git repository, and its content source is described in `cv/AGENTS.md`.
 - `pics/`: the image platform (PHP 8.3+, Laravel 13, Livewire 4, Blade, Flux UI, Tailwind 4; local port 3008). It owns its Laravel migrations and its own `dvibd_pics` PostgreSQL database. See `pics/AGENTS.md`.
 - `orm/`: shared Prisma schema, migrations, and generated clients (package `@dvibd/orm`). The Node apps are clients of this ORM; they do not define their own schema. `pics` is the deliberate exception: Laravel migrations own its schema.
 - `db/`: local test Postgres via docker-compose (see `db/AGENTS.md`).
@@ -308,6 +308,11 @@ This section holds persistent memory, learned rules, and calibration contexts ac
 - **Self-Contained Backend Ecosystems**: Both `social` and `message` maintain independent self-contained backends with their own auth routes, session tokens, and middleware. They never proxy or relay through `dvibd/api`.
 - **Database Centralization**: All apps share the single PostgreSQL instance in `db/`. The Node apps derive their Prisma clients from `orm/prisma/schema.prisma`; Pics owns its separate `dvibd_pics` database and its Laravel migrations.
 - **App Boundary**: The `social` app keeps messaging out of its own routes and links to the standalone `message` app from the side nav; all messaging functionality lives in `message`.
+
+### OpenCode Chat Agent
+- The built-in `build` agent is disabled in `.opencode/opencode.json`. A primary `chat` agent replaces it and inherits the session model rather than fixing one.
+- `chat` has `steps: 1` and denies every tool permission. It answers from the conversation context without reading files or taking actions.
+- `.opencode/plugins/chat-context/index.ts` removes assistant messages whose `agent` is `chat` from the `context`, `compaction`, `generate`, and `title` hooks. The replies stay in the session transcript, but no model receives them as history. Only assistant replies are filtered; the user questions remain in context.
 
 ### FigCraft MCP
 - **Local server.** `mcp.servers.figcraft` uses `{env:HOME}/.local/bin/figcraft-cli mcp` over stdio. It is headless: an in-process engine with one untitled document and the CPU renderer, no window. File access is confined to the repository, with `--automation-read-root` and `--automation-write-root` set to `{env:HOME}/Projects/dvibd`. `{env:VAR}` is OpenCode's config substitution form; `$HOME` and `~` literals are not expanded.

@@ -26,7 +26,7 @@ if [[ -z "$RUN_PATH" ]]; then
 fi
 SETPRIV_BIN="$(command -v setpriv 2>/dev/null || true)"
 
-APP_NAMES=(db dvibd-api dvibd-gui mail-gui social message)
+APP_NAMES=(db dvibd-api dvibd-gui mail-gui social message pics cv)
 
 declare -A APP_DIR=(
   ["db"]="db"
@@ -35,6 +35,8 @@ declare -A APP_DIR=(
   ["mail-gui"]="mail/gui"
   ["social"]="social"
   ["message"]="message"
+  ["pics"]="pics"
+  ["cv"]="cv"
 )
 
 declare -A APP_PORT=(
@@ -44,6 +46,8 @@ declare -A APP_PORT=(
   ["mail-gui"]="3006"
   ["social"]="3003"
   ["message"]="3005"
+  ["pics"]="3008"
+  ["cv"]="3999"
 )
 
 declare -A APP_LABEL=(
@@ -53,6 +57,8 @@ declare -A APP_LABEL=(
   ["mail-gui"]="Svelte GUI"
   ["social"]="SolidStart"
   ["message"]="Next.js"
+  ["pics"]="Laravel"
+  ["cv"]="React GUI"
 )
 
 declare -A APP_CMD=(
@@ -62,6 +68,8 @@ declare -A APP_CMD=(
   ["mail-gui"]="npm run dev"
   ["social"]="npm run dev"
   ["message"]="npm run dev"
+  ["pics"]="composer dev"
+  ["cv"]="npm run dev"
 )
 
 usage() {
@@ -80,6 +88,8 @@ flags
   --mail-gui     mail/gui, npm run dev                 port 3006
   --social       social, npm run dev                   port 3003
   --message      message, npm run dev                  port 3005
+  --pics         pics, composer dev                    port 3008
+  --cv           cv, npm run dev                       port 3999
   --all          every app listed above
 
 The dvibd and mail prefixes keep the workspace scoped apps distinct
@@ -93,6 +103,7 @@ started as the invoking user. Use sudo only for the database service.
 
 examples
   ./exec on --dvibd-api --dvibd-gui
+  ./exec on --pics --cv
   ./exec on
   ./exec off
   ./exec off --message
@@ -179,6 +190,8 @@ prepare_app_cache() {
     social) cache="$ROOT/social/node_modules/.vite" ;;
     dvibd-gui) cache="$ROOT/dvibd/gui/node_modules/.vite" ;;
     mail-gui) cache="$ROOT/mail/gui/node_modules/.vite" ;;
+    pics) cache="$ROOT/pics/node_modules/.vite" ;;
+    cv) cache="$ROOT/cv/node_modules/.vite" ;;
     *) return 0 ;;
   esac
   if [[ ! -e "$cache" ]]; then
@@ -391,7 +404,7 @@ stop_untracked() {
   local use_group=0
   if [[ -n "$live_pgid" && -n "$leader_cwd" && "$leader_cwd" == "$ROOT/${APP_DIR[$app]}"* ]]; then
     case "$leader_args" in
-      *npm* | *next* | *vite* | *deno* | *node*) use_group=1 ;;
+      *npm* | *next* | *vite* | *deno* | *node* | *composer* | *php*) use_group=1 ;;
     esac
   fi
 
@@ -515,6 +528,8 @@ resolve_targets() {
       --mail-gui) wanted[mail-gui]=1 ;;
       --social) wanted[social]=1 ;;
       --message) wanted[message]=1 ;;
+      --pics) wanted[pics]=1 ;;
+      --cv) wanted[cv]=1 ;;
       *) printf 'exec: unknown flag %s\n\n' "$arg" >&2; usage >&2; return 2 ;;
     esac
   done
