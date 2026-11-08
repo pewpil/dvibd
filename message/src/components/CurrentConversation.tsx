@@ -20,6 +20,9 @@ import style from "../styles/components/CurrentConversation.module.css";
 interface CurrentConversationProps {
   conversation: ConversationDTO;
   messages: MessageDTO[];
+  loaded: boolean;
+  focusRequest: number | null;
+  onFocusHandled?: () => void;
   onSendMessage: (text: string, uploadIds: string[]) => Promise<boolean>;
   onToggleInfo?: () => void;
 }
@@ -170,7 +173,15 @@ export default function CurrentConversation(
       return;
     }
     element.scrollTop = element.scrollHeight;
-  }, [props.messages]);
+  }, [props.messages, props.loaded]);
+
+  useEffect((): void => {
+    if (!props.loaded || props.focusRequest === null) {
+      return;
+    }
+    inputRef.current?.focus();
+    props.onFocusHandled?.();
+  }, [props.focusRequest, props.loaded, props.onFocusHandled]);
 
   const handleInputChange = (
     event: ChangeEvent<HTMLTextAreaElement>,
@@ -271,6 +282,32 @@ export default function CurrentConversation(
           : "Offline";
 
   const separator: string = separatorLabel(props.messages);
+  const isDirect: boolean = props.conversation.type === "direct";
+  const directHandle: string =
+    props.conversation.handle.length > 0
+      ? props.conversation.handle
+      : props.conversation.title;
+  const visibleHandle: string =
+    isDirect && props.conversation.handle.length > 0
+      ? props.conversation.handle
+      : "";
+  const showDirectPrompt: boolean =
+    props.loaded &&
+    props.messages.length === 0 &&
+    isDirect &&
+    props.conversation.handle.length > 0;
+  const showEmptyStream: boolean =
+    props.loaded &&
+    props.messages.length === 0 &&
+    (!isDirect || props.conversation.handle.length === 0);
+  const showSeparator: boolean = props.loaded && separator.length > 0;
+  const streamStatusText: string = !props.loaded
+    ? "Loading messages."
+    : props.messages.length > 0
+      ? ""
+      : isDirect && props.conversation.handle.length > 0
+        ? `You haven't messaged @${directHandle} before. Say hello to start the conversation.`
+        : "No messages yet.";
 
   return (
     <section id={style.current} ref={rootRef}>
@@ -287,6 +324,11 @@ export default function CurrentConversation(
           />
           <div id={style.headerDetails}>
             <h2 id={style.headerTitle}>{props.conversation.title}</h2>
+            {visibleHandle.length > 0 ? (
+              <span id={style.headerHandle} title={`@${visibleHandle}`}>
+                @{visibleHandle}
+              </span>
+            ) : null}
             <span id={style.headerSubtitle}>{subtitleText}</span>
           </div>
         </div>
@@ -369,87 +411,108 @@ export default function CurrentConversation(
         </div>
       </header>
 
-      <section id={style.messageStream}>
-        {separator.length > 0 ? (
+      <section
+        id={style.messageStream}
+        aria-labelledby={style.headerTitle}
+      >
+        <p id={style.streamStatus} role="status">
+          {streamStatusText}
+        </p>
+        {showSeparator ? (
           <div id={style.dateSeparator}>
             <time id={style.dateText}>{separator}</time>
           </div>
         ) : null}
-        <ol id={style.messageList}>
-          {props.messages.map((msg: MessageDTO): ReactNode => {
-            const isOutgoing: boolean = msg.isOutgoing;
-            const itemClass: string = isOutgoing
-              ? style.outgoing
-              : style.incoming;
-            const label: string = receiptLabel(msg.status);
+        {props.loaded ? (
+          <ol id={style.messageList}>
+            {props.messages.map((msg: MessageDTO): ReactNode => {
+              const isOutgoing: boolean = msg.isOutgoing;
+              const itemClass: string = isOutgoing
+                ? style.outgoing
+                : style.incoming;
+              const label: string = receiptLabel(msg.status);
 
-            return (
-              <li key={msg.id} id={style.messageItem} className={itemClass}>
-                {!isOutgoing ? (
-                  <img
-                    id={style.senderAvatar}
-                    src={msg.senderAvatar}
-                    alt={msg.senderName}
-                  />
-                ) : null}
-                <article id={style.bubbleContainer}>
-                  {!isOutgoing && props.conversation.type === "channel" ? (
-                    <span id={style.senderName}>{msg.senderName}</span>
+              return (
+                <li key={msg.id} id={style.messageItem} className={itemClass}>
+                  {!isOutgoing ? (
+                    <img
+                      id={style.senderAvatar}
+                      src={msg.senderAvatar}
+                      alt={msg.senderName}
+                    />
                   ) : null}
-                  {msg.attachments.length > 0 ? (
-                    <ul id={style.attachmentList}>
-                      {msg.attachments.map(
-                        (attachment: MessageAttachmentDTO): ReactNode =>
-                          renderAttachment(attachment),
-                      )}
-                    </ul>
-                  ) : msg.mediaUrl ? (
-                    <div id={style.mediaAttachment}>
-                      <img
-                        id={style.mediaImage}
-                        src={msg.mediaUrl}
-                        alt={msg.mediaName ?? "Attachment"}
-                      />
-                      {msg.mediaName ? (
-                        <span id={style.mediaName}>{msg.mediaName}</span>
+                  <article id={style.bubbleContainer}>
+                    {!isOutgoing && props.conversation.type === "channel" ? (
+                      <span id={style.senderName}>{msg.senderName}</span>
+                    ) : null}
+                    {msg.attachments.length > 0 ? (
+                      <ul id={style.attachmentList}>
+                        {msg.attachments.map(
+                          (attachment: MessageAttachmentDTO): ReactNode =>
+                            renderAttachment(attachment),
+                        )}
+                      </ul>
+                    ) : msg.mediaUrl ? (
+                      <div id={style.mediaAttachment}>
+                        <img
+                          id={style.mediaImage}
+                          src={msg.mediaUrl}
+                          alt={msg.mediaName ?? "Attachment"}
+                        />
+                        {msg.mediaName ? (
+                          <span id={style.mediaName}>{msg.mediaName}</span>
+                        ) : null}
+                      </div>
+                    ) : null}
+                    {msg.content.trim().length > 0 ? (
+                      <p id={style.messageText}>{msg.content}</p>
+                    ) : null}
+                    <div id={style.metaRow}>
+                      <time id={style.messageTime}>{msg.timestamp}</time>
+                      {isOutgoing ? (
+                        <span
+                          id={style.receiptIcon}
+                          className={
+                            msg.status === "read" ? style.receiptRead : undefined
+                          }
+                          role="img"
+                          aria-label={label}
+                          title={label}
+                        >
+                          <svg
+                            xmlns="http://www.w3.org/2000/svg"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          >
+                            <polyline points="20 6 9 17 4 12" />
+                          </svg>
+                        </span>
                       ) : null}
                     </div>
-                  ) : null}
-                  {msg.content.trim().length > 0 ? (
-                    <p id={style.messageText}>{msg.content}</p>
-                  ) : null}
-                  <div id={style.metaRow}>
-                    <time id={style.messageTime}>{msg.timestamp}</time>
-                    {isOutgoing ? (
-                      <span
-                        id={style.receiptIcon}
-                        className={
-                          msg.status === "read" ? style.receiptRead : undefined
-                        }
-                        role="img"
-                        aria-label={label}
-                        title={label}
-                      >
-                        <svg
-                          xmlns="http://www.w3.org/2000/svg"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        >
-                          <polyline points="20 6 9 17 4 12" />
-                        </svg>
-                      </span>
-                    ) : null}
-                  </div>
-                </article>
-              </li>
-            );
-          })}
-        </ol>
-        {props.messages.length === 0 ? (
+                  </article>
+                </li>
+              );
+            })}
+          </ol>
+        ) : null}
+        {props.loaded ? null : (
+          <p id={style.emptyStream}>Loading messages...</p>
+        )}
+        {showDirectPrompt ? (
+          <div id={style.newConversation}>
+            <h3 id={style.newConversationTitle}>
+              {`You haven't messaged @${directHandle} before.`}
+            </h3>
+            <p id={style.newConversationText}>
+              Say hello to start the conversation.
+            </p>
+          </div>
+        ) : null}
+        {showEmptyStream ? (
           <p id={style.emptyStream}>No messages yet. Say hello.</p>
         ) : null}
       </section>

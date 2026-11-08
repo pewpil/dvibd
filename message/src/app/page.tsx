@@ -8,12 +8,14 @@ import CurrentConversation from "../components/CurrentConversation";
 import ConversationInfo from "../components/ConversationInfo";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import {
+  createDirectConversation,
   fetchInfo,
   fetchMessages,
   fetchWorkspace,
   joinConversation,
   leaveConversation,
   markRead,
+  searchUsers,
   sendMessage,
   setMute,
 } from "../lib/chatApi";
@@ -21,11 +23,13 @@ import {
   useConversationEvents,
   type ReceiptUpdate,
 } from "../hooks/useConversationEvents";
+import { SEARCH_TABS } from "../types/message";
 import type {
   CommunityDTO,
   ConversationDTO,
   ConversationInfoDTO,
   MessageDTO,
+  MessageUserDTO,
   MessagesResponse,
   WorkspaceDTO,
 } from "../types/message";
@@ -140,13 +144,24 @@ export default function MessagePage(): ReactNode {
   const [info, setInfo] = useState<ConversationInfoDTO | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [activeTab, setActiveTab] = useState<string>("All");
+  const [people, setPeople] = useState<MessageUserDTO[]>([]);
+  const [peopleLoading, setPeopleLoading] = useState<boolean>(false);
+  const [peopleError, setPeopleError] = useState<string | null>(null);
+  const [personPending, setPersonPending] = useState<string | null>(null);
+  const [focusRequest, setFocusRequest] = useState<{
+    id: string;
+    token: number;
+  } | null>(null);
+  const [openedStatus, setOpenedStatus] = useState<string>("");
   const [infoOpen, setInfoOpen] = useState<boolean>(false);
   const [activeSource, setActiveSource] = useState<string>(DIRECT_SOURCE);
   const [panelOpen, setPanelOpen] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState<number>(0);
-  const [threadLoaded, setThreadLoaded] = useState<boolean>(false);
+  const [loadedConversationId, setLoadedConversationId] = useState<string | null>(
+    null,
+  );
   const wideLayout: boolean = useMediaQuery("(min-width: 60em)");
   const desktopLayout: boolean = useMediaQuery("(min-width: 75em)");
   const panelCloseRef = useRef<HTMLButtonElement | null>(null);
@@ -158,6 +173,9 @@ export default function MessagePage(): ReactNode {
     activeConversationId,
   );
   const activeJoined: boolean = activeConversation?.joined ?? false;
+  const threadLoaded: boolean =
+    activeConversationId !== null &&
+    loadedConversationId === activeConversationId;
   const lastMessageCreatedAt: string | null =
     messages.length > 0 ? messages[messages.length - 1].createdAt : null;
   const communities: CommunityDTO[] = workspace?.communities ?? [];
@@ -172,7 +190,10 @@ export default function MessagePage(): ReactNode {
     activeSource === DIRECT_SOURCE
       ? "Messages"
       : (activeCommunity?.name ?? "Channels");
-  const listTabs: string[] = ["All", "Unread"];
+  const searchActive: boolean =
+    searchQuery.trim().replace(/^@/, "").trim().length > 0;
+  const listTabs: string[] = searchActive ? [...SEARCH_TABS] : ["All", "Unread"];
+  const activeListTab: string = listTabs.includes(activeTab) ? activeTab : "All";
 
   useEffect((): (() => void) => {
     let cancelled: boolean = false;
@@ -216,8 +237,59 @@ export default function MessagePage(): ReactNode {
   }, [reloadKey]);
 
   useEffect((): (() => void) => {
+    if (!searchActive) {
+      setPeople([]);
+      setPeopleLoading(false);
+      setPeopleError(null);
+      return (): void => {};
+    }
+    setPeople([]);
+    setPeopleLoading(true);
+    setPeopleError(null);
+    const controller: AbortController = new AbortController();
+    const timer: ReturnType<typeof setTimeout> = setTimeout((): void => {
+      void (async (): Promise<void> => {
+        try {
+          const users: MessageUserDTO[] = await searchUsers(
+            searchQuery.trim(),
+            controller.signal,
+          );
+          if (controller.signal.aborted) {
+            return;
+          }
+          setPeople(users);
+        } catch (cause: unknown) {
+          if (controller.signal.aborted) {
+            return;
+          }
+          setPeople([]);
+          setPeopleError(
+            cause instanceof TypeError
+              ? "Could not search people. Try again."
+              : errorMessage(cause),
+          );
+        } finally {
+          if (!controller.signal.aborted) {
+            setPeopleLoading(false);
+          }
+        }
+      })();
+    }, 250);
+    return (): void => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [searchActive, searchQuery]);
+
+  useEffect((): (() => void) => {
     const id: string | null = activeConversationId;
-    setThreadLoaded(false);
+    setLoadedConversationId(null);
+    setFocusRequest(
+      (current: { id: string; token: number } | null): {
+        id: string;
+        token: number;
+      } | null => (current !== null && current.id === id ? current : null),
+    );
     if (id === null || !activeJoined) {
       setMessages([]);
       setInfo(null);
@@ -225,7 +297,6 @@ export default function MessagePage(): ReactNode {
     }
     setMessages([]);
     setInfo(null);
-    setThreadLoaded(false);
     let cancelled: boolean = false;
     void (async (): Promise<void> => {
       try {
@@ -239,7 +310,7 @@ export default function MessagePage(): ReactNode {
         }
         setMessages(thread.messages);
         setInfo(details);
-        setThreadLoaded(true);
+        setLoadedConversationId(id);
         await markRead(id).catch((): void => undefined);
         if (cancelled) {
           return;
@@ -255,6 +326,12 @@ export default function MessagePage(): ReactNode {
         setError(errorMessage(cause));
         setMessages([]);
         setInfo(null);
+        setFocusRequest(
+          (current: { id: string; token: number } | null): {
+            id: string;
+            token: number;
+          } | null => (current !== null && current.id === id ? null : current),
+        );
       }
     })();
     return (): void => {
@@ -291,6 +368,50 @@ export default function MessagePage(): ReactNode {
     if (!wideLayout) {
       setPanelOpen(false);
       triggerRefs.current.get(activeSource)?.focus();
+    }
+  };
+
+  const handleSearchChange = (query: string): void => {
+    const wasActive: boolean =
+      searchQuery.trim().replace(/^@/, "").trim().length > 0;
+    const willBeActive: boolean =
+      query.trim().replace(/^@/, "").trim().length > 0;
+    setSearchQuery(query);
+    if (wasActive !== willBeActive) {
+      setActiveTab(SEARCH_TABS[0]);
+    }
+  };
+
+  const handleSelectPerson = async (person: MessageUserDTO): Promise<void> => {
+    if (personPending !== null) {
+      return;
+    }
+    setPersonPending(person.id);
+    setPeopleError(null);
+    try {
+      const conversationId: string = await createDirectConversation(
+        person.handle,
+      );
+      const next: WorkspaceDTO = await fetchWorkspace();
+      setWorkspace(next);
+      setActiveSource(DIRECT_SOURCE);
+      setActiveTab("All");
+      setSearchQuery("");
+      setActiveConversationId(conversationId);
+      setInfoOpen(false);
+      setOpenedStatus(
+        `Conversation with ${person.name} (@${person.handle}) opened.`,
+      );
+      if (wideLayout) {
+        setFocusRequest({ id: conversationId, token: Date.now() });
+      } else {
+        setPanelOpen(false);
+        triggerRefs.current.get(DIRECT_SOURCE)?.focus();
+      }
+    } catch (cause: unknown) {
+      setPeopleError(errorMessage(cause));
+    } finally {
+      setPersonPending(null);
     }
   };
 
@@ -433,6 +554,10 @@ export default function MessagePage(): ReactNode {
     triggerRefs.current.get(activeSource)?.focus();
   }, [activeSource]);
 
+  const handleFocusHandled = useCallback((): void => {
+    setFocusRequest(null);
+  }, []);
+
   const handleSelectSource = (source: string): void => {
     if (activeSource !== source) {
       setError(null);
@@ -553,6 +678,13 @@ export default function MessagePage(): ReactNode {
       <CurrentConversation
         conversation={activeConversation}
         messages={messages}
+        loaded={threadLoaded}
+        focusRequest={
+          focusRequest !== null && focusRequest.id === activeConversation.id
+            ? focusRequest.token
+            : null
+        }
+        onFocusHandled={handleFocusHandled}
         onSendMessage={handleSendMessage}
         onToggleInfo={handleToggleInfo}
       />
@@ -596,6 +728,9 @@ export default function MessagePage(): ReactNode {
 
   return (
     <main id={style.messageLayout}>
+      <p id={style.announcer} role="status">
+        {openedStatus}
+      </p>
       <AppRail
         communities={communities}
         activeSource={activeSource}
@@ -620,11 +755,16 @@ export default function MessagePage(): ReactNode {
             activeId={activeConversationId}
             onSelectConversation={handleSelectConversation}
             searchQuery={searchQuery}
-            onSearchChange={setSearchQuery}
-            activeTab={activeTab}
+            onSearchChange={handleSearchChange}
+            activeTab={activeListTab}
             onTabChange={setActiveTab}
             title={listTitle}
             tabs={listTabs}
+            people={people}
+            peopleLoading={peopleLoading}
+            peopleError={peopleError}
+            pendingPersonId={personPending}
+            onSelectPerson={handleSelectPerson}
             onClose={closePanel}
             closeButtonRef={panelCloseRef}
           />

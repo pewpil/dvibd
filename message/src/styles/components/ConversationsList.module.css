@@ -111,6 +111,12 @@ section#conversations {
       border: 1px solid var(--line);
       border-radius: var(--radius-control);
       background: transparent;
+      transition: border-color var(--duration-quick) ease, box-shadow var(--duration-quick) ease;
+
+      &:focus-within {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 2px var(--accent-soft);
+      }
 
       > svg {
         width: 16px;
@@ -133,9 +139,10 @@ section#conversations {
       }
     }
 
-    > nav#filterTabs {
+    > div#filterTabs {
       width: 100%;
       display: flex;
+      flex-wrap: wrap;
       gap: 0.25rem;
 
       > button.tabItem {
@@ -170,7 +177,8 @@ section#conversations {
     }
   }
 
-  > ul#conversationsList {
+  > ul#conversationsList,
+  > section#searchGroup > ul#conversationsList {
     width: 100%;
     flex: none;
     margin-top: 0.5rem;
@@ -191,6 +199,10 @@ section#conversations {
         cursor: pointer;
         text-align: left;
         transition: background var(--duration-quick) ease;
+
+        &[aria-disabled="true"] {
+          cursor: progress;
+        }
 
         &:hover {
           background: var(--wash);
@@ -261,10 +273,32 @@ section#conversations {
               text-overflow: ellipsis;
             }
 
+            > span#conversationHandle {
+              max-width: 40%;
+              min-width: 0;
+              flex-shrink: 0;
+              font-size: 0.75rem;
+              color: var(--ink-soft);
+              white-space: nowrap;
+              overflow: hidden;
+              text-overflow: ellipsis;
+            }
+
             > time#conversationTimestamp {
               font-size: 0.75rem;
               color: var(--ink-soft);
               flex-shrink: 0;
+            }
+
+            > span#personHandle {
+              max-width: 40%;
+              min-width: 0;
+              flex: 0 1 auto;
+              font-size: 0.75rem;
+              color: var(--ink-soft);
+              white-space: nowrap;
+              overflow: hidden;
+              text-overflow: ellipsis;
             }
           }
 
@@ -320,6 +354,67 @@ section#conversations {
       }
     }
   }
+
+  > section#searchGroup {
+    width: 100%;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+
+    > h2#peopleHeading,
+    > h2#messagesHeading {
+      padding: 0.5rem 0.625rem 0.25rem;
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: var(--ink-soft);
+    }
+
+    > ul#conversationsList {
+      margin-top: 0;
+    }
+  }
+
+  > p#searchStatus,
+  > p#searchError,
+  > p#searchEmpty,
+  > section#searchGroup > p#searchStatus,
+  > section#searchGroup > p#searchError,
+  > section#searchGroup > p#searchEmpty {
+    width: 100%;
+    margin: 0;
+    padding: 0.5rem 0.625rem;
+    font-size: 0.8125rem;
+    color: var(--ink-soft);
+  }
+
+  > p#searchError,
+  > section#searchGroup > p#searchError {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  > p#searchResultStatus {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+:global(div#app[data-theme="dark"]) section#conversations > header#conversationsHeader > div#filterTabs > button.activeTab {
+  color: #16181f;
+}
+
+@media (prefers-color-scheme: dark) {
+  :global(div#app:not([data-theme="light"])) section#conversations > header#conversationsHeader > div#filterTabs > button.activeTab {
+    color: #16181f;
+  }
 }
 
 @media (min-width: 60em) {
@@ -349,7 +444,7 @@ section#conversations {
         padding: min(0.5rem, 2vw) min(0.625rem, 2.5vw);
       }
 
-      > nav#filterTabs {
+      > div#filterTabs {
         > button.tabItem,
         > button.activeTab {
           padding: min(0.4rem, 1.5vw) min(0.25rem, 1vw);
@@ -357,7 +452,8 @@ section#conversations {
       }
     }
 
-    > ul#conversationsList > li#conversationItem > button#conversationButton {
+    > ul#conversationsList > li#conversationItem > button#conversationButton,
+    > section#searchGroup > ul#conversationsList > li#conversationItem > button#conversationButton {
       gap: min(0.75rem, 3vw);
       padding: min(0.6rem, 2.5vw) min(0.625rem, 2.5vw);
 

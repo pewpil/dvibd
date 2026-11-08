@@ -6,7 +6,7 @@ Repository-wide standards and instructions live in the repository root `AGENTS.m
 - `pics` is the dvibd image platform: upload, store, organise, and browse pictures, photos, and images.
 - Stack: PHP 8.3+ (local PHP 8.5), Laravel 13.40, Livewire 4.4, Blade, Flux UI 2, Fortify, Pest 5, Larastan level 7, Pint, Vite Plus, and Tailwind CSS 4.
 - This is the repository's only PHP workspace. Do not apply the Node typecheck matrix commands to it; use `composer types:check`.
-- The scaffold is the Livewire starter kit baseline. It does not yet contain image domain models, upload handling, derivative generation, or gallery screens.
+- The scaffold is the Livewire starter kit baseline. The home page renders the placeholder Photos shell: the app navbar plus a static gallery grid built from real asset files, without image domain models, upload handling, derivative generation, or data-backed galleries yet.
 
 ## Commands
 - Install dependencies: `composer install && npm install`
@@ -50,7 +50,8 @@ Repository-wide standards and instructions live in the repository root `AGENTS.m
 
 ## Styling
 - Pics uses the Livewire starter kit's Tailwind 4 and Flux UI components. This is a scoped exception to the CSS Module and mirrored-file rules in the root `AGENTS.md` GUI Standards: Blade and Livewire have no CSS Module pipeline, and Flux ships its own component styles.
-- Keep long-lived design tokens in `resources/css/app.css`. Keep page-specific styling in the Blade and Livewire components that own it.
+- `resources/css/app.css` carries the Indigo dusk token system copied from `social` and `message`: `--bg`, `--surface`, `--surface-strong`, `--ink`, `--ink-soft`, `--line`, `--wash`, `--accent`, `--accent-strong`, `--accent-soft`, `--accent-ink`, the radius and blur tokens, and their reduced-transparency and no-backdrop fallbacks. Dark mode keys on the `.dark` class that Flux's appearance script applies.
+- Typography matches the other dvibd apps: Rethink Sans Variable for body text and Lexend Variable for headings, through the same `@fontsource-variable` packages. Keep page-specific styling in the Blade and Livewire components that own it.
 - The repository's semantic HTML, keyboard operation, focus visibility, reduced motion, and color contrast requirements still apply.
 - Do not apply the SolidJS, React, or Svelte framework idioms to Pics. Laravel, Livewire, and Blade conventions win here.
 
@@ -59,6 +60,8 @@ Repository-wide standards and instructions live in the repository root `AGENTS.m
 - `app/Livewire/` contains Livewire components and actions.
 - `app/Models/` contains Eloquent models.
 - `resources/views/` contains Blade views. `resources/views/pages/` holds the page-level Livewire views used by `routes/settings.php`.
+- `resources/views/components/app-navbar.blade.php` is the top bar used at the top of the public home page: the brand and the upload, help-and-feedback, and settings cluster float on the page background, and only the nav is the glass pill containing the explore-style search plus the Photos and Albums links.
+- `public/images/` holds the placeholder gallery artwork: the five message community tiles used once each plus `social-cover.svg` repeated, pixel copies of `message/public/community-*.svg` and `social/public/profile-cover.svg`. When real uploads exist this directory stops feeding the gallery.
 - `routes/web.php` holds public and authenticated application routes.
 - `routes/settings.php` holds the Fortify and settings routes.
 - `database/migrations/` is owned by Laravel and is the Pics schema source of truth.

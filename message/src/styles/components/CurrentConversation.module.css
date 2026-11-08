@@ -70,6 +70,16 @@ section#current {
           text-overflow: ellipsis;
         }
 
+        > span#headerHandle {
+          font-size: 0.785rem;
+          color: var(--ink-soft);
+          font-weight: 500;
+          min-width: 0;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+
         > span#headerSubtitle {
           font-size: 0.785rem;
           color: var(--success);
@@ -142,6 +152,42 @@ section#current {
       text-align: center;
       font-size: 0.85rem;
       color: var(--ink-soft);
+    }
+
+    > p#streamStatus {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: -1px;
+      padding: 0;
+      border: 0;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    > div#newConversation {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 1rem 0.5rem;
+      text-align: center;
+
+      > h3#newConversationTitle {
+        font-family: var(--font-body);
+        font-size: 0.95rem;
+        font-weight: 600;
+        color: var(--ink);
+        overflow-wrap: anywhere;
+      }
+
+      > p#newConversationText {
+        font-size: 0.85rem;
+        color: var(--ink-soft);
+      }
     }
 
     > ol#messageList {
@@ -560,6 +606,11 @@ section#current {
         resize: none;
         overflow-y: auto;
         word-break: break-word;
+
+        &:focus-visible {
+          outline: 2px solid var(--accent);
+          outline-offset: -2px;
+        }
 
         &::placeholder {
           color: var(--ink-soft);

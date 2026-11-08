@@ -2,6 +2,7 @@ import type {
   ConversationDTO,
   ConversationInfoDTO,
   MessageDTO,
+  MessageUserDTO,
   MessagesResponse,
   UploadDTO,
   WorkspaceDTO,
@@ -27,6 +28,10 @@ interface ConversationEnvelope {
 
 interface DirectEnvelope {
   conversationId: string;
+}
+
+interface UsersEnvelope {
+  users: MessageUserDTO[];
 }
 
 async function toError(response: Response): Promise<Error> {
@@ -127,6 +132,17 @@ export async function createDirectConversation(
     },
   );
   return envelope.conversationId;
+}
+
+export async function searchUsers(
+  query: string,
+  signal?: AbortSignal,
+): Promise<MessageUserDTO[]> {
+  const envelope: UsersEnvelope = await requestJson<UsersEnvelope>(
+    `/api/users?query=${encodeURIComponent(query)}`,
+    { signal: signal },
+  );
+  return envelope.users;
 }
 
 export async function uploadFile(file: File): Promise<UploadDTO> {

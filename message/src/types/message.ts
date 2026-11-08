@@ -1,5 +1,8 @@
 export type PresenceStatus = "online" | "offline" | "idle";
 
+export const SEARCH_TABS = ["All", "People", "Messages"] as const;
+export type SearchTab = (typeof SEARCH_TABS)[number];
+
 export interface MessageUserDTO {
   id: string;
   name: string;
@@ -23,6 +26,7 @@ export interface ConversationDTO {
   id: string;
   type: "direct" | "channel";
   title: string;
+  handle: string;
   avatar: string;
   subtitle: string;
   communityId: string | null;

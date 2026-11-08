@@ -170,6 +170,10 @@ function toConversationDTO(
     lastSenderName: string;
     timestamp: string;
   } = lastMessageFields(conversation, userId);
+  const handle: string =
+    conversation.kind === "DIRECT"
+      ? other?.username ?? ""
+      : conversation.slug ?? "";
 
   return {
     id: conversation.id,
@@ -180,6 +184,7 @@ function toConversationDTO(
           ? "Direct message"
           : displayNameOf(other)
         : `#${conversation.title ?? conversation.slug ?? "channel"}`,
+    handle: handle,
     avatar:
       conversation.kind === "DIRECT"
         ? other === null
@@ -541,4 +546,37 @@ export async function createDirectConversation(
     ),
   );
   return conversation.id;
+}
+
+export async function searchUsers(
+  viewerId: string,
+  query: string,
+): Promise<MessageUserDTO[]> {
+  const term: string = query.trim().replace(/^@/, "").trim();
+  if (term.length === 0) {
+    return [];
+  }
+  const where: Prisma.UserWhereInput = {
+    id: { not: viewerId },
+    AND: [
+      { blocks: { none: { blockedId: viewerId } } },
+      { blockedBy: { none: { blockerId: viewerId } } },
+      {
+        OR: [
+          { username: { contains: term, mode: "insensitive" } },
+          { displayName: { contains: term, mode: "insensitive" } },
+          { headline: { contains: term, mode: "insensitive" } },
+          { bio: { contains: term, mode: "insensitive" } },
+        ],
+      },
+    ],
+  };
+  const rows: Prisma.UserGetPayload<{
+    select: typeof PARTICIPANT_USER_SELECT;
+  }>[] = await prisma.user.findMany({
+    where: where,
+    select: PARTICIPANT_USER_SELECT,
+    orderBy: { username: "asc" },
+  });
+  return rows.map((row): MessageUserDTO => toMessageUser(row));
 }
