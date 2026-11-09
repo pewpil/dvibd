@@ -1,9 +1,11 @@
 import { A } from "@solidjs/router";
-import { Show, type JSX } from "solid-js";
+import { createSignal, Show, type JSX } from "solid-js";
 import Header from "./Header";
+import EditComposer from "./EditComposer";
 import Actions from "./Actions";
 import MediaPlaceholder from "./MediaPlaceholder";
 import { postPath } from "../../../lib/postPath";
+import { useAuth } from "../../../contexts/AuthContext";
 import type { PostCard } from "../../../types/social";
 import style from "../../../styles/components/(home)/post/Post.module.css";
 
@@ -21,11 +23,22 @@ interface PostProps {
   like: number;
   liked: boolean;
   save: number;
+  edited?: boolean;
   permalink?: boolean;
   onOpen?: () => boolean | void;
 }
 
 export default function Post(props: PostProps): JSX.Element {
+  const { user } = useAuth();
+  const [editing, setEditing] = createSignal<boolean>(false);
+  const canEdit = (): boolean =>
+    user()?.username === props.handle && props.type === "stat";
+  const openEditor = (): void => {
+    setEditing(true);
+  };
+  const closeEditor = (): void => {
+    setEditing(false);
+  };
   const canPermalink = (): boolean =>
     props.permalink !== false && props.type === "stat";
   const excerpt = (): string =>
@@ -65,8 +78,19 @@ export default function Post(props: PostProps): JSX.Element {
         handle={props.handle}
         time={props.time}
         avatar={props.avatar}
+        edited={props.edited === true}
+        canEdit={canEdit()}
+        onEdit={canEdit() ? openEditor : undefined}
       />
-      <p id={style.postText}>{props.text}</p>
+      {editing() ? (
+        <EditComposer
+          postId={props.id}
+          initialText={props.text}
+          onClose={closeEditor}
+        />
+      ) : (
+        <p id={style.postText}>{props.text}</p>
+      )}
       <Show when={props.media}>
         <MediaPlaceholder count={props.media!.count} />
       </Show>

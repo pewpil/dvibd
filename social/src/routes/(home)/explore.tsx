@@ -83,6 +83,7 @@ export default function Explore() {
               like={post.like}
               liked={post.liked}
               save={post.save}
+              edited={post.edited}
             />
           )}
         </For>

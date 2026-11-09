@@ -6,6 +6,7 @@ import {
   type CreatePostResult,
   type FeedMode,
   type PostCard,
+  type PostEditResult,
   type PostThreadPage,
   type RecordViewResult,
 } from "../types/social";
@@ -17,6 +18,11 @@ import { syncPostTags } from "./postTags";
 import type { SafeUser } from "./user";
 
 const createPostSchema = z.object({
+  text: z.string().trim().min(1).max(MAX_STAT_LENGTH),
+});
+
+const updatePostTextSchema = z.object({
+  postId: z.string().trim().min(1).max(64),
   text: z.string().trim().min(1).max(MAX_STAT_LENGTH),
 });
 
@@ -47,6 +53,7 @@ export function toPostCard(post: PostRow, liked: boolean): PostCard {
     liked: liked,
     save: post.saveCount,
     views: post.viewCount,
+    edited: post.editedAt !== null,
   };
 }
 
@@ -95,6 +102,78 @@ export const createPost = action(async (
     },
   );
 }, "socialCreatePost");
+
+export const updatePostText = action(async (
+  payload: URLSearchParams,
+): Promise<CustomResponse<PostEditResult>> => {
+  "use server";
+  const user: SafeUser | null = await readSessionUser();
+  if (user === null) {
+    return json<PostEditResult>(
+      { ok: false, error: "You need to be signed in to edit." },
+      { revalidate: [] },
+    );
+  }
+  const parsed = updatePostTextSchema.safeParse({
+    postId: payload.get("postId") ?? "",
+    text: payload.get("text") ?? "",
+  });
+  if (!parsed.success) {
+    return json<PostEditResult>(
+      { ok: false, error: `Posts must be 1 to ${MAX_STAT_LENGTH} characters.` },
+      { revalidate: [] },
+    );
+  }
+  const post: {
+    id: string;
+    authorId: string;
+    kind: PostKind;
+  } | null = await prisma.post.findUnique({
+    where: { id: parsed.data.postId },
+    select: { id: true, authorId: true, kind: true },
+  });
+  if (post === null) {
+    return json<PostEditResult>(
+      { ok: false, error: "That post is no longer available." },
+      { revalidate: [] },
+    );
+  }
+  if (post.kind !== "STAT") {
+    return json<PostEditResult>(
+      { ok: false, error: "Only status posts can be edited." },
+      { revalidate: [] },
+    );
+  }
+  if (post.authorId !== user.id) {
+    return json<PostEditResult>(
+      { ok: false, error: "You can edit only your own posts." },
+      { revalidate: [] },
+    );
+  }
+  await prisma.post.update({
+    where: { id: post.id },
+    data: { text: parsed.data.text, editedAt: new Date() },
+  });
+  try {
+    await syncPostTags(post.id, parsed.data.text);
+  } catch (error: unknown) {
+    console.error("Post tag sync failed.", error);
+  }
+  return json<PostEditResult>(
+    { ok: true },
+    {
+      revalidate: [
+        "socialFeed",
+        "socialProfilePage",
+        "socialBookmarks",
+        "socialPostThread",
+        "socialTrending",
+        "socialTagNames",
+        "socialHappenings",
+      ],
+    },
+  );
+}, "socialUpdatePostText");
 
 export const createReply = action(async (
   payload: URLSearchParams,

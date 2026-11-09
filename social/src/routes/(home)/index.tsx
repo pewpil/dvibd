@@ -45,6 +45,7 @@ export default function Home() {
           like={post.like}
           liked={post.liked}
           save={post.save}
+          edited={post.edited}
         />
       )}
     </For>,

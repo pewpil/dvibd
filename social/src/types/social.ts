@@ -14,6 +14,8 @@ export const MAX_IMAGE_URL_LENGTH: number = 500;
 
 export type CreatePostResult = { ok: true } | { ok: false; error: string };
 
+export type PostEditResult = { ok: true } | { ok: false; error: string };
+
 export type UpdateProfileResult = { ok: true } | { ok: false; error: string };
 
 export type FollowResult =
@@ -55,6 +57,7 @@ export interface PostCard {
   liked: boolean;
   save: number;
   views: number;
+  edited: boolean;
 }
 
 export interface PostThreadPage {

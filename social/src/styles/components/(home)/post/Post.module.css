@@ -32,6 +32,12 @@ article#post {
       pointer-events: none;
     }
 
+    > form {
+      position: relative;
+      z-index: 3;
+      pointer-events: auto;
+    }
+
     > header a,
     > header button,
     > footer button {

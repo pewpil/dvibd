@@ -301,6 +301,7 @@ export default function PostPage(): JSX.Element {
                 like={data().post.like}
                 liked={data().post.liked}
                 save={data().post.save}
+                edited={data().post.edited}
                 permalink={false}
               />,
               <section
@@ -345,6 +346,7 @@ export default function PostPage(): JSX.Element {
                         like={reply.like}
                         liked={reply.liked}
                         save={reply.save}
+                        edited={reply.edited}
                         onOpen={() => openReply(reply)}
                       />
                     )}
