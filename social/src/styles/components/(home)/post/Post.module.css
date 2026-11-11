@@ -24,6 +24,10 @@ article#post {
     }
   }
 
+  &[data-menu-open="true"] {
+    z-index: 50;
+  }
+
   &[data-permalink="true"] {
     > header,
     > p#postText,

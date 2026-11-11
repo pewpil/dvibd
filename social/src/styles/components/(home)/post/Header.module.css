@@ -60,25 +60,110 @@ header#postHeader {
     }
   }
 
-  > button#postHeaderMore {
+  > div#postHeaderMenuWrap {
     margin-left: auto;
-    border: none;
-    background: transparent;
-    color: var(--ink-soft);
-    cursor: pointer;
-    border-radius: 0.5rem;
-    transition: color var(--duration-quick) ease;
+    position: relative;
+    display: flex;
+    align-items: center;
+    pointer-events: auto;
 
-    &:hover {
-      color: var(--ink);
+    > button#postHeaderMore {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0.3rem;
+      border: none;
+      background: transparent;
+      color: var(--ink-soft);
+      cursor: pointer;
+      border-radius: 0.5rem;
+      transition: color var(--duration-quick) ease;
+
+      &:hover {
+        color: var(--ink);
+      }
+
+      &[aria-expanded="true"] {
+        color: var(--accent);
+        background: var(--wash);
+      }
+
+      > span#moreIcon {
+        display: flex;
+
+        > svg {
+          width: 1.4rem;
+          height: 1.4rem;
+        }
+      }
     }
 
-    > span#moreIcon {
-      display: flex;
+    > div#postMenuBackdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+    }
 
-      > svg {
-        width: 1.4rem;
-        height: 1.4rem;
+    > div#postMenu {
+      position: absolute;
+      top: calc(100% + 0.5rem);
+      right: 0;
+      z-index: 1000;
+      display: flex;
+      flex-direction: column;
+      min-width: 12rem;
+      max-width: min(18rem, calc(100vw - 1rem));
+      padding: 0.5rem;
+      border: 1px solid var(--line);
+      border-radius: var(--radius-panel);
+      background: var(--surface-strong);
+      -webkit-backdrop-filter: blur(var(--blur-strong));
+      backdrop-filter: blur(var(--blur-strong));
+      box-shadow: var(--shadow-float);
+
+      > button[role="menuitem"] {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        width: 100%;
+        padding: 0.6rem 0.5rem;
+        border: none;
+        border-radius: 0.5rem;
+        background: transparent;
+        color: var(--ink);
+        font-family: var(--font-body);
+        font-size: 0.9375rem;
+        font-weight: 400;
+        text-align: left;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        cursor: pointer;
+        transition: background var(--duration-quick) ease;
+
+        > span[data-menu-icon] {
+          display: flex;
+          flex-shrink: 0;
+          color: var(--ink-soft);
+
+          > svg {
+            width: 1.1rem;
+            height: 1.1rem;
+          }
+        }
+
+        &:hover {
+          background: var(--wash);
+        }
+
+        &:focus-visible {
+          background: var(--wash);
+        }
+
+        &:hover > span[data-menu-icon],
+        &:focus-visible > span[data-menu-icon] {
+          color: var(--ink);
+        }
       }
     }
   }

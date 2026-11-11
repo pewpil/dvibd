@@ -31,8 +31,9 @@ interface PostProps {
 export default function Post(props: PostProps): JSX.Element {
   const { user } = useAuth();
   const [editing, setEditing] = createSignal<boolean>(false);
-  const canEdit = (): boolean =>
-    user()?.username === props.handle && props.type === "stat";
+  const [menuOpen, setMenuOpen] = createSignal<boolean>(false);
+  const isOwn = (): boolean => user()?.username === props.handle;
+  const canEdit = (): boolean => isOwn() && props.type === "stat";
   const openEditor = (): void => {
     setEditing(true);
   };
@@ -64,6 +65,7 @@ export default function Post(props: PostProps): JSX.Element {
     <article
       id={style.post}
       data-permalink={canPermalink() ? "true" : undefined}
+      data-menu-open={menuOpen() ? "true" : undefined}
     >
       <Show when={canPermalink()}>
         <A
@@ -80,7 +82,9 @@ export default function Post(props: PostProps): JSX.Element {
         avatar={props.avatar}
         edited={props.edited === true}
         canEdit={canEdit()}
+        isOwn={isOwn()}
         onEdit={canEdit() ? openEditor : undefined}
+        onMenuOpenChange={setMenuOpen}
       />
       {editing() ? (
         <EditComposer

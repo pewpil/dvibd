@@ -1,4 +1,4 @@
-import { createEffect, createSignal, on, type JSX } from "solid-js";
+import { createEffect, createSignal, on, onMount, type JSX } from "solid-js";
 import { useSubmission } from "@solidjs/router";
 import { updatePostText } from "../../../server/posts";
 import { MAX_STAT_LENGTH, type PostEditResult } from "../../../types/social";
@@ -11,6 +11,7 @@ interface EditComposerProps {
 }
 
 export default function EditComposer(props: EditComposerProps): JSX.Element {
+  let textarea: HTMLTextAreaElement | undefined;
   const matchesPost = (input: unknown): boolean => {
     const candidate: unknown = Array.isArray(input) ? input[0] : input;
     if (candidate instanceof URLSearchParams) {
@@ -74,6 +75,10 @@ export default function EditComposer(props: EditComposerProps): JSX.Element {
     props.onClose();
   };
 
+  onMount((): void => {
+    textarea?.focus();
+  });
+
   createEffect(
     on(
       () => submission.result,
@@ -96,6 +101,7 @@ export default function EditComposer(props: EditComposerProps): JSX.Element {
     >
       <input type="hidden" name="postId" value={props.postId} />
       <textarea
+        ref={textarea}
         id={textId()}
         name="text"
         rows="3"

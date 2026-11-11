@@ -16,7 +16,7 @@ form#editComposer {
     color: var(--ink);
     font-size: 1rem;
     line-height: 1.6;
-    resize: vertical;
+    resize: none;
 
     &::placeholder {
       color: var(--ink-soft);
