@@ -1,6 +1,9 @@
 import { A } from "@solidjs/router";
+import messageMark from "../../../../../assets/components/dvibd/home/landing/product/message.svg";
+import socialMark from "../../../../../assets/components/dvibd/home/landing/product/social.svg";
 import socialProfile from "../../../../../assets/pages/dvibd/home/social-profile.jpg";
 import { reveal } from "../../../../directives/reveal.ts";
+import { MESSAGE_URL, SOCIAL_URL } from "../../../../lib/dvibd";
 import howStyle from "../../../../../styles/components/dvibd/home/landing/HowItWorks.module.css";
 import style from "../../../../../styles/components/dvibd/home/landing/Hero.module.css";
 
@@ -23,6 +26,27 @@ function Hero() {
           <a id={style.heroSecondary} href={`#${howStyle.howItWorks}`}>
             See how it works
           </a>
+        </div>
+        <div id={style.heroApps} ref={reveal(3)}>
+          <p id={style.heroAppsLabel}>Open the apps</p>
+          <div id={style.heroAppLinks}>
+            <a id={style.heroAppSocial} href={SOCIAL_URL} aria-label="Open Social">
+              <img src={socialMark} alt="" width="64" height="64" />
+              <span>
+                <span>Social</span>
+                <span>The community feed</span>
+              </span>
+              <span aria-hidden="true">↗</span>
+            </a>
+            <a id={style.heroAppMessage} href={MESSAGE_URL} aria-label="Open Message">
+              <img src={messageMark} alt="" width="64" height="64" />
+              <span>
+                <span>Message</span>
+                <span>Private chat</span>
+              </span>
+              <span aria-hidden="true">↗</span>
+            </a>
+          </div>
         </div>
       </div>
       <div id={style.stage}>

@@ -99,8 +99,14 @@ function Products() {
             <A id={style.productsCtaPrimary} href="/signup">
               Create account
             </A>
-            <a href={SOCIAL_URL}>Open Social</a>
-            <a href={MESSAGE_URL}>Open Message</a>
+            <a id={style.productsCtaSocial} href={SOCIAL_URL}>
+              Open Social
+              <span aria-hidden="true">↗</span>
+            </a>
+            <a id={style.productsCtaMessage} href={MESSAGE_URL}>
+              Open Message
+              <span aria-hidden="true">↗</span>
+            </a>
           </div>
         </section>
       </div>

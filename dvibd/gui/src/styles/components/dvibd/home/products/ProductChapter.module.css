@@ -67,18 +67,28 @@ section#chapter {
     }
 
     > a#chapterAction {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
       margin-top: 0.75rem;
-      color: var(--ink);
+      padding: 0.75rem 1.25rem;
+      border-radius: var(--radius);
+      background: var(--stage);
+      color: var(--accent-ink);
       font-family: var(--font-ui);
       font-size: var(--text-xs);
       font-weight: 500;
       text-decoration: none;
-      text-underline-offset: 0.3rem;
-      transition: color var(--duration-fast) var(--ease-out);
+      transition:
+        background var(--duration-fast) var(--ease-out),
+        transform var(--duration-fast) var(--ease-out);
 
       &:hover {
-        color: var(--accent-strong);
-        text-decoration: underline;
+        background: var(--stage-deep);
+      }
+
+      &:active {
+        transform: translateY(0.0625rem);
       }
     }
   }

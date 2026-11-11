@@ -36,6 +36,7 @@ function ProductChapter(props: ProductChapterProps) {
         </ul>
         <a id={style.chapterAction} href={props.actionHref}>
           {props.actionLabel}
+          <span aria-hidden="true">↗</span>
         </a>
       </div>
       <div id={style.chapterFragment} ref={reveal(2)}>

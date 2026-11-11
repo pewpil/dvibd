@@ -32,6 +32,7 @@ Rules this deck follows: sentence case, no em dashes, no exclamation marks, no i
 ### Navigation
 
 - Links, in order: `Products` to `/products`, `About` to `/about`, `Contact` to `/contact`.
+- The mobile menu uses the same three links in the same order, then the same signed out or signed in actions and the theme control.
 - Signed out actions: `Log in` to `/login`, `Sign up` to `/signup`.
 - Signed in: the profile control shows `@` followed by the username, with accessible name `Account menu`. The menu holds one item, `Sign out`.
 - Mobile menu button: `Menu`. Open state: `Close`. The panel it opens is labelled `Site menu`.
@@ -190,7 +191,15 @@ Three captures of the live apps, taken locally: Social on `http://localhost:3003
 - Primary action, a button: `Create account` to `/signup`.
 - Secondary action, a text link: `See how it works` to the how it works section, with the anchor built from that section's CSS Module id rather than a raw hash.
 
-Structure: headline in the upper left third, flush left, two lines. Supporting sentence under it, then the two actions. The right and lower part of the screen is one flat stage in `--stage`, starting about 42% down, spanning the right seven columns, bleeding off the right and bottom edges, its top left corner cut with a single chamfer. The stage holds the Social capture from F13 at near 1x, inset from its top and left edges and cropped by the stage bottom. There is no HTML fragment stack in the hero.
+App launcher, in the hero copy under the two actions and before the stage:
+
+- Label: `Open the apps`.
+- Social entry: visible name `Social`, descriptor `The community feed`, accessible name `Open Social`, destination the Social app.
+- Message entry: visible name `Message`, descriptor `Private chat`, accessible name `Open Message`, destination the Message app.
+- Structure: two filled panels side by side at the hero's desktop width, stacked on mobile, one tone above the ground in `--surface` with no border, no resting shadow, and `--radius`. Each panel holds its product mark on the left, the name in `--font-product`, the descriptor in `--font-ui` at `--ink-soft`, and an arrow marker on the right. On hover the panel rises to `--surface-strong` and the arrow to `--accent-strong`.
+- The launcher is a product switch, not a feature grid. No counts, no feature claims, no new icons beyond the two product marks, and no third panel.
+
+Structure: headline in the upper left third, flush left, two lines. Supporting sentence under it, then the two actions, then the app launcher. The right and lower part of the screen is one flat stage in `--stage`, starting about 42% down, spanning the right seven columns, bleeding off the right and bottom edges, its top left corner cut with a single chamfer. The stage holds the Social capture from F13 at near 1x, inset from its top and left edges and cropped by the stage bottom. There is no HTML fragment stack in the hero.
 
 ### 3.2 Two-up after the hero
 
@@ -343,7 +352,7 @@ Structure: one full bleed field in `--accent` about 90svh tall. The closing line
 - Image: the Message thread capture from F13, at true size beside the text.
 - Action: `Open Message` to the Message app.
 
-Structure: the two chapters are full width rows, each a text half and a captured app half, and the capture side swaps between them. Each capture is shown at true size, never stretched, never framed, never inside a device. The text half keeps the tagline, the paragraph, the three points, and the action. No statistics, no app store badges.
+Structure: the two chapters are full width rows, each a text half and a captured app half, and the capture side swaps between them. Each capture is shown at true size, never stretched, never framed, never inside a device. The text half keeps the tagline, the paragraph, the three points, and the action. The chapter action stays `Open Social` or `Open Message` and reads as a promoted button, not an inline text link, so the way into each app is the clearest thing on the half. No statistics, no app store badges.
 
 ### 4.4 Shared account
 
@@ -595,7 +604,7 @@ Structure: standalone inside the normal site layout, with navigation and footer,
 | `support@dvibd.com` | `mailto:support@dvibd.com` | same |
 | `press@dvibd.com` | `mailto:press@dvibd.com` | same |
 
-The frontend picks the base by environment. Labels never change between environments.
+The frontend picks the base by environment. Labels never change between environments. The hero app launcher uses the `Open Social` and `Open Message` rows, with the visible label shortened to `Social` and `Message`. The navigation does not link the apps; it carries only `Products`, `About`, and `Contact`.
 
 ## 11. Type roles
 
