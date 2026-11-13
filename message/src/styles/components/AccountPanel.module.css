@@ -42,32 +42,56 @@ section#accountPanel {
       border-top-right-radius: 0;
     }
 
-    > button#panelClose {
-      position: absolute;
-      top: 0.5rem;
-      right: 0.5rem;
+    > div#panelTitleRow {
+      width: 100%;
       display: flex;
       align-items: center;
-      justify-content: center;
-      width: 2.25rem;
-      height: 2.25rem;
-      border: none;
-      border-radius: var(--radius-control);
-      background: transparent;
-      color: var(--ink-soft);
-      cursor: pointer;
-      transition:
-        background var(--duration-quick) ease,
-        color var(--duration-quick) ease;
+      gap: 0.5rem;
+      margin-bottom: 0.35rem;
 
-      &:hover {
-        background: var(--wash);
-        color: var(--ink);
+      > button#backButton {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 2.25rem;
+        height: 2.25rem;
+        border: none;
+        border-radius: var(--radius-control);
+        background: transparent;
+        color: var(--ink-soft);
+        cursor: pointer;
+        flex-shrink: 0;
+        transition:
+          background var(--duration-quick) ease,
+          color var(--duration-quick) ease;
+
+        &:hover {
+          background: var(--wash);
+          color: var(--ink);
+        }
+
+        > svg {
+          width: 60%;
+          height: 60%;
+        }
       }
 
-      > svg {
-        width: 55%;
-        height: 55%;
+      > h1#panelTitle {
+        flex: 1;
+        min-width: 0;
+        font-size: 1rem;
+        font-weight: 700;
+        color: var(--ink);
+        text-align: left;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      > div#themeSlot {
+        display: flex;
+        align-items: center;
+        flex-shrink: 0;
       }
     }
 
@@ -189,7 +213,7 @@ section#accountPanel {
 }
 
 @media (min-width: 60em) {
-  section#accountPanel > header#panelHeader > button#panelClose {
+  section#accountPanel > header#panelHeader > div#panelTitleRow {
     display: none;
   }
 }
@@ -199,11 +223,13 @@ section#accountPanel {
     > header#panelHeader {
       padding: min(0.625rem, 2.5vw) min(0.5rem, 2vw);
 
-      > button#panelClose {
-        top: min(0.5rem, 2vw);
-        right: min(0.5rem, 2vw);
-        width: min(2.25rem, 11vw);
-        height: min(2.25rem, 11vw);
+      > div#panelTitleRow {
+        gap: min(0.5rem, 2vw);
+
+        > button#backButton {
+          width: max(1.5rem, min(2.25rem, 11vw));
+          height: max(1.5rem, min(2.25rem, 11vw));
+        }
       }
 
       > img#panelAvatar {

@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import type {
   ConversationDTO,
   MessageUserDTO,
@@ -33,8 +33,15 @@ export default function ConversationInfo(
   const isChannel: boolean = props.conversation.type === "channel";
   const rootRef = useRef<HTMLElement | null>(null);
   const headerRef = useRef<HTMLElement | null>(null);
+  const closeRef = useRef<HTMLButtonElement | null>(null);
   const stuck: boolean = useStuckScroll(rootRef, headerRef);
   const muted: boolean = props.muted ?? false;
+
+  useEffect((): void => {
+    if (props.onClose) {
+      closeRef.current?.focus();
+    }
+  }, [props.onClose]);
   const directBio: string = props.directParticipant?.bio ?? "";
   const bioText: string = isChannel
     ? props.conversation.subtitle
@@ -69,6 +76,7 @@ export default function ConversationInfo(
           <button
             type="button"
             id={style.closeInfoButton}
+            ref={closeRef}
             onClick={props.onClose}
             aria-label="Close details"
           >
@@ -89,7 +97,7 @@ export default function ConversationInfo(
         <img
           id={style.profileAvatar}
           src={props.directParticipant?.avatar ?? props.conversation.avatar}
-          alt={props.directParticipant?.name ?? props.conversation.title}
+          alt=""
         />
         <h3 id={style.profileName}>
           {props.directParticipant?.name ?? props.conversation.title}
@@ -175,7 +183,7 @@ export default function ConversationInfo(
                     <img
                       id={style.participantAvatar}
                       src={p.avatar}
-                      alt={p.name}
+                      alt=""
                     />
                     <div id={style.participantMeta}>
                       <span id={style.participantName}>{p.name}</span>

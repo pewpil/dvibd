@@ -3,10 +3,15 @@ import { useEffect, useState, type RefObject } from "react";
 export function useStuckScroll(
   containerRef: RefObject<HTMLElement | null>,
   headerRef: RefObject<HTMLElement | null>,
+  enabled: boolean = true,
 ): boolean {
   const [stuck, setStuck] = useState<boolean>(false);
 
   useEffect((): (() => void) => {
+    if (!enabled) {
+      setStuck(false);
+      return (): void => {};
+    }
     const container: HTMLElement | null = containerRef.current;
     const header: HTMLElement | null = headerRef.current;
     if (container === null || header === null) {
@@ -27,7 +32,7 @@ export function useStuckScroll(
       container.removeEventListener("scroll", handleScroll);
       window.removeEventListener("resize", handleScroll);
     };
-  }, [containerRef, headerRef]);
+  }, [containerRef, headerRef, enabled]);
 
   return stuck;
 }

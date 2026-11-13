@@ -1,14 +1,16 @@
 "use client";
 
-import { useRef, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "../contexts/AuthContext";
 import { useStuckScroll } from "../hooks/useStuckScroll";
+import ThemeToggle from "./ThemeToggle";
 import style from "../styles/components/AccountPanel.module.css";
 
 interface AccountPanelProps {
-  onClose: () => void;
-  closeButtonRef: RefObject<HTMLButtonElement | null>;
+  onBack?: () => void;
+  backLabel?: string;
+  autoFocusBack?: boolean;
 }
 
 type AccountIconName =
@@ -207,9 +209,16 @@ function websiteHref(value: string): string {
 export default function AccountPanel(props: AccountPanelProps): ReactNode {
   const rootRef = useRef<HTMLElement | null>(null);
   const headerRef = useRef<HTMLElement | null>(null);
+  const backButtonRef = useRef<HTMLButtonElement | null>(null);
   const stuck: boolean = useStuckScroll(rootRef, headerRef);
   const { user, logout } = useAuth();
   const router = useRouter();
+
+  useEffect((): void => {
+    if (props.autoFocusBack === true) {
+      backButtonRef.current?.focus();
+    }
+  }, [props.autoFocusBack]);
 
   const avatar: string = user?.avatarUrl ?? "/profile-picture.svg";
   const displayName: string =
@@ -233,27 +242,37 @@ export default function AccountPanel(props: AccountPanelProps): ReactNode {
         ref={headerRef}
         className={stuck ? style.stuck : undefined}
       >
-        <button
-          type="button"
-          id={style.panelClose}
-          ref={props.closeButtonRef}
-          onClick={props.onClose}
-          aria-label="Close account panel"
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
-        </button>
-        <img id={style.panelAvatar} src={avatar} alt={displayName} />
+        {props.onBack ? (
+          <div id={style.panelTitleRow}>
+            <button
+              type="button"
+              id={style.backButton}
+              ref={backButtonRef}
+              onClick={props.onBack}
+              aria-label={props.backLabel ?? "Back"}
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <line x1="19" y1="12" x2="5" y2="12" />
+                <polyline points="12 19 5 12 12 5" />
+              </svg>
+            </button>
+            <h1 id={style.panelTitle}>Account</h1>
+            <div id={style.themeSlot}>
+              <ThemeToggle />
+            </div>
+          </div>
+        ) : null}
+        <img id={style.panelAvatar} src={avatar} alt="" />
         <p id={style.panelDisplayName}>{displayName}</p>
         {handle.length > 0 ? <p id={style.panelHandle}>@{handle}</p> : null}
         {headline.length > 0 ? (

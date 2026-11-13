@@ -3,6 +3,7 @@ import {
   useRef,
   useEffect,
   type ReactNode,
+  type RefObject,
   type SubmitEvent,
   type ChangeEvent,
   type KeyboardEvent,
@@ -21,10 +22,18 @@ interface CurrentConversationProps {
   conversation: ConversationDTO;
   messages: MessageDTO[];
   loaded: boolean;
+  visible: boolean;
   focusRequest: number | null;
   onFocusHandled?: () => void;
   onSendMessage: (text: string, uploadIds: string[]) => Promise<boolean>;
   onToggleInfo?: () => void;
+  infoOpen?: boolean;
+  threadInert?: boolean;
+  infoPanelId?: string;
+  infoTriggerRef?: RefObject<HTMLButtonElement | null>;
+  onBack?: () => void;
+  backLabel?: string;
+  autoFocusBack?: boolean;
 }
 
 function trimDecimal(value: number): string {
@@ -152,28 +161,58 @@ export default function CurrentConversation(
   const [uploading, setUploading] = useState<boolean>(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const composerMinHeightRef = useRef<number>(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const rootRef = useRef<HTMLElement | null>(null);
   const headerRef = useRef<HTMLElement | null>(null);
-  const stuck: boolean = useStuckScroll(rootRef, headerRef);
+  const backButtonRef = useRef<HTMLButtonElement | null>(null);
+  const stuck: boolean = useStuckScroll(
+    rootRef,
+    headerRef,
+    props.visible === true,
+  );
 
   useEffect((): void => {
+    if (props.autoFocusBack === true) {
+      backButtonRef.current?.focus();
+    }
+  }, [props.autoFocusBack]);
+
+  useEffect((): void => {
+    if (props.visible !== true) {
+      composerMinHeightRef.current = 0;
+      return;
+    }
     const element: HTMLTextAreaElement | null = inputRef.current;
-    if (element === null) {
+    if (element === null || element.offsetParent === null) {
       return;
     }
     element.style.height = "auto";
-    element.style.height = `${element.scrollHeight}px`;
-  }, [inputText]);
+    const measured: number = element.scrollHeight;
+    if (measured <= 0) {
+      return;
+    }
+    if (inputText.length === 0) {
+      composerMinHeightRef.current = measured;
+    }
+    const nextHeight: number = Math.max(
+      measured,
+      composerMinHeightRef.current,
+    );
+    element.style.height = `${nextHeight}px`;
+  }, [inputText, props.visible]);
 
   useEffect((): void => {
+    if (props.visible !== true) {
+      return;
+    }
     const element: HTMLElement | null = rootRef.current;
     if (element === null) {
       return;
     }
     element.scrollTop = element.scrollHeight;
-  }, [props.messages, props.loaded]);
+  }, [props.messages, props.loaded, props.visible]);
 
   useEffect((): void => {
     if (!props.loaded || props.focusRequest === null) {
@@ -310,17 +349,45 @@ export default function CurrentConversation(
         : "No messages yet.";
 
   return (
-    <section id={style.current} ref={rootRef}>
+    <section
+      id={style.current}
+      ref={rootRef}
+      inert={props.threadInert === true ? true : undefined}
+    >
       <header
         id={style.conversationHeader}
         ref={headerRef}
         className={stuck ? style.stuck : undefined}
       >
+        {props.onBack ? (
+          <button
+            type="button"
+            id={style.backButton}
+            ref={backButtonRef}
+            onClick={props.onBack}
+            aria-label={props.backLabel ?? "Back"}
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <line x1="19" y1="12" x2="5" y2="12" />
+              <polyline points="12 19 5 12 12 5" />
+            </svg>
+          </button>
+        ) : null}
         <div id={style.headerEntity}>
           <img
             id={style.headerAvatar}
             src={props.conversation.avatar}
-            alt={props.conversation.title}
+            alt=""
           />
           <div id={style.headerDetails}>
             <h2 id={style.headerTitle}>{props.conversation.title}</h2>
@@ -390,8 +457,11 @@ export default function CurrentConversation(
             <button
               type="button"
               className={`${style.actionButton} ${style.infoAction}`}
+              ref={props.infoTriggerRef}
               onClick={props.onToggleInfo}
               aria-label="Conversation details"
+              aria-expanded={props.infoOpen === true}
+              aria-controls={props.infoPanelId}
             >
               <svg
                 xmlns="http://www.w3.org/2000/svg"
@@ -438,7 +508,11 @@ export default function CurrentConversation(
                     <img
                       id={style.senderAvatar}
                       src={msg.senderAvatar}
-                      alt={msg.senderName}
+                      alt={
+                        props.conversation.type === "channel"
+                          ? ""
+                          : msg.senderName
+                      }
                     />
                   ) : null}
                   <article id={style.bubbleContainer}>

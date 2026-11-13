@@ -25,7 +25,7 @@ section#current {
     z-index: 1;
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-start;
     gap: 0.75rem;
     padding: 0.75rem;
     background: var(--surface-strong);
@@ -39,6 +39,33 @@ section#current {
     &.stuck {
       border-top-left-radius: 0;
       border-top-right-radius: 0;
+    }
+
+    > button#backButton {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 2.25rem;
+      height: 2.25rem;
+      border: none;
+      border-radius: var(--radius-control);
+      background: transparent;
+      color: var(--ink-soft);
+      cursor: pointer;
+      flex-shrink: 0;
+      transition:
+        background var(--duration-quick) ease,
+        color var(--duration-quick) ease;
+
+      &:hover {
+        background: var(--wash);
+        color: var(--ink);
+      }
+
+      > svg {
+        width: 18px;
+        height: 18px;
+      }
     }
 
     > div#headerEntity {
@@ -96,6 +123,7 @@ section#current {
       align-items: center;
       gap: 0.4rem;
       flex-shrink: 0;
+      margin-inline-start: auto;
 
       > button.actionButton {
         display: flex;
@@ -653,11 +681,22 @@ section#current {
   }
 }
 
+@media (min-width: 60em) {
+  section#current > header#conversationHeader > button#backButton {
+    display: none;
+  }
+}
+
 @media (max-width: 59.99em) {
   section#current {
     > header#conversationHeader {
       gap: min(0.5rem, 2vw);
       padding: min(0.5rem, 2vw) min(0.75rem, 3vw);
+
+      > button#backButton {
+        width: max(1.5rem, min(2.25rem, 11vw));
+        height: max(1.5rem, min(2.25rem, 11vw));
+      }
 
       > div#headerEntity {
         gap: min(0.6rem, 2vw);
@@ -704,6 +743,10 @@ section#current {
           }
         }
       }
+    }
+
+    > footer#composer {
+      padding-bottom: 0;
     }
 
     > footer#composer > form#composerForm {

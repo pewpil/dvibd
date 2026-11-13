@@ -48,6 +48,7 @@ section#conversations {
       gap: 0.75rem;
 
       > h1#conversationsTitle {
+        flex: 1;
         min-width: 0;
         font-size: 1.35rem;
         font-weight: 700;
@@ -57,13 +58,39 @@ section#conversations {
         text-overflow: ellipsis;
       }
 
+      > button#backButton {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 2.25rem;
+        height: 2.25rem;
+        border: none;
+        border-radius: var(--radius-control);
+        background: transparent;
+        color: var(--ink-soft);
+        cursor: pointer;
+        flex-shrink: 0;
+        transition:
+          background var(--duration-quick) ease,
+          color var(--duration-quick) ease;
+
+        &:hover {
+          background: var(--wash);
+          color: var(--ink);
+        }
+
+        > svg {
+          width: 60%;
+          height: 60%;
+        }
+      }
+
       > div#titleActions {
         display: flex;
         align-items: center;
         gap: 0.5rem;
         flex-shrink: 0;
 
-        > button#panelClose,
         > button#newConversationButton {
           display: flex;
           align-items: center;
@@ -418,10 +445,11 @@ section#conversations {
 }
 
 @media (min-width: 60em) {
-  section#conversations > header#conversationsHeader > div#titleRow {
-    > div#titleActions > button#panelClose {
-      display: none;
-    }
+  section#conversations
+    > header#conversationsHeader
+    > div#titleRow
+    > button#backButton {
+    display: none;
   }
 }
 
@@ -433,7 +461,11 @@ section#conversations {
       > div#titleRow {
         gap: min(0.75rem, 3vw);
 
-        > div#titleActions > button#panelClose,
+        > button#backButton {
+          width: max(1.5rem, min(2.25rem, 11vw));
+          height: max(1.5rem, min(2.25rem, 11vw));
+        }
+
         > div#titleActions > button#newConversationButton {
           width: min(2.25rem, 11vw);
           height: min(2.25rem, 11vw);

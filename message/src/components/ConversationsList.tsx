@@ -1,9 +1,9 @@
 import {
+  useEffect,
   useRef,
   type ReactNode,
   type ChangeEvent,
   type FormEvent,
-  type RefObject,
 } from "react";
 import type { ConversationDTO, MessageUserDTO } from "../types/message";
 import { SEARCH_TABS } from "../types/message";
@@ -25,8 +25,9 @@ interface ConversationsListProps {
   peopleError: string | null;
   pendingPersonId: string | null;
   onSelectPerson: (person: MessageUserDTO) => void;
-  onClose: () => void;
-  closeButtonRef: RefObject<HTMLButtonElement | null>;
+  onBack?: () => void;
+  backLabel?: string;
+  autoFocusBack?: boolean;
 }
 
 function presenceClassFor(status: MessageUserDTO["status"]): string {
@@ -56,7 +57,14 @@ function countLabel(count: number, singular: string, plural: string): string {
 export default function ConversationsList(props: ConversationsListProps): ReactNode {
   const rootRef = useRef<HTMLElement | null>(null);
   const headerRef = useRef<HTMLElement | null>(null);
+  const backButtonRef = useRef<HTMLButtonElement | null>(null);
   const stuck: boolean = useStuckScroll(rootRef, headerRef);
+
+  useEffect((): void => {
+    if (props.autoFocusBack === true) {
+      backButtonRef.current?.focus();
+    }
+  }, [props.autoFocusBack]);
 
   const normalizedQuery: string = props.searchQuery
     .trim()
@@ -173,7 +181,7 @@ export default function ConversationsList(props: ConversationsListProps): ReactN
           onClick={(): void => props.onSelectConversation(conv.id)}
         >
           <div id={style.avatarContainer}>
-            <img id={style.avatarImage} src={conv.avatar} alt={conv.title} />
+            <img id={style.avatarImage} src={conv.avatar} alt="" />
             <span
               id={style.presenceDot}
               className={presenceClass}
@@ -228,7 +236,7 @@ export default function ConversationsList(props: ConversationsListProps): ReactN
           onClick={(): void => props.onSelectPerson(person)}
         >
           <div id={style.avatarContainer}>
-            <img id={style.avatarImage} src={person.avatar} alt={person.name} />
+            <img id={style.avatarImage} src={person.avatar} alt="" />
             <span
               id={style.presenceDot}
               className={presenceClass}
@@ -333,14 +341,13 @@ export default function ConversationsList(props: ConversationsListProps): ReactN
         className={stuck ? style.stuck : undefined}
       >
         <div id={style.titleRow}>
-          <h1 id={style.conversationsTitle}>{props.title}</h1>
-          <div id={style.titleActions}>
+          {props.onBack ? (
             <button
               type="button"
-              id={style.panelClose}
-              ref={props.closeButtonRef}
-              onClick={props.onClose}
-              aria-label="Close conversations"
+              id={style.backButton}
+              ref={backButtonRef}
+              onClick={props.onBack}
+              aria-label={props.backLabel ?? "Back"}
             >
               <svg
                 xmlns="http://www.w3.org/2000/svg"
@@ -353,10 +360,13 @@ export default function ConversationsList(props: ConversationsListProps): ReactN
                 aria-hidden="true"
                 focusable="false"
               >
-                <line x1="18" y1="6" x2="6" y2="18" />
-                <line x1="6" y1="6" x2="18" y2="18" />
+                <line x1="19" y1="12" x2="5" y2="12" />
+                <polyline points="12 19 5 12 12 5" />
               </svg>
             </button>
+          ) : null}
+          <h1 id={style.conversationsTitle}>{props.title}</h1>
+          <div id={style.titleActions}>
             <button
               type="button"
               id={style.newConversationButton}

@@ -124,23 +124,6 @@ nav#appRail {
 
 @media (max-width: 59.99em) {
   nav#appRail {
-    > div#railTop {
-      > div#avatarWrap > button#profileButton > img#profileAvatar {
-        width: min(2.5rem, 12vw);
-        height: min(2.5rem, 12vw);
-      }
-
-      > button#listToggle {
-        width: min(2.5rem, 12vw);
-        height: min(2.5rem, 12vw);
-      }
-    }
-
-    > ul#communityList > li#communityItem > button#communityButton {
-      > img#communityAvatar {
-        width: min(2.25rem, 11vw);
-        height: min(2.25rem, 11vw);
-      }
-    }
+    display: none;
   }
 }

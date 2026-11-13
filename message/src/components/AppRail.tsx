@@ -14,14 +14,11 @@ interface AppRailProps {
   onSelectAccount: () => void;
   onSelectDirect: () => void;
   onSelectCommunity: (id: string) => void;
-  onRegisterTrigger: (source: string, element: HTMLButtonElement | null) => void;
 }
 
 export default function AppRail(props: AppRailProps): ReactNode {
   const { user } = useAuth();
   const profileAvatar: string = user?.avatarUrl ?? "/profile-picture.svg";
-  const profileLabel: string =
-    user?.displayName ?? user?.username ?? "Your account";
   const accountActive: boolean = props.activeSource === "account";
   const directActive: boolean = props.activeSource === "direct";
 
@@ -32,9 +29,6 @@ export default function AppRail(props: AppRailProps): ReactNode {
           <button
             type="button"
             id={style.profileButton}
-            ref={(element: HTMLButtonElement | null): void => {
-              props.onRegisterTrigger("account", element);
-            }}
             className={accountActive ? style.railButtonActive : undefined}
             onClick={props.onSelectAccount}
             aria-pressed={accountActive}
@@ -46,7 +40,7 @@ export default function AppRail(props: AppRailProps): ReactNode {
             <img
               id={style.profileAvatar}
               src={profileAvatar}
-              alt={profileLabel}
+              alt=""
             />
           </button>
         </div>
@@ -54,9 +48,6 @@ export default function AppRail(props: AppRailProps): ReactNode {
         <button
           type="button"
           id={style.listToggle}
-          ref={(element: HTMLButtonElement | null): void => {
-            props.onRegisterTrigger("direct", element);
-          }}
           className={directActive ? style.railButtonActive : undefined}
           onClick={props.onSelectDirect}
           aria-pressed={directActive}
@@ -87,9 +78,6 @@ export default function AppRail(props: AppRailProps): ReactNode {
               <button
                 type="button"
                 id={style.communityButton}
-                ref={(element: HTMLButtonElement | null): void => {
-                  props.onRegisterTrigger(community.id, element);
-                }}
                 className={isActive ? style.communityActive : undefined}
                 onClick={(): void => props.onSelectCommunity(community.id)}
                 aria-pressed={isActive}
@@ -101,7 +89,7 @@ export default function AppRail(props: AppRailProps): ReactNode {
                 <img
                   id={style.communityAvatar}
                   src={community.avatar}
-                  alt={community.name}
+                  alt=""
                 />
               </button>
             </li>

@@ -2,11 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import AppRail from "../components/AppRail";
+import MobileBar, { type BottomSection } from "../components/MobileBar";
 import ConversationsList from "../components/ConversationsList";
+import CommunitiesList from "../components/CommunitiesList";
 import AccountPanel from "../components/AccountPanel";
 import CurrentConversation from "../components/CurrentConversation";
 import ConversationInfo from "../components/ConversationInfo";
 import { useMediaQuery } from "../hooks/useMediaQuery";
+import infoStyle from "../styles/components/ConversationInfo.module.css";
 import {
   createDirectConversation,
   fetchInfo,
@@ -37,6 +40,44 @@ import style from "./page.module.css";
 
 const ACCOUNT_SOURCE: string = "account";
 const DIRECT_SOURCE: string = "direct";
+
+type MobileScreen =
+  | "direct"
+  | "thread"
+  | "communities"
+  | "channels"
+  | "channel-thread"
+  | "account";
+
+function bottomSectionFor(screen: MobileScreen): BottomSection {
+  if (
+    screen === "communities" ||
+    screen === "channels" ||
+    screen === "channel-thread"
+  ) {
+    return "communities";
+  }
+  if (screen === "account") {
+    return "account";
+  }
+  return "conversations";
+}
+
+function accountBackLabel(screen: MobileScreen): string {
+  if (screen === "thread") {
+    return "Back to conversation";
+  }
+  if (screen === "communities") {
+    return "Back to communities";
+  }
+  if (screen === "channels") {
+    return "Back to channels";
+  }
+  if (screen === "channel-thread") {
+    return "Back to channel";
+  }
+  return "Back to messages";
+}
 
 function errorMessage(cause: unknown): string {
   if (cause instanceof Error && cause.message.length > 0) {
@@ -155,17 +196,20 @@ export default function MessagePage(): ReactNode {
   const [openedStatus, setOpenedStatus] = useState<string>("");
   const [infoOpen, setInfoOpen] = useState<boolean>(false);
   const [activeSource, setActiveSource] = useState<string>(DIRECT_SOURCE);
-  const [panelOpen, setPanelOpen] = useState<boolean>(false);
+  const [mobileScreen, setMobileScreen] = useState<MobileScreen>("direct");
+  const [mobileAccountReturn, setMobileAccountReturn] =
+    useState<MobileScreen>("direct");
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState<number>(0);
+  const [threadRetryKey, setThreadRetryKey] = useState<number>(0);
   const [loadedConversationId, setLoadedConversationId] = useState<string | null>(
     null,
   );
   const wideLayout: boolean = useMediaQuery("(min-width: 60em)");
   const desktopLayout: boolean = useMediaQuery("(min-width: 75em)");
-  const panelCloseRef = useRef<HTMLButtonElement | null>(null);
-  const triggerRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const tabRefs = useRef<Map<BottomSection, HTMLButtonElement>>(new Map());
+  const infoTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const accountActive: boolean = activeSource === ACCOUNT_SOURCE;
   const activeConversation: ConversationDTO | null = findConversation(
@@ -194,6 +238,29 @@ export default function MessagePage(): ReactNode {
     searchQuery.trim().replace(/^@/, "").trim().length > 0;
   const listTabs: string[] = searchActive ? [...SEARCH_TABS] : ["All", "Unread"];
   const activeListTab: string = listTabs.includes(activeTab) ? activeTab : "All";
+  const bottomActive: BottomSection = bottomSectionFor(mobileScreen);
+  const accountView: boolean = wideLayout
+    ? accountActive
+    : mobileScreen === "account";
+  const communitiesView: boolean =
+    !wideLayout && mobileScreen === "communities";
+  const channelsView: boolean = !wideLayout && mobileScreen === "channels";
+  const mobileThreadVisible: boolean =
+    !wideLayout &&
+    (mobileScreen === "thread" || mobileScreen === "channel-thread");
+  const threadVisible: boolean = wideLayout || mobileThreadVisible;
+  const panelVisible: boolean =
+    wideLayout ||
+    mobileScreen === "direct" ||
+    mobileScreen === "communities" ||
+    mobileScreen === "channels" ||
+    mobileScreen === "account";
+  const conversationVisible: boolean = wideLayout || mobileThreadVisible;
+  const infoOverlayOpen: boolean = infoOpen && !desktopLayout;
+  const conversationAreaClass: string | undefined =
+    `${infoOpen ? style.infoOpen : ""} ${
+      conversationVisible ? "" : style.mobileHidden
+    }`.trim() || undefined;
 
   useEffect((): (() => void) => {
     let cancelled: boolean = false;
@@ -290,9 +357,12 @@ export default function MessagePage(): ReactNode {
         token: number;
       } | null => (current !== null && current.id === id ? current : null),
     );
-    if (id === null || !activeJoined) {
+    if (id === null || !activeJoined || !threadVisible) {
       setMessages([]);
       setInfo(null);
+      if (!threadVisible) {
+        setFocusRequest(null);
+      }
       return (): void => {};
     }
     setMessages([]);
@@ -337,7 +407,7 @@ export default function MessagePage(): ReactNode {
     return (): void => {
       cancelled = true;
     };
-  }, [activeConversationId, activeJoined]);
+  }, [activeConversationId, activeJoined, threadVisible, threadRetryKey]);
 
   const refreshWorkspace = async (): Promise<void> => {
     const next: WorkspaceDTO | null = await fetchWorkspace().catch(
@@ -366,8 +436,13 @@ export default function MessagePage(): ReactNode {
     }
     setActiveConversationId(id);
     if (!wideLayout) {
-      setPanelOpen(false);
-      triggerRefs.current.get(activeSource)?.focus();
+      if (conversation.type === "direct") {
+        setActiveSource(DIRECT_SOURCE);
+        setMobileScreen("thread");
+      } else {
+        setActiveSource(conversation.communityId ?? activeSource);
+        setMobileScreen("channel-thread");
+      }
     }
   };
 
@@ -402,12 +477,10 @@ export default function MessagePage(): ReactNode {
       setOpenedStatus(
         `Conversation with ${person.name} (@${person.handle}) opened.`,
       );
-      if (wideLayout) {
-        setFocusRequest({ id: conversationId, token: Date.now() });
-      } else {
-        setPanelOpen(false);
-        triggerRefs.current.get(DIRECT_SOURCE)?.focus();
+      if (!wideLayout) {
+        setMobileScreen("thread");
       }
+      setFocusRequest({ id: conversationId, token: Date.now() });
     } catch (cause: unknown) {
       setPeopleError(errorMessage(cause));
     } finally {
@@ -477,7 +550,7 @@ export default function MessagePage(): ReactNode {
 
   useConversationEvents({
     conversationId: activeConversationId,
-    enabled: threadLoaded && activeJoined && !accountActive,
+    enabled: threadVisible && threadLoaded && activeJoined && !accountActive,
     after: lastMessageCreatedAt,
     onMessage: handleIncomingMessage,
     onReceipt: handleReceipt,
@@ -521,42 +594,125 @@ export default function MessagePage(): ReactNode {
       return;
     }
     setWorkspace(next);
-    setActiveConversationId(
-      pickConversation(next, activeSource, conversation.id),
+    const nextId: string | null = pickConversation(
+      next,
+      activeSource,
+      conversation.id,
     );
+    setActiveConversationId(nextId);
+    if (!wideLayout) {
+      setMobileScreen("channels");
+    }
   };
 
   const handleRetry = (): void => {
     setReloadKey((current: number): number => current + 1);
+    setThreadRetryKey((current: number): number => current + 1);
   };
 
   const handleToggleInfo = (): void => {
     setInfoOpen((current: boolean): boolean => !current);
   };
 
-  const handleCloseInfo = (): void => {
-    setInfoOpen(false);
-  };
+  const restoreInfoTriggerFocus = useCallback((): void => {
+    window.setTimeout((): void => {
+      infoTriggerRef.current?.focus();
+    }, 0);
+  }, []);
 
-  const registerTrigger = useCallback(
-    (source: string, element: HTMLButtonElement | null): void => {
+  const handleCloseInfo = useCallback((): void => {
+    setInfoOpen(false);
+    restoreInfoTriggerFocus();
+  }, [restoreInfoTriggerFocus]);
+
+  const focusTab = useCallback((section: BottomSection): void => {
+    tabRefs.current.get(section)?.focus();
+  }, []);
+
+  const registerTab = useCallback(
+    (section: BottomSection, element: HTMLButtonElement | null): void => {
       if (element === null) {
-        triggerRefs.current.delete(source);
+        tabRefs.current.delete(section);
       } else {
-        triggerRefs.current.set(source, element);
+        tabRefs.current.set(section, element);
       }
     },
     [],
   );
 
-  const closePanel = useCallback((): void => {
-    setPanelOpen(false);
-    triggerRefs.current.get(activeSource)?.focus();
-  }, [activeSource]);
-
   const handleFocusHandled = useCallback((): void => {
     setFocusRequest(null);
   }, []);
+
+  const handleMobileConversations = (): void => {
+    setActiveSource(DIRECT_SOURCE);
+    setMobileScreen("direct");
+    setSearchQuery("");
+    setActiveTab("All");
+    setInfoOpen(false);
+    if (activeConversation === null || activeConversation.type !== "direct") {
+      setActiveConversationId(pickConversation(workspace, DIRECT_SOURCE));
+    }
+  };
+
+  const handleMobileCommunities = (): void => {
+    setMobileScreen("communities");
+    setSearchQuery("");
+    setActiveTab("All");
+    setInfoOpen(false);
+  };
+
+  const handleMobileAccount = (): void => {
+    if (mobileScreen === "account") {
+      return;
+    }
+    setMobileAccountReturn(mobileScreen);
+    setMobileScreen("account");
+    setInfoOpen(false);
+  };
+
+  const handleMobileSelectCommunity = (id: string): void => {
+    setError(null);
+    setActiveSource(id);
+    setMobileScreen("channels");
+    setSearchQuery("");
+    setActiveTab("All");
+    setInfoOpen(false);
+  };
+
+  const handleMobileThreadBack = (): void => {
+    setInfoOpen(false);
+    if (mobileScreen === "channel-thread") {
+      setMobileScreen("channels");
+      focusTab("communities");
+      return;
+    }
+    if (mobileScreen === "thread") {
+      setMobileScreen("direct");
+      focusTab("conversations");
+      return;
+    }
+    if (activeConversation !== null && activeConversation.type === "channel") {
+      setMobileScreen("channels");
+      focusTab("communities");
+      return;
+    }
+    setMobileScreen("direct");
+    focusTab("conversations");
+  };
+
+  const handleMobileChannelsBack = (): void => {
+    setMobileScreen("communities");
+    setSearchQuery("");
+    setInfoOpen(false);
+    focusTab("communities");
+  };
+
+  const handleMobileAccountBack = (): void => {
+    setMobileScreen(mobileAccountReturn);
+    setInfoOpen(false);
+    focusTab(bottomSectionFor(mobileAccountReturn));
+  };
 
   const handleSelectSource = (source: string): void => {
     if (activeSource !== source) {
@@ -581,7 +737,19 @@ export default function MessagePage(): ReactNode {
         );
       }
     }
-    setPanelOpen(true);
+    if (source === ACCOUNT_SOURCE) {
+      setMobileAccountReturn(
+        (current: MobileScreen): MobileScreen =>
+          mobileScreen === "account" ? current : mobileScreen,
+      );
+      setMobileScreen("account");
+      return;
+    }
+    if (source === DIRECT_SOURCE) {
+      setMobileScreen("direct");
+      return;
+    }
+    setMobileScreen("channels");
   };
 
   const handleSelectAccount = (): void => {
@@ -602,24 +770,37 @@ export default function MessagePage(): ReactNode {
         return;
       }
       if (infoOpen) {
-        setInfoOpen(false);
+        handleCloseInfo();
         return;
       }
-      if (panelOpen && !wideLayout) {
-        closePanel();
+      if (wideLayout) {
+        return;
+      }
+      if (mobileScreen === "account") {
+        handleMobileAccountBack();
+        return;
+      }
+      if (mobileScreen === "thread" || mobileScreen === "channel-thread") {
+        handleMobileThreadBack();
+        return;
+      }
+      if (mobileScreen === "channels") {
+        handleMobileChannelsBack();
       }
     };
     document.addEventListener("keydown", handleKeyDown);
     return (): void => {
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [infoOpen, panelOpen, wideLayout, closePanel]);
-
-  useEffect((): void => {
-    if (panelOpen && !wideLayout) {
-      panelCloseRef.current?.focus();
-    }
-  }, [panelOpen, wideLayout, activeSource]);
+  }, [
+    infoOpen,
+    wideLayout,
+    mobileScreen,
+    mobileAccountReturn,
+    activeConversation,
+    focusTab,
+    handleCloseInfo,
+  ]);
 
   const renderConversationArea = (): ReactNode => {
     if (accountActive && wideLayout) {
@@ -631,6 +812,9 @@ export default function MessagePage(): ReactNode {
           <p id={style.stateText}>Loading conversations...</p>
         </section>
       );
+    }
+    if (error !== null && workspace === null) {
+      return null;
     }
     if (error !== null) {
       return (
@@ -679,6 +863,7 @@ export default function MessagePage(): ReactNode {
         conversation={activeConversation}
         messages={messages}
         loaded={threadLoaded}
+        visible={threadVisible}
         focusRequest={
           focusRequest !== null && focusRequest.id === activeConversation.id
             ? focusRequest.token
@@ -687,6 +872,17 @@ export default function MessagePage(): ReactNode {
         onFocusHandled={handleFocusHandled}
         onSendMessage={handleSendMessage}
         onToggleInfo={handleToggleInfo}
+        infoOpen={infoOpen}
+        threadInert={infoOverlayOpen}
+        infoPanelId={infoStyle.information}
+        infoTriggerRef={infoTriggerRef}
+        onBack={mobileThreadVisible ? handleMobileThreadBack : undefined}
+        backLabel={
+          activeConversation.type === "channel"
+            ? "Back to channels"
+            : "Back to messages"
+        }
+        autoFocusBack={mobileThreadVisible}
       />
     );
   };
@@ -724,7 +920,66 @@ export default function MessagePage(): ReactNode {
     );
   };
 
-  const panelLabel: string = accountActive ? "Account" : "Conversations";
+  const renderPanel = (): ReactNode => {
+    if (accountView) {
+      const accountMobile: boolean =
+        !wideLayout && mobileScreen === "account";
+      return (
+        <AccountPanel
+          onBack={accountMobile ? handleMobileAccountBack : undefined}
+          backLabel={accountBackLabel(mobileAccountReturn)}
+          autoFocusBack={accountMobile}
+        />
+      );
+    }
+    if (workspace === null) {
+      if (error !== null) {
+        return (
+          <section id={style.panelStatePanel} role="alert">
+            <p>{error}</p>
+            <button type="button" onClick={handleRetry}>
+              Try again
+            </button>
+          </section>
+        );
+      }
+      return (
+        <section id={style.panelStatePanel}>
+          <p role="status">Loading conversations...</p>
+        </section>
+      );
+    }
+    if (communitiesView) {
+      return (
+        <CommunitiesList
+          communities={communities}
+          activeCommunityId={activeCommunity?.id ?? null}
+          onSelectCommunity={handleMobileSelectCommunity}
+        />
+      );
+    }
+    return (
+      <ConversationsList
+        conversations={visibleConversations}
+        activeId={activeConversationId}
+        onSelectConversation={handleSelectConversation}
+        searchQuery={searchQuery}
+        onSearchChange={handleSearchChange}
+        activeTab={activeListTab}
+        onTabChange={setActiveTab}
+        title={listTitle}
+        tabs={listTabs}
+        people={people}
+        peopleLoading={peopleLoading}
+        peopleError={peopleError}
+        pendingPersonId={personPending}
+        onSelectPerson={handleSelectPerson}
+        onBack={channelsView ? handleMobileChannelsBack : undefined}
+        backLabel="Back to communities"
+        autoFocusBack={channelsView}
+      />
+    );
+  };
 
   return (
     <main id={style.messageLayout}>
@@ -734,49 +989,32 @@ export default function MessagePage(): ReactNode {
       <AppRail
         communities={communities}
         activeSource={activeSource}
-        panelExpanded={wideLayout || panelOpen}
+        panelExpanded={true}
         panelId={style.panelRegion}
         onSelectAccount={handleSelectAccount}
         onSelectDirect={handleSelectDirect}
         onSelectCommunity={handleSelectCommunity}
-        onRegisterTrigger={registerTrigger}
       />
       <div
         id={style.panelRegion}
-        className={panelOpen ? style.drawerOpen : undefined}
-        role={wideLayout ? undefined : "dialog"}
-        aria-label={wideLayout ? undefined : panelLabel}
+        className={panelVisible ? undefined : style.mobileHidden}
       >
-        {accountActive ? (
-          <AccountPanel onClose={closePanel} closeButtonRef={panelCloseRef} />
-        ) : workspace === null ? null : (
-          <ConversationsList
-            conversations={visibleConversations}
-            activeId={activeConversationId}
-            onSelectConversation={handleSelectConversation}
-            searchQuery={searchQuery}
-            onSearchChange={handleSearchChange}
-            activeTab={activeListTab}
-            onTabChange={setActiveTab}
-            title={listTitle}
-            tabs={listTabs}
-            people={people}
-            peopleLoading={peopleLoading}
-            peopleError={peopleError}
-            pendingPersonId={personPending}
-            onSelectPerson={handleSelectPerson}
-            onClose={closePanel}
-            closeButtonRef={panelCloseRef}
-          />
-        )}
+        {renderPanel()}
       </div>
       <div
         id={style.conversationArea}
-        className={infoOpen ? style.infoOpen : undefined}
+        className={conversationAreaClass}
       >
         {renderConversationArea()}
         {renderInfo()}
       </div>
+      <MobileBar
+        active={bottomActive}
+        onSelectConversations={handleMobileConversations}
+        onSelectCommunities={handleMobileCommunities}
+        onSelectAccount={handleMobileAccount}
+        onRegisterTab={registerTab}
+      />
     </main>
   );
 }
