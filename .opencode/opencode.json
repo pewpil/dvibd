@@ -21,12 +21,11 @@
       "figcraft": {
         "type": "local",
         "command": [
-          "{env:HOME}/.local/bin/figcraft-cli",
+          "{env:HOME}/Applications/figcraft.AppImage",
+          "cli",
           "mcp",
-          "--automation-read-root",
-          "{env:HOME}/Projects/dvibd",
-          "--automation-write-root",
-          "{env:HOME}/Projects/dvibd"
+          "--attach",
+          "7980"
         ]
       },
       "photocraft": {
