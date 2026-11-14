@@ -13,12 +13,6 @@
       "skillPath": "archify/SKILL.md",
       "computedHash": "e9ef0923cda908886e667eb48e36b29e81d0a7a7b9fe2bc05f3779be271e5119"
     },
-    "design-taste-frontend": {
-      "source": "Leonxlnx/taste-skill",
-      "sourceType": "github",
-      "skillPath": "skills/taste-skill/SKILL.md",
-      "computedHash": "23b3930015c478034b222e1a015da03a962c8ab48aee9fb4f3f69d977034feaa"
-    },
     "figcraft": {
       "source": "midasmatterhorn/artcraft-skills",
       "sourceType": "github",
@@ -72,12 +66,6 @@
       "sourceType": "github",
       "skillPath": "skills/laravel-verification/SKILL.md",
       "computedHash": "a5a1c2fdb15fbfa05f78cdb8368a62b6b405c5d44eb56e93e637acf446d3f1a1"
-    },
-    "minimalist-ui": {
-      "source": "Leonxlnx/taste-skill-classics",
-      "sourceType": "github",
-      "skillPath": "skills/minimalist-skill/SKILL.md",
-      "computedHash": "1e37c8db6ad1589730a035a0298d125d3bafb4b9207c024d37b7638008aa1874"
     },
     "netlify-config": {
       "source": "netlify/context-and-tools",
@@ -175,13 +163,6 @@
       "skillPath": "prisma-upgrade-v7/SKILL.md",
       "computedHash": "9a65f02d4ae2f3d1e81efb6be888f33a083b1c06d866ff5f762cc30786e4c8ce"
     },
-    "redesign-existing-projects": {
-      "source": "Leonxlnx/taste-skill",
-      "ref": "v2.1.0",
-      "sourceType": "github",
-      "skillPath": "skills/redesign-skill/SKILL.md",
-      "computedHash": "52f2ade5449b7005942ebd221e53808a245b3e088ff096c44a374e1e481e9f6b"
-    },
     "security-and-hardening": {
       "source": "addyosmani/agent-skills",
       "sourceType": "github",
@@ -205,6 +186,12 @@
       "sourceType": "github",
       "skillPath": "laravel/skills/starter-kit-upgrade/SKILL.md",
       "computedHash": "263cd806eab03b15af59bc6c7b46058425c31e9df4204572f5743ceae28d3a1b"
+    },
+    "superdesign": {
+      "source": "superdesigndev/superdesign-skill",
+      "sourceType": "github",
+      "skillPath": "skills/superdesign/SKILL.md",
+      "computedHash": "e98daea73371b2cdcc333025a993f6b0c2781c692382a9dcf132c7094a014fdf"
     },
     "svelte-code-writer": {
       "source": "sveltejs/ai-tools",
