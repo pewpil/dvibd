@@ -6,6 +6,10 @@ import {
 } from "../../../../../server/api";
 import { canAccessConversation } from "../../../../../server/conversations";
 import { prisma } from "../../../../../server/db";
+import {
+  checkRateLimit,
+  tooManyRequests,
+} from "../../../../../server/rateLimit";
 import { touchPresence } from "../../../../../server/events";
 import {
   getMessageEvents,
@@ -39,6 +43,15 @@ export async function GET(
   }
   const userId: string = user.id;
   const { id } = await context.params;
+
+  const eventLimit = await checkRateLimit(
+    `message:events:stream:${userId}`,
+    300,
+    3600,
+  );
+  if (!eventLimit.allowed) {
+    return tooManyRequests(eventLimit.retryAfterSeconds);
+  }
 
   const allowed: boolean = await canAccessConversation(userId, id);
   if (!allowed) {

@@ -3,6 +3,12 @@ import { z } from "zod";
 import { genSalt, hash } from "bcrypt";
 import { Prisma } from "../../../../server/generated/client.mts";
 import { prisma } from "../../../../server/db";
+import { hasJsonContentType, isCrossOrigin } from "../../../../server/api";
+import {
+  checkRateLimit,
+  clientIp,
+  tooManyRequests,
+} from "../../../../server/rateLimit";
 import {
   SESSION_COOKIE,
   SESSION_COOKIE_OPTIONS,
@@ -15,9 +21,13 @@ import { generateMessageDemoContent } from "../../../../server/demoContent";
 const signupSchema = z
   .object({
     displayName: z.string().min(1).max(64),
-    username: z.string().min(3).max(32),
-    email: z.email(),
-    password: z.string().min(8),
+    username: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .regex(/^[a-z0-9_]{3,30}$/),
+    email: z.string().trim().toLowerCase().pipe(z.email()),
+    password: z.string().min(8).max(64),
   })
   .strict();
 
@@ -29,11 +39,30 @@ function isUniqueViolation(error: unknown): boolean {
 }
 
 function fail(message: string, status: number): Response {
-  return Response.json({ error: message }, { status: status });
+  return Response.json(
+    { error: message },
+    { status: status, headers: { "cache-control": "no-store" } },
+  );
 }
 
 // POST /api/signup
 export async function POST(request: Request): Promise<Response> {
+  if (!hasJsonContentType(request)) {
+    return fail("Expected a JSON signup payload.", 415);
+  }
+  if (isCrossOrigin(request)) {
+    return fail("Cross-origin signup requests are not allowed.", 403);
+  }
+
+  const ipLimit = await checkRateLimit(
+    `message:signup:ip:${clientIp(request)}`,
+    5,
+    3600,
+  );
+  if (!ipLimit.allowed) {
+    return tooManyRequests(ipLimit.retryAfterSeconds);
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -45,10 +74,10 @@ export async function POST(request: Request): Promise<Response> {
     return fail("Invalid signup payload.", 400);
   }
 
-  const username: string = parsed.data.username.toLowerCase();
-  const email: string = parsed.data.email.toLowerCase();
+  const username: string = parsed.data.username;
+  const email: string = parsed.data.email;
 
-  const salt: string = await genSalt();
+  const salt: string = await genSalt(12);
   const passwordHash: string = await hash(parsed.data.password, salt);
 
   let user: SafeUser;
@@ -78,5 +107,8 @@ export async function POST(request: Request): Promise<Response> {
   const cookieStore: Awaited<ReturnType<typeof cookies>> = await cookies();
   cookieStore.set(SESSION_COOKIE, refreshToken, SESSION_COOKIE_OPTIONS);
 
-  return Response.json({ user: user, accessToken: accessToken }, { status: 201 });
+  return Response.json(
+    { user: user, accessToken: accessToken },
+    { status: 201, headers: { "cache-control": "no-store" } },
+  );
 }

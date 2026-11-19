@@ -41,6 +41,7 @@ export default function AppRail(props: AppRailProps): ReactNode {
               id={style.profileAvatar}
               src={profileAvatar}
               alt=""
+              referrerPolicy="no-referrer"
             />
           </button>
         </div>

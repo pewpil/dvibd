@@ -1,5 +1,6 @@
 import { currentUser, unauthorized } from "../../../server/api";
 import { searchUsers } from "../../../server/conversations";
+import { checkRateLimit, tooManyRequests } from "../../../server/rateLimit";
 import type { MessageUserDTO } from "../../../types/message";
 
 // GET /api/users
@@ -8,6 +9,16 @@ export async function GET(request: Request): Promise<Response> {
   if (user === null) {
     return unauthorized();
   }
+
+  const searchLimit = await checkRateLimit(
+    `message:users:search:${user.id}`,
+    120,
+    60,
+  );
+  if (!searchLimit.allowed) {
+    return tooManyRequests(searchLimit.retryAfterSeconds);
+  }
+
   const query: string = (
     new URL(request.url).searchParams.get("query") ?? ""
   ).trim();

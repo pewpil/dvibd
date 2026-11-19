@@ -1,4 +1,5 @@
 import { action, json, query, type CustomResponse } from "@solidjs/router";
+import { getRequestEvent } from "solid-js/web";
 import { z } from "zod";
 import type { PostKind, Prisma } from "./generated/client.mts";
 import {
@@ -13,6 +14,7 @@ import {
 import { prisma } from "./db";
 import { relativeTime } from "./format";
 import { likedPostIds } from "./likeState";
+import { checkRateLimit, clientIp, type RateLimitResult } from "./rateLimit";
 import { readSessionUser } from "./session";
 import { syncPostTags } from "./postTags";
 import type { SafeUser } from "./user";
@@ -27,6 +29,14 @@ const updatePostTextSchema = z.object({
 });
 
 const THREAD_REPLY_LIMIT: number = 50;
+const LIST_READ_LIMIT: number = 50;
+const VIEW_WINDOW_SECONDS: number = 60;
+const VIEW_ATTEMPT_LIMIT: number = 120;
+
+function currentClientIp(): string {
+  const event = getRequestEvent();
+  return event === undefined ? "unknown" : clientIp(event.request);
+}
 
 export const POST_INCLUDE = {
   author: {
@@ -254,6 +264,14 @@ export const recordView = action(async (
   postId: string,
 ): Promise<CustomResponse<RecordViewResult>> => {
   "use server";
+  const viewLimit: RateLimitResult = await checkRateLimit(
+    `social:view:ip:${currentClientIp()}`,
+    VIEW_ATTEMPT_LIMIT,
+    VIEW_WINDOW_SECONDS,
+  );
+  if (!viewLimit.allowed) {
+    return json<RecordViewResult>({ ok: false }, { revalidate: [] });
+  }
   const username: string = handle.trim().replace(/^@/, "");
   if (username === "" || username.length > 64) {
     return json<RecordViewResult>({ ok: false }, { revalidate: [] });
@@ -345,6 +363,7 @@ export const getBookmarks = query(async (): Promise<PostCard[]> => {
     where: { userId: viewer.id },
     orderBy: { createdAt: "desc" },
     include: { post: { include: POST_INCLUDE } },
+    take: LIST_READ_LIMIT,
   });
   const liked: Set<string> = await likedPostIds(
     rows.map((row) => row.post.id),

@@ -36,7 +36,7 @@
           "--automation-read-root",
           "{env:HOME}/Projects/dvibd",
           "--automation-write-root",
-          "{env:HOME}/Projects/dvibd"
+          "{env:HOME}/Projects/dvibd/design"
         ]
       },
       "vectorcraft": {
@@ -47,7 +47,7 @@
           "--automation-read-root",
           "{env:HOME}/Projects/dvibd",
           "--automation-write-root",
-          "{env:HOME}/Projects/dvibd"
+          "{env:HOME}/Projects/dvibd/design"
         ]
       }
     }

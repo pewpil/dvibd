@@ -7,6 +7,24 @@ import { useAuth } from "../../../contexts/AuthContext";
 import ThemeToggle from "../../../components/ThemeToggle";
 import style from "../../../styles/pages/login.module.css";
 
+function resolveRedirectTarget(from: string | null): string {
+  if (from === null) {
+    return "/";
+  }
+  if (!from.startsWith("/") || from.startsWith("//") || from.startsWith("/\\")) {
+    return "/";
+  }
+  try {
+    const url: URL = new URL(from, window.location.origin);
+    if (url.origin !== window.location.origin) {
+      return "/";
+    }
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch {
+    return "/";
+  }
+}
+
 function LoginForm(): ReactNode {
   const [identifier, setIdentifier] = useState<string>("");
   const [password, setPassword] = useState<string>("");
@@ -23,7 +41,7 @@ function LoginForm(): ReactNode {
     try {
       await login(identifier, password);
       const from: string | null = searchParams.get("from");
-      router.replace(from !== null && from.startsWith("/") ? from : "/");
+      router.replace(resolveRedirectTarget(from));
       router.refresh();
     } catch (caught: unknown) {
       setError(caught instanceof Error ? caught.message : "Something went wrong.");

@@ -181,7 +181,12 @@ export default function ConversationsList(props: ConversationsListProps): ReactN
           onClick={(): void => props.onSelectConversation(conv.id)}
         >
           <div id={style.avatarContainer}>
-            <img id={style.avatarImage} src={conv.avatar} alt="" />
+            <img
+              id={style.avatarImage}
+              src={conv.avatar}
+              alt=""
+              referrerPolicy="no-referrer"
+            />
             <span
               id={style.presenceDot}
               className={presenceClass}
@@ -236,7 +241,12 @@ export default function ConversationsList(props: ConversationsListProps): ReactN
           onClick={(): void => props.onSelectPerson(person)}
         >
           <div id={style.avatarContainer}>
-            <img id={style.avatarImage} src={person.avatar} alt="" />
+            <img
+              id={style.avatarImage}
+              src={person.avatar}
+              alt=""
+              referrerPolicy="no-referrer"
+            />
             <span
               id={style.presenceDot}
               className={presenceClass}

@@ -14,6 +14,9 @@ export const SESSION_COOKIE_OPTIONS = {
 
 const ACCESS_TOKEN_TTL_SECONDS: number = 15 * 60;
 const REFRESH_TOKEN_TTL_MS: number = 30 * 24 * 60 * 60 * 1000;
+const ACCESS_TOKEN_TYPE: string = "access";
+const REFRESH_TOKEN_TYPE: string = "refresh";
+const TOKEN_AUDIENCE: string = "social";
 
 export interface VerifiedRefreshToken {
   userId: string;
@@ -24,13 +27,19 @@ function secretKey(): Uint8Array {
   return new TextEncoder().encode(config.jwtSecret);
 }
 
-async function verifyToken(rawToken: string): Promise<JWTPayload | null> {
+async function verifyToken(
+  rawToken: string,
+  expectedType: string,
+): Promise<JWTPayload | null> {
   try {
     const { payload }: { payload: JWTPayload } = await jwtVerify(
       rawToken,
       secretKey(),
-      { algorithms: ["HS256"] },
+      { algorithms: ["HS256"], audience: TOKEN_AUDIENCE },
     );
+    if (payload.typ !== expectedType) {
+      return null;
+    }
     return payload;
   } catch {
     return null;
@@ -38,9 +47,10 @@ async function verifyToken(rawToken: string): Promise<JWTPayload | null> {
 }
 
 export async function issueAccessToken(userId: string): Promise<string> {
-  return await new SignJWT({})
+  return await new SignJWT({ typ: ACCESS_TOKEN_TYPE })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(userId)
+    .setAudience(TOKEN_AUDIENCE)
     .setIssuedAt()
     .setExpirationTime(Math.floor(Date.now() / 1000) + ACCESS_TOKEN_TTL_SECONDS)
     .sign(secretKey());
@@ -49,9 +59,10 @@ export async function issueAccessToken(userId: string): Promise<string> {
 export async function issueRefreshToken(userId: string): Promise<string> {
   const jti: string = crypto.randomUUID();
   const expiresAt: Date = new Date(Date.now() + REFRESH_TOKEN_TTL_MS);
-  const token: string = await new SignJWT({})
+  const token: string = await new SignJWT({ typ: REFRESH_TOKEN_TYPE })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(userId)
+    .setAudience(TOKEN_AUDIENCE)
     .setJti(jti)
     .setIssuedAt()
     .setExpirationTime(Math.floor(expiresAt.getTime() / 1000))
@@ -65,7 +76,10 @@ export async function issueRefreshToken(userId: string): Promise<string> {
 export async function verifyRefreshToken(
   rawToken: string,
 ): Promise<VerifiedRefreshToken | null> {
-  const payload: JWTPayload | null = await verifyToken(rawToken);
+  const payload: JWTPayload | null = await verifyToken(
+    rawToken,
+    REFRESH_TOKEN_TYPE,
+  );
   if (
     payload === null ||
     typeof payload.sub !== "string" ||
@@ -77,7 +91,10 @@ export async function verifyRefreshToken(
 }
 
 export async function verifyAccessToken(rawToken: string): Promise<string | null> {
-  const payload: JWTPayload | null = await verifyToken(rawToken);
+  const payload: JWTPayload | null = await verifyToken(
+    rawToken,
+    ACCESS_TOKEN_TYPE,
+  );
   if (payload === null || typeof payload.sub !== "string") {
     return null;
   }
@@ -87,7 +104,10 @@ export async function verifyAccessToken(rawToken: string): Promise<string | null
 export async function validateRefreshToken(
   rawToken: string,
 ): Promise<VerifiedRefreshToken | null> {
-  const payload: JWTPayload | null = await verifyToken(rawToken);
+  const payload: JWTPayload | null = await verifyToken(
+    rawToken,
+    REFRESH_TOKEN_TYPE,
+  );
   if (
     payload === null ||
     typeof payload.sub !== "string" ||

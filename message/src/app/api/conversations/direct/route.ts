@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { currentUser, unauthorized } from "../../../../server/api";
 import { createDirectConversation } from "../../../../server/conversations";
+import {
+  checkRateLimit,
+  tooManyRequests,
+} from "../../../../server/rateLimit";
 
 const directSchema = z
   .object({
@@ -13,6 +17,15 @@ export async function POST(request: Request): Promise<Response> {
   const user = await currentUser();
   if (user === null) {
     return unauthorized();
+  }
+
+  const directLimit = await checkRateLimit(
+    `message:conversations:direct:${user.id}`,
+    20,
+    60,
+  );
+  if (!directLimit.allowed) {
+    return tooManyRequests(directLimit.retryAfterSeconds);
   }
 
   let body: unknown;

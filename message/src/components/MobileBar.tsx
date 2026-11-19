@@ -93,7 +93,12 @@ export default function MobileBar(props: MobileBarProps): ReactNode {
         aria-pressed={props.active === "account"}
         aria-label="Account"
       >
-        <img id={style.accountAvatar} src={avatar} alt="" />
+        <img
+          id={style.accountAvatar}
+          src={avatar}
+          alt=""
+          referrerPolicy="no-referrer"
+        />
         <span>Account</span>
       </button>
     </nav>

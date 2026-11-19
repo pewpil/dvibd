@@ -31,6 +31,8 @@ const NOTIFICATION_KINDS: NotificationKind[] = Object.keys(
   KIND_PREFERENCES,
 ) as NotificationKind[];
 
+const NOTIFICATION_READ_LIMIT: number = 50;
+
 function enabledKinds(preferences: NotificationPreferences): NotificationKind[] {
   return NOTIFICATION_KINDS.filter(
     (kind: NotificationKind): boolean => preferences[KIND_PREFERENCES[kind]],
@@ -58,6 +60,7 @@ export const getNotifications = query(async (): Promise<NotificationCard[]> => {
         select: { username: true, displayName: true, avatarUrl: true },
       },
     },
+    take: NOTIFICATION_READ_LIMIT,
   });
   return rows.map((row) => ({
     id: row.id,

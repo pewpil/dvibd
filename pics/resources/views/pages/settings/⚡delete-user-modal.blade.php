@@ -3,9 +3,12 @@
 use App\Concerns\PasswordValidationRules;
 use App\Livewire\Actions\Logout;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 
-new class extends Component {
+new class extends Component
+{
     use PasswordValidationRules;
 
     public string $password = '';
@@ -15,9 +18,27 @@ new class extends Component {
      */
     public function deleteUser(Logout $logout): void
     {
-        $this->validate([
-            'password' => $this->currentPasswordRules(),
-        ]);
+        $throttleKey = 'settings-delete-user:'.Auth::id().'|'.request()->ip();
+
+        if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
+            throw ValidationException::withMessages([
+                'password' => __('Too many attempts. Please try again later.'),
+            ]);
+        }
+
+        try {
+            $this->validate([
+                'password' => $this->currentPasswordRules(),
+            ]);
+        } catch (ValidationException $e) {
+            if ($e->validator->errors()->has('password')) {
+                RateLimiter::hit($throttleKey, 60);
+            }
+
+            throw $e;
+        }
+
+        RateLimiter::clear($throttleKey);
 
         tap(Auth::user(), $logout(...))->delete();
 

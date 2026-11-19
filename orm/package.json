@@ -13,14 +13,14 @@
     "studio": "LOCAL_ENV=1 prisma studio"
   },
   "dependencies": {
-    "prisma": "^7.9.1",
-    "zod": "^4.4.3"
+    "prisma": "^7.10.1",
+    "zod": "^4.6.7"
   },
   "engines": {
     "node": ">=24"
   },
   "allowScripts": {
-    "@prisma/engines@7.9.1": true,
-    "prisma@7.9.1": true
+    "@prisma/engines@7.10.1": true,
+    "prisma@7.10.1": true
   }
 }

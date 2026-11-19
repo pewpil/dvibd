@@ -98,6 +98,7 @@ export default function ConversationInfo(
           id={style.profileAvatar}
           src={props.directParticipant?.avatar ?? props.conversation.avatar}
           alt=""
+          referrerPolicy="no-referrer"
         />
         <h3 id={style.profileName}>
           {props.directParticipant?.name ?? props.conversation.title}
@@ -184,6 +185,7 @@ export default function ConversationInfo(
                       id={style.participantAvatar}
                       src={p.avatar}
                       alt=""
+                      referrerPolicy="no-referrer"
                     />
                     <div id={style.participantMeta}>
                       <span id={style.participantName}>{p.name}</span>

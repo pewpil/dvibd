@@ -7,15 +7,23 @@ import {
 } from "solid-js";
 import type { User } from "../../../generated/browser.mts";
 
-const SESSION_KEY = "dvibd.session";
-
 export type Session = Omit<
   User,
   "passwordHash" | "refreshTokens" | "createdAt"
 > & {
   createdAt: string;
   accessToken: string;
-  refreshToken: string;
+};
+
+interface RefreshResponse {
+  accessToken: string;
+}
+
+type MeResponse = Omit<
+  User,
+  "passwordHash" | "refreshTokens" | "createdAt"
+> & {
+  createdAt: string;
 };
 
 interface AuthContextValue {
@@ -26,81 +34,71 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue>();
 
-function readStoredSession(): Session | null {
-  const raw = localStorage.getItem(SESSION_KEY);
-  if (!raw) {
-    return null;
+function wait(milliseconds: number): Promise<void> {
+  return new Promise<void>((resolve: () => void): void => {
+    setTimeout(resolve, milliseconds);
+  });
+}
+
+async function requestRefresh(): Promise<Response> {
+  const first = await fetch("/api/auth/refresh", {
+    method: "POST",
+    credentials: "same-origin",
+  });
+  if (first.status !== 401) {
+    return first;
   }
-  try {
-    return JSON.parse(raw) as Session;
-  } catch {
-    return null;
-  }
+  await wait(400);
+  return fetch("/api/auth/refresh", {
+    method: "POST",
+    credentials: "same-origin",
+  });
 }
 
 function AuthProvider(props: ParentProps) {
-  const [session, setSessionSignal] = createSignal<Session | null>(
-    readStoredSession(),
-  );
+  const [session, setSessionSignal] = createSignal<Session | null>(null);
 
-  const setSession = (next: Session) => {
-    localStorage.setItem(SESSION_KEY, JSON.stringify(next));
+  const setSession = (next: Session): void => {
     setSessionSignal(next);
   };
 
-  const clearSession = () => {
-    localStorage.removeItem(SESSION_KEY);
+  const clearSession = (): void => {
     setSessionSignal(null);
   };
 
-  const logout = () => {
-    const stored = session();
-    if (stored) {
-      fetch("/api/auth/logout", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refreshToken: stored.refreshToken }),
-      }).catch(() => {});
-    }
+  const logout = (): void => {
+    fetch("/api/auth/logout", {
+      method: "POST",
+      credentials: "same-origin",
+    }).catch(() => {});
     clearSession();
   };
 
-  onMount(() => {
-    const stored = session();
-    if (!stored) {
-      return;
-    }
+  onMount((): void => {
+    localStorage.removeItem("dvibd.session");
 
-    const restore = async () => {
-      const me = await fetch("/api/auth/me", {
-        headers: { Authorization: `Bearer ${stored.accessToken}` },
-      });
-      if (me.ok) {
-        return;
-      }
-
-      const refreshed = await fetch("/api/auth/refresh", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refreshToken: stored.refreshToken }),
-      });
+    const restore = async (): Promise<void> => {
+      const refreshed = await requestRefresh();
       if (!refreshed.ok) {
-        clearSession();
         return;
       }
 
-      const body = (await refreshed.json()) as {
-        accessToken: string;
-        refreshToken: string;
-      };
-      setSession({
-        ...stored,
-        accessToken: body.accessToken,
-        refreshToken: body.refreshToken,
+      const { accessToken } = (await refreshed.json()) as RefreshResponse;
+
+      const me = await fetch("/api/auth/me", {
+        headers: { Authorization: `Bearer ${accessToken}` },
       });
+      if (!me.ok) {
+        return;
+      }
+
+      const user = (await me.json()) as MeResponse;
+      setSession({ ...user, accessToken });
     };
 
-    restore().catch(() => clearSession());
+    restore().catch(() => {
+      clearSession();
+    });
   });
 
   return (

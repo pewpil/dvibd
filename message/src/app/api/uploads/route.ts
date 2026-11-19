@@ -1,5 +1,6 @@
 import { currentUser, unauthorized } from "../../../server/api";
 import { prisma } from "../../../server/db";
+import { checkRateLimit, tooManyRequests } from "../../../server/rateLimit";
 import { deleteStorage, putStorage } from "../../../server/storage";
 import type { UploadDTO } from "../../../types/message";
 
@@ -50,6 +51,15 @@ export async function POST(request: Request): Promise<Response> {
   const user = await currentUser();
   if (user === null) {
     return unauthorized();
+  }
+
+  const uploadLimit = await checkRateLimit(
+    `message:uploads:create:${user.id}`,
+    30,
+    60,
+  );
+  if (!uploadLimit.allowed) {
+    return tooManyRequests(uploadLimit.retryAfterSeconds);
   }
 
   const contentLength: string | null =

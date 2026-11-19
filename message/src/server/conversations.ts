@@ -556,6 +556,10 @@ export async function searchUsers(
   if (term.length === 0) {
     return [];
   }
+  const safeTerm: string = term.replace(/[%_\\]/g, "");
+  if (safeTerm.length === 0) {
+    return [];
+  }
   const where: Prisma.UserWhereInput = {
     id: { not: viewerId },
     AND: [
@@ -563,10 +567,10 @@ export async function searchUsers(
       { blockedBy: { none: { blockerId: viewerId } } },
       {
         OR: [
-          { username: { contains: term, mode: "insensitive" } },
-          { displayName: { contains: term, mode: "insensitive" } },
-          { headline: { contains: term, mode: "insensitive" } },
-          { bio: { contains: term, mode: "insensitive" } },
+          { username: { contains: safeTerm, mode: "insensitive" } },
+          { displayName: { contains: safeTerm, mode: "insensitive" } },
+          { headline: { contains: safeTerm, mode: "insensitive" } },
+          { bio: { contains: safeTerm, mode: "insensitive" } },
         ],
       },
     ],
@@ -577,6 +581,7 @@ export async function searchUsers(
     where: where,
     select: PARTICIPANT_USER_SELECT,
     orderBy: { username: "asc" },
+    take: 20,
   });
   return rows.map((row): MessageUserDTO => toMessageUser(row));
 }

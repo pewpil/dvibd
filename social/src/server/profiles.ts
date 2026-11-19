@@ -6,6 +6,8 @@ import { POST_INCLUDE, toPostCard, type PostRow } from "./posts";
 import { readSessionUser } from "./session";
 import type { SafeUser } from "./user";
 
+const PROFILE_READ_LIMIT: number = 50;
+
 export const getProfilePage = query(
   async (handle: string): Promise<ProfilePage | null> => {
     "use server";
@@ -40,11 +42,13 @@ export const getProfilePage = query(
           where: { authorId: user.id },
           include: POST_INCLUDE,
           orderBy: { createdAt: "desc" },
+          take: PROFILE_READ_LIMIT,
         }),
         prisma.like.findMany({
           where: { userId: user.id },
           orderBy: { createdAt: "desc" },
           include: { post: { include: POST_INCLUDE } },
+          take: PROFILE_READ_LIMIT,
         }),
         existingFollow,
       ]);

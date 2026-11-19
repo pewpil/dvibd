@@ -5,8 +5,14 @@ import {
   unauthorized,
 } from "../../../../../server/api";
 import { canAccessConversation } from "../../../../../server/conversations";
+import {
+  checkRateLimit,
+  tooManyRequests,
+} from "../../../../../server/rateLimit";
 import { getMessages, sendMessage } from "../../../../../server/messages";
 import type { MessageDTO, MessagesResponse } from "../../../../../types/message";
+
+const MAX_SEND_PAYLOAD_BYTES: number = 1048576;
 
 const sendSchema = z
   .object({
@@ -53,13 +59,41 @@ export async function POST(
   if (user === null) {
     return unauthorized();
   }
+
+  const sendLimit = await checkRateLimit(
+    `message:messages:send:${user.id}`,
+    120,
+    60,
+  );
+  if (!sendLimit.allowed) {
+    return tooManyRequests(sendLimit.retryAfterSeconds);
+  }
+
   const { id } = await context.params;
+
+  const contentLength: string | null = request.headers.get("content-length");
+  if (contentLength !== null) {
+    const declared: number = Number(contentLength);
+    if (Number.isFinite(declared) && declared > MAX_SEND_PAYLOAD_BYTES) {
+      return Response.json(
+        { error: "Message payload is too large." },
+        { status: 413 },
+      );
+    }
+  }
 
   let body: unknown;
   try {
     body = await request.json();
   } catch {
     return Response.json({ error: "Invalid message payload." }, { status: 400 });
+  }
+  const candidate: { uploadIds?: unknown } = body as { uploadIds?: unknown };
+  if (Array.isArray(candidate.uploadIds) && candidate.uploadIds.length > 5) {
+    return Response.json(
+      { error: "A message can include at most 5 attachments." },
+      { status: 400 },
+    );
   }
   const parsed = sendSchema.safeParse(body);
   if (!parsed.success) {

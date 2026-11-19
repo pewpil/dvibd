@@ -1,19 +1,28 @@
 <?php
 
+use App\Actions\InvalidateOtherSessions;
 use App\Concerns\ProfileValidationRules;
-use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Flux\Flux;
+use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Session;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
-new #[Title('Profile settings')] class extends Component {
+new #[Title('Profile settings')] class extends Component
+{
     use ProfileValidationRules;
 
     public string $name = '';
+
     public string $email = '';
+
+    public string $current_password = '';
 
     /**
      * Mount the component.
@@ -27,19 +36,53 @@ new #[Title('Profile settings')] class extends Component {
     /**
      * Update the profile information for the currently authenticated user.
      */
-    public function updateProfileInformation(): void
+    public function updateProfileInformation(InvalidateOtherSessions $invalidateOtherSessions): void
     {
         $user = Auth::user();
 
-        $validated = $this->validate($this->profileRules($user->id));
+        $emailChanged = Str::lower(trim($this->email)) !== Str::lower(trim($user->email));
 
-        $user->fill($validated);
+        $throttleKey = 'settings-email-change:'.$user->id.'|'.request()->ip();
+
+        if ($emailChanged && RateLimiter::tooManyAttempts($throttleKey, 5)) {
+            $this->addError('current_password', __('Too many attempts. Please try again later.'));
+
+            return;
+        }
+
+        $rules = $this->profileRules($user->id);
+
+        if ($emailChanged) {
+            $rules['current_password'] = ['required', 'string', 'current_password'];
+        }
+
+        try {
+            $validated = $this->validate($rules);
+        } catch (ValidationException $exception) {
+            if ($emailChanged && $exception->validator->errors()->has('current_password')) {
+                RateLimiter::hit($throttleKey, 60);
+            }
+
+            throw $exception;
+        }
+
+        $user->fill(Arr::only($validated, ['name', 'email']));
 
         if ($user->isDirty('email')) {
             $user->email_verified_at = null;
         }
 
         $user->save();
+
+        if ($emailChanged) {
+            RateLimiter::clear($throttleKey);
+
+            $currentSessionId = request()->hasSession() ? request()->session()->getId() : null;
+
+            $invalidateOtherSessions((string) $user->getAuthIdentifier(), $currentSessionId);
+        }
+
+        $this->reset('current_password');
 
         Flux::toast(variant: 'success', text: __('Profile updated.'));
     }
@@ -106,6 +149,15 @@ new #[Title('Profile settings')] class extends Component {
                     </div>
                 @endif
             </div>
+
+            <flux:input
+                wire:model="current_password"
+                :label="__('Current password')"
+                type="password"
+                autocomplete="current-password"
+                :description="__('Required when changing your email address.')"
+                viewable
+            />
 
             <div class="flex items-center gap-4">
                 <div class="flex items-center justify-end">

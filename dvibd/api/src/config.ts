@@ -1,10 +1,12 @@
 import { z } from "zod";
 
+const DEV_JWT_SECRET: string = "dvibd-dev-secret-change-me";
+
 const DEFAULTS = {
   DATABASE_URL: "postgresql://dvibd:dvibd@localhost:3001/dvibd",
   PORT: "3002",
   CORS_ORIGIN: "http://localhost:3000",
-  JWT_SECRET: "dvibd-dev-secret-change-me",
+  JWT_SECRET: DEV_JWT_SECRET,
 } as const;
 
 const envSchema = z.object({
@@ -20,6 +22,16 @@ const envSchema = z.object({
 });
 
 const isLocalRun: boolean = process.env["LOCAL_ENV"] === "1";
+const isProduction: boolean = process.env["NODE_ENV"] === "production";
+export const isHostedRuntime: boolean =
+  process.env["NETLIFY"] === "true" ||
+  process.env["AWS_LAMBDA_FUNCTION_NAME"] !== undefined;
+
+if (isLocalRun && isHostedRuntime) {
+  throw new Error(
+    "LOCAL_ENV=1 must not be used in a hosted runtime (Netlify or AWS Lambda)",
+  );
+}
 
 function warnAmbientOverride(name: keyof typeof DEFAULTS): void {
   const ambient: string | undefined = process.env[name];
@@ -60,11 +72,26 @@ const parsedEnv = envSchema.parse({
   JWT_SECRET: resolveEnv("JWT_SECRET"),
 });
 
+if (!isLocalRun) {
+  if (parsedEnv.JWT_SECRET.length < 32) {
+    throw new Error(
+      "JWT_SECRET must be at least 32 characters when LOCAL_ENV is unset",
+    );
+  }
+  if (parsedEnv.JWT_SECRET === DEV_JWT_SECRET) {
+    throw new Error(
+      "JWT_SECRET must not be the development default when LOCAL_ENV is unset",
+    );
+  }
+}
+
 type Config = {
   databaseUrl: string;
   port: number;
   corsOrigin: string;
   jwtSecret: string;
+  isProduction: boolean;
+  isHostedRuntime: boolean;
 };
 
 export const config: Config = {
@@ -72,4 +99,6 @@ export const config: Config = {
   port: Number(parsedEnv.PORT),
   corsOrigin: parsedEnv.CORS_ORIGIN,
   jwtSecret: parsedEnv.JWT_SECRET,
+  isProduction,
+  isHostedRuntime,
 };

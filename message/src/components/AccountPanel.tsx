@@ -272,7 +272,12 @@ export default function AccountPanel(props: AccountPanelProps): ReactNode {
             </div>
           </div>
         ) : null}
-        <img id={style.panelAvatar} src={avatar} alt="" />
+        <img
+          id={style.panelAvatar}
+          src={avatar}
+          alt=""
+          referrerPolicy="no-referrer"
+        />
         <p id={style.panelDisplayName}>{displayName}</p>
         {handle.length > 0 ? <p id={style.panelHandle}>@{handle}</p> : null}
         {headline.length > 0 ? (

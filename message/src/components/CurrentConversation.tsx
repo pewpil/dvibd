@@ -388,6 +388,7 @@ export default function CurrentConversation(
             id={style.headerAvatar}
             src={props.conversation.avatar}
             alt=""
+            referrerPolicy="no-referrer"
           />
           <div id={style.headerDetails}>
             <h2 id={style.headerTitle}>{props.conversation.title}</h2>
@@ -513,6 +514,7 @@ export default function CurrentConversation(
                           ? ""
                           : msg.senderName
                       }
+                      referrerPolicy="no-referrer"
                     />
                   ) : null}
                   <article id={style.bubbleContainer}>

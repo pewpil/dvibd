@@ -1,23 +1,28 @@
 <?php
 
+use App\Actions\InvalidateOtherSessions;
 use App\Concerns\PasswordValidationRules;
 use Flux\Flux;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
 use Laravel\Fortify\Actions\DisableTwoFactorAuthentication;
 use Laravel\Fortify\Features;
 use Laravel\Fortify\Fortify;
-use Livewire\Attributes\Title;
-use Livewire\Component;
 use Laravel\Passkeys\Actions\DeletePasskey;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
+use Livewire\Attributes\Title;
+use Livewire\Component;
 
-new #[Title('Security settings')] class extends Component {
+new #[Title('Security settings')] class extends Component
+{
     use PasswordValidationRules;
 
     public string $current_password = '';
+
     public string $password = '';
+
     public string $password_confirmation = '';
 
     public bool $canManageTwoFactor;
@@ -66,22 +71,40 @@ new #[Title('Security settings')] class extends Component {
     /**
      * Update the password for the currently authenticated user.
      */
-    public function updatePassword(): void
+    public function updatePassword(InvalidateOtherSessions $invalidateOtherSessions): void
     {
+        $throttleKey = 'settings-password:'.Auth::id().'|'.request()->ip();
+
+        if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
+            throw ValidationException::withMessages([
+                'current_password' => __('Too many attempts. Please try again later.'),
+            ]);
+        }
+
         try {
             $validated = $this->validate([
                 'current_password' => $this->currentPasswordRules(),
                 'password' => $this->passwordRules(),
             ]);
         } catch (ValidationException $e) {
+            if ($e->validator->errors()->has('current_password')) {
+                RateLimiter::hit($throttleKey, 60);
+            }
+
             $this->reset('current_password', 'password', 'password_confirmation');
 
             throw $e;
         }
 
+        RateLimiter::clear($throttleKey);
+
         Auth::user()->update([
             'password' => $validated['password'],
         ]);
+
+        $currentSessionId = request()->hasSession() ? request()->session()->getId() : null;
+
+        $invalidateOtherSessions((string) Auth::id(), $currentSessionId);
 
         $this->reset('current_password', 'password', 'password_confirmation');
 
