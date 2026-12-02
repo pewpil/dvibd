@@ -26,7 +26,7 @@ if [[ -z "$RUN_PATH" ]]; then
 fi
 SETPRIV_BIN="$(command -v setpriv 2>/dev/null || true)"
 
-APP_NAMES=(db dvibd-api dvibd-gui mail-gui social message pics cv)
+APP_NAMES=(db dvibd-api dvibd-gui mail-gui social message pics cv figcraft)
 
 declare -A APP_DIR=(
   ["db"]="db"
@@ -37,6 +37,7 @@ declare -A APP_DIR=(
   ["message"]="message"
   ["pics"]="pics"
   ["cv"]="cv"
+  ["figcraft"]="design"
 )
 
 declare -A APP_PORT=(
@@ -48,6 +49,7 @@ declare -A APP_PORT=(
   ["message"]="3005"
   ["pics"]="3008"
   ["cv"]="3999"
+  ["figcraft"]="7980"
 )
 
 declare -A APP_LABEL=(
@@ -59,6 +61,7 @@ declare -A APP_LABEL=(
   ["message"]="Next.js"
   ["pics"]="Laravel"
   ["cv"]="React GUI"
+  ["figcraft"]="FigCraft"
 )
 
 declare -A APP_CMD=(
@@ -90,6 +93,7 @@ flags
   --message      message, npm run dev                  port 3005
   --pics         pics, composer dev                    port 3008
   --cv           cv, npm run dev                       port 3999
+  --figcraft     FigCraft app and control server       port 7980
   --all          every app listed above
 
 The dvibd and mail prefixes keep the workspace scoped apps distinct
@@ -104,6 +108,7 @@ started as the invoking user. Use sudo only for the database service.
 examples
   ./exec on --dvibd-api --dvibd-gui
   ./exec on --pics --cv
+  ./exec on --figcraft
   ./exec on
   ./exec off
   ./exec off --message
@@ -324,12 +329,25 @@ start_app() {
   rm -f "$pidfile"
 
   if port_open "$port"; then
+    if [[ "$app" == "figcraft" ]]; then
+      printf '%-10s %-16s already running\n' "$app" "port $port"
+      return 0
+    fi
     printf '%-10s %-16s in use by something exec did not start\n' "$app" "port $port"
     return 1
   fi
 
   local -a argv
-  read -r -a argv <<<"${APP_CMD[$app]}"
+  if [[ "$app" == "figcraft" ]]; then
+    local appimage="$RUN_HOME/Applications/figcraft.AppImage"
+    if [[ ! -x "$appimage" ]]; then
+      printf '%-10s %-16s missing executable %s\n' "$app" "port $port" "$appimage"
+      return 1
+    fi
+    argv=("$appimage" --control "$port" --automation-read-root "$ROOT" --automation-write-root "$ROOT/design")
+  else
+    read -r -a argv <<<"${APP_CMD[$app]}"
+  fi
 
   local app_dir="$ROOT/${APP_DIR[$app]}"
   prepare_app_cache "$app" || return 1
@@ -349,7 +367,7 @@ start_app() {
   if [[ "$SCRIPT_UID" -eq 0 && "$RUN_AS" != "root" ]]; then
     chown "$RUN_UID:$RUN_GID" "$logfile" 2>/dev/null || true
   fi
-  setsid "${launch[@]}" >"$logfile" 2>&1 &
+  setsid "${launch[@]}" </dev/null >"$logfile" 2>&1 &
   local launch_pid=$!
   printf '%s\n' "$launch_pid" >"$pidfile"
   if [[ "$SCRIPT_UID" -eq 0 && "$RUN_AS" != "root" ]]; then
@@ -404,7 +422,7 @@ stop_untracked() {
   local use_group=0
   if [[ -n "$live_pgid" && -n "$leader_cwd" && "$leader_cwd" == "$ROOT/${APP_DIR[$app]}"* ]]; then
     case "$leader_args" in
-      *npm* | *next* | *vite* | *deno* | *node* | *composer* | *php*) use_group=1 ;;
+      *npm* | *next* | *vite* | *deno* | *node* | *composer* | *php* | *figcraft*) use_group=1 ;;
     esac
   fi
 
@@ -530,6 +548,7 @@ resolve_targets() {
       --message) wanted[message]=1 ;;
       --pics) wanted[pics]=1 ;;
       --cv) wanted[cv]=1 ;;
+      --figcraft) wanted[figcraft]=1 ;;
       *) printf 'exec: unknown flag %s\n\n' "$arg" >&2; usage >&2; return 2 ;;
     esac
   done
