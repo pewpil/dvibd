@@ -1,5 +1,5 @@
 [build]
-  command = "if [[ \"$DATABASE_URL\" == *'*'* ]]; then export DATABASE_URL=\"postgresql://build:build@localhost:5432/build\"; fi && unset DIRECT_URL && npm --prefix ../orm ci && npm --prefix ../orm run generate && npm run build && printf 'DATABASE_URL=postgresql://build:build@localhost:5432/build\n' > .next/standalone/.env"
+  command = "if [[ \"$DATABASE_URL\" == *'*'* ]]; then export DATABASE_URL=\"postgresql://build:build@localhost:5432/build\"; fi && if [[ \"$JWT_SECRET\" == *'*'* ]]; then export JWT_SECRET=\"local-build-placeholder-secret-0123456789\"; fi && unset DIRECT_URL && npm --prefix ../orm ci && npm --prefix ../orm run generate && npm run build && printf 'DATABASE_URL=postgresql://build:build@localhost:5432/build\n' > .next/standalone/.env"
   publish = ".next"
 
 [build.environment]
