@@ -94,6 +94,8 @@ flags
   --pics         pics, composer dev                    port 3008
   --cv           cv, npm run dev                       port 3999
   --figcraft     FigCraft app and control server       port 7980
+                 opens social, message, and every other
+                 design/*.figcraft in its own tab
   --all          every app listed above
 
 The dvibd and mail prefixes keep the workspace scoped apps distinct
@@ -344,7 +346,24 @@ start_app() {
       printf '%-10s %-16s missing executable %s\n' "$app" "port $port" "$appimage"
       return 1
     fi
-    argv=("$appimage" --control "$port" --automation-read-root "$ROOT" --automation-write-root "$ROOT/design")
+    local -a design_files=()
+    local design_file
+    local design_name
+    for design_name in social message; do
+      design_file="$ROOT/design/$design_name.figcraft"
+      if [[ -f "$design_file" ]]; then
+        design_files+=("$design_file")
+      fi
+    done
+    for design_file in "$ROOT"/design/*.figcraft; do
+      [[ -e "$design_file" ]] || continue
+      case "$design_file" in
+        "$ROOT/design/social.figcraft" | "$ROOT/design/message.figcraft") continue ;;
+        *.backup-*.figcraft | *.bak*.figcraft) continue ;;
+      esac
+      design_files+=("$design_file")
+    done
+    argv=("$appimage" --control "$port" --automation-read-root "$ROOT" --automation-write-root "$ROOT/design" "${design_files[@]}")
   else
     read -r -a argv <<<"${APP_CMD[$app]}"
   fi

@@ -2,6 +2,12 @@
 
 This file is the authoritative source of repository-wide standards that must be complied with. App-specific context lives in the workspace-scoped `AGENTS.md` files: `dvibd/AGENTS.md` (`dvibd` gui/api), `social/AGENTS.md` (`social`), `message/AGENTS.md` (`message`), `mail/AGENTS.md` (`mail`), `cv/AGENTS.md` (`cv`), `pics/AGENTS.md` (`pics`), `orm/AGENTS.md` (shared ORM), and `db/AGENTS.md` (database service). Contexts to remember live in the Workspace Memory section below.
 
+## Agent Delegation and Shell Usage
+1. Maximize the number of subagents working on a task. Do not keep a splittable task inside one agent: compartmentalize the identified task into the smallest independent packages and assign each package to its own subagent.
+2. Every package brief names its goal, exact paths, constraints, acceptance criteria, and verification command. Packages must not overlap: one writer per path, and two subagents never edit the same file in parallel.
+3. Maximize shell usage. Use shell commands for discovery, deterministic execution, builds, and verification, and run independent commands in parallel with separate output files under `/tmp/opencode/<task>/`. Serialize only commands that touch the same files or shared state, and keep one dev server and one install at a time.
+4. Writers finish before auditors start. `accessibility`, `performance`, and `reviewer` are read-only and never run while files under review are changing.
+
 ## Repository Layout
 - `dvibd/`: the main gui + api workspace (Node API, client-side Vite/SolidJS GUI).
 - `social/`: a standalone SolidStart app (self-contained backend, Node runtime).
@@ -309,19 +315,17 @@ This section holds persistent memory, learned rules, and calibration contexts ac
 ### FigCraft MCP
 - **Local server.** `.opencode/opencode.json` runs `{env:HOME}/Applications/figcraft.AppImage cli mcp --attach 7980` over stdio. The AppImage's `AppRun` dispatches a leading `cli` argument to its bundled `usr/bin/figcraft-cli` without touching desktop integration, so the server always matches the installed app version and no separate CLI install is required. This project attaches to the app on port **7980**; the app instance in `grip-and-stance` uses the default 7979, so the two never collide. `{env:VAR}` is OpenCode's config substitution form; `$HOME` and `~` literals are not expanded, so `command` strings must not carry them.
 - **Installation.** The ArtCraft Launcher is `{env:HOME}/Applications/artcraft.AppImage`, and it installed FigCraft to `{env:HOME}/Applications/figcraft-0.19.0-linux-x86_64.AppImage`, symlinked as `{env:HOME}/Applications/figcraft.AppImage` with a desktop entry. A `figcraft-cli` 0.18.1 copy also exists at `{env:HOME}/.local/bin/figcraft-cli`, but the project config does not use it. No Flatpak or pacman package is used.
-- **Attached mode.** The app must be running before the MCP server connects. Start it with the project roots and the project port, then the configured server attaches and inherits those roots:
-  ```bash
-  ~/Applications/figcraft.AppImage --control 7980 --automation-read-root ~/Projects/dvibd --automation-write-root ~/Projects/dvibd/design
-  ```
-  From the repository root, `./exec on --figcraft` runs the same command, tracks the process in `.exec/figcraft.pid`, and reports readiness on port 7980; `./exec off --figcraft` stops it.
-  The read root stays at the repository so design assets remain readable, while writes are narrowed to `~/Projects/dvibd/design`. Attached mode refuses `--automation-read-root` and `--automation-write-root` on the CLI itself, because the app owns confinement. A second app window can run beside the `grip-and-stance` instance on 7979. If the app is not running on 7980, the MCP server exits with `can't reach the FigCraft app at 127.0.0.1:7980`, and the `figcraft` tool namespace is absent until the app starts and the config reloads.
+- **Attached mode.** The app must be running before the MCP server connects. From the repository root, `./exec on --figcraft` starts it on the current Hyprland workspace, with the repository as the read root and `design/` as the write root, tracks the process in `.exec/figcraft.pid`, and reports readiness on port 7980; `./exec off --figcraft` stops it. It never moves the window to another workspace.
+  Every `design/*.figcraft` opens in its own FigCraft tab, with `social` and `message` first, then any other design file such as a future `dvibd` design. A file is picked up automatically once it exists, so a design that has not been implemented yet has no tab until its `.figcraft` is created. Backup files (`*.backup-*.figcraft`, `*.bak*.figcraft`) are skipped.
+  The read root stays at the repository so design assets remain readable, while writes are narrowed to `design/`. Attached mode refuses `--automation-read-root` and `--automation-write-root` on the CLI itself, because the app owns confinement. A second app window can run beside the `grip-and-stance` instance on 7979. If the app is not running on 7980, the MCP server exits with `can't reach the FigCraft app at 127.0.0.1:7980`, and the `figcraft` tool namespace is absent until the app starts and the config reloads.
 - **Capabilities.** The attached server exposes 24 tools, including `create_node`, `set_properties`, `run_command`, `batch`, `inspect_document`, `get_node`, `screenshot`, `open_file`, `save_file`, and `export`, plus the ready-made prompts `mobile_screen`, `design_system`, `landing_page`, and `prototype_flow`. Start with inspection and screenshots, describe intended changes, and get approval before writes; the `graphic-designer` role treats an assigned design brief as that approval for its named file.
 - **Agent guidance.** No official ArtCraft SKILL.md exists. The official agent workflows are the MCP server prompts `mobile_screen`, `design_system`, `landing_page`, `prototype_flow`, `fix_comments`, and `watch_comments`, plus the `figcraft://` resources. The community `figcraft` skill is installed; it is advisory and audited against v0.14.0 while the app is v0.19.0, so verify commands against the installed CLI. The `graphic-designer` subagent owns FigCraft, PhotoCraft, and VectorCraft design work and `design/`; other roles hand design changes to it. Prefer the official prompts for standard workflows.
+- **Componentization.** Every FigCraft design must be fully componentized. Repeated UI, including buttons, inputs, cards, list rows, nav items, tab bars, avatars, badges, and icons, is built once as a main component and placed as instances. Differences such as labels, states, sizes, and selected items are component properties or variants, never duplicated layers. A screen assembled from copy-pasted chrome is not acceptable. On every screen, the shared chrome (side nav, rail, aside, headers, composer, and bottom bars) must be instances of one main component per state, and each repeated list row must be an instance of its row component. Name mains `Property=value` where they are variants, and combine them into sets with `component.combineVariants`. Verify with `inspect_document` or `get_node` that copies are instances and not detached layers.
 - **Status.** FigCraft is the active design server. FigCraft is free and open source, with no subscription, licence server, or telemetry; it is early alpha. The `reviewer` and `reviewer-go` agents deny `figcraft_*`.
 
 ### PhotoCraft MCP
 - **Local server.** `mcp.servers.photocraft` uses `{env:HOME}/.local/bin/photocraft-cli mcp` over stdio. It is headless: an in-process engine with one untitled document, no window. File access is confined to the repository: the read root is `{env:HOME}/Projects/dvibd` so design assets stay readable, while the write root is narrowed to `{env:HOME}/Projects/dvibd/design`. `{env:VAR}` is OpenCode's config substitution form; `$HOME` and `~` literals are not expanded, so `command` strings must not carry them.
-- **Installation.** The desktop app is `/home/sadanddan/Applications/photocraft-0.20.1-linux-x86_64.AppImage`. Its AppImage build ships the CLI inside at `usr/bin/photocraft-cli`; it was extracted with `--appimage-extract` and copied (not symlinked) to `/home/sadanddan/.local/bin/photocraft-cli`, version 0.20.1, matching the app. The vendor routes for the CLI are the deb/rpm package, which places it at `/usr/bin/photocraft-cli`, or `cargo install --path apps/photocraft-cli` from a source checkout; the AppImage does not self-register it.
+- **Installation.** The desktop app is `~/Applications/photocraft-0.20.1-linux-x86_64.AppImage`. Its AppImage build ships the CLI inside at `usr/bin/photocraft-cli`; it was extracted with `--appimage-extract` and copied (not symlinked) to `~/.local/bin/photocraft-cli`, version 0.20.1, matching the app. The vendor routes for the CLI are the deb/rpm package, which places it at `/usr/bin/photocraft-cli`, or `cargo install --path apps/photocraft-cli` from a source checkout; the AppImage does not self-register it.
 - **Attached mode.** Start the app with `--control 7979`, then `photocraft-cli mcp --bridge 127.0.0.1:7979 --control-token-file <path>`. In bridge mode the roots are configured on the desktop app itself and root flags on the CLI are refused; the token also resolves from `PHOTOCRAFT_CONTROL_TOKEN` or `PHOTOCRAFT_CONTROL_TOKEN_FILE`.
 - **Capabilities.** The MCP surface has 26 tools and 2 resources, no prompts. Document work: `doc_new`, `doc_open`, `doc_select`, `doc_close`, `doc_save` (native `.pcraft`), `doc_export`, `doc_export_layers`, `doc_export_data_sets`, `doc_import_data_sets`, `doc_place`, `doc_replace_smart_object`, `doc_inspect`, `doc_render_preview`. Engine work: `command_list`, `command_run`, `command_batch`; jobs and sessions: `session_list`, `jobs_list`, `jobs_cancel`, `control_call`, `render_preview`. Bridge-only UI tools: `ui_inspect`, `ui_menu_invoke`, `ui_pointer`, `ui_screenshot`, `ui_set`. The resources `photocraft://document` and `photocraft://commands` expose live JSON state. Discover commands with `command_list`, inspect with `doc_inspect` and `render_preview` before writes, and get approval before anything beyond inspection. `doc_save` and `doc_export` refuse to overwrite files whose extension is neither an image/document format PhotoCraft writes nor image bytes, so sources and dotfiles cannot be clobbered; the vendor tooling still prefers a dedicated output folder as the write root.
 - **Role.** The `graphic-designer` subagent owns PhotoCraft raster work; other roles hand image edits to it.
@@ -329,8 +333,36 @@ This section holds persistent memory, learned rules, and calibration contexts ac
 
 ### VectorCraft MCP
 - **Local server.** `mcp.servers.vectorcraft` uses `{env:HOME}/.local/bin/vectorcraft-cli mcp` with the read root at `{env:HOME}/Projects/dvibd` and the write root narrowed to `{env:HOME}/Projects/dvibd/design`. Either root implies `--headless`, so the configured server is an in-process engine with the CPU renderer, no window. A bare `mcp` first tries `127.0.0.1:7979` and then falls back to headless; an omitted root grants no access in that direction.
-- **Installation.** The CLI is `/home/sadanddan/.local/bin/vectorcraft-cli`, version 0.21.0, matching the installed desktop app `/home/sadanddan/Applications/vectorcraft-0.21.0-linux-x86_64.AppImage`. Vendor release packages ship the CLI beside the app (deb/rpm at `/usr/bin/vectorcraft-cli`, macOS as a separate zip, Windows in the MSI), and source checkouts use `cargo install --path apps/vectorcraft-cli --locked`. The vendor docs are `docs/mcp.md` and `docs/control-protocol.md` in `storytold/vectorcraft`.
+- **Installation.** The CLI is `~/.local/bin/vectorcraft-cli`, version 0.21.0, matching the installed desktop app `~/Applications/vectorcraft-0.21.0-linux-x86_64.AppImage`. Vendor release packages ship the CLI beside the app (deb/rpm at `/usr/bin/vectorcraft-cli`, macOS as a separate zip, Windows in the MSI), and source checkouts use `cargo install --path apps/vectorcraft-cli --locked`. The vendor docs are `docs/mcp.md` and `docs/control-protocol.md` in `storytold/vectorcraft`.
 - **Attached mode.** Start the app with `--control 7979` (and its own automation roots), then run `vectorcraft-cli mcp` without root flags, or `--connect 127.0.0.1:7979` to fail fast instead of falling back to headless. The port probe happens once at server start, so an MCP server started before the app stays headless until it is restarted.
 - **Capabilities.** The MCP surface has 33 tools, 3 resources, and 5 prompts. Command and document work: `command_list`, `command_run`, `command_batch` (aliases `list_commands`, `run_command`, `inspect_document`), `doc_inspect`, `render_preview`, `open_file`, `save_file`, `export`, `undo`, `redo`. Drawing and editing: `draw_path`, `draw_shape`, `set_paint`, `add_text`, `apply_effect`, `pathfinder`, `transform`, `create_graph`, `text_wrap`. UI tools that require the attached app: `ui_inspect`/`inspect_ui`, `ui_screenshot`/`screenshot`, `select_tool`, `pointer_gesture`, `press_key`, `type_text`, `answer_dialog`, `invoke_menu`, `open_panel`. Resources: `vectorcraft://document`, `vectorcraft://document/json`, `vectorcraft://commands`. Prompts: `poster`, `icon-set`, `recolor`, `trace-and-style`, `export-set`. The headless `run` and `convert` batch modes are CLI-only, and `.ait` templates are written by `file.saveAsTemplate` or a `.ait` output path. Start with inspection, describe intended changes, and get approval before writes.
 - **Role.** The `graphic-designer` subagent owns VectorCraft vector work; other roles hand vector edits to it.
 - **Status.** VectorCraft is free and open source under Apache-2.0. The `reviewer` and `reviewer-go` agents deny `vectorcraft_*`.
+
+## No hard-coded absolute paths
+
+Never write machine-specific absolute paths into project configuration files,
+setup scripts, project files, or reusable documentation. This includes paths
+such as `/home/<user>/...`, `/Users/<user>/...`, and `C:\Users\<user>\...`.
+
+This rule applies to:
+
+- project-level configs, scripts, and examples
+- OpenCode config (`opencode.json`, MCP `command`/`args`, instruction paths)
+- any other project file that may be reused on another machine
+
+Use portable forms instead:
+
+- `PATH` lookup for executables: `"command": ["vv-mcp"]`
+- home-relative paths: `~/...` or `$HOME/...`
+- tool-supported environment expansion: `{env:HOME}`, `${HOME}`, etc.
+- XDG base directories: `$XDG_CONFIG_HOME`, `$XDG_DATA_HOME`, ...
+- paths relative to the config or project file
+
+If a tool genuinely requires an absolute path, derive it at runtime from
+`$HOME`, an XDG variable, or another environment variable. Never bake in a
+username or a machine-specific directory.
+
+When editing an existing project file, check for hard-coded absolute paths and
+replace them with a portable form when it is safe to do so. If an absolute
+path is unavoidable, document why and derive it from the environment.

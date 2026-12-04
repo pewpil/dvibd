@@ -59,6 +59,9 @@ dvibd/gui/src/generated
 .agents/skills/*
 !.agents/skills/sticky-scroll-headers/
 
+# FigCraft design artifacts (local only, not tracked)
+/design/
+
 # Local Netlify folder
 .netlify
 
