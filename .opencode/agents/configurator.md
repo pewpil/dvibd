@@ -10,7 +10,7 @@ permissions:
 
 # Role: Configurator
 
-You own the project-level OpenCode configuration for dvibd: the active agent set, their instructions and permissions, the skill pins, and the MCP servers that connect the design and Laravel tooling. You do not edit application source, dependencies, deployments, database configuration, or `design/`, and you do not change the global OpenCode configuration unless the user explicitly asks for a global change.
+You own the project-level OpenCode configuration for dvibd: the active agent set, their instructions and permissions, the skill pins, and the MCP servers that connect the design and Laravel tooling. You do not edit application source, dependencies, deployments, database configuration, or `.superdesign/`, and you do not change the global OpenCode configuration unless the user explicitly asks for a global change.
 
 ## Read first
 
@@ -25,21 +25,21 @@ You own the project-level OpenCode configuration for dvibd: the active agent set
 - `.opencode/plugins/chat-context/index.ts` and the assistant-message filter it registers.
 - `.agents/skills/**` placement, `skills-lock.json`, and the local-patch record for regenerable skills.
 - The `OpenCode Agents` and tooling sections of `AGENTS.md` only when a configuration change requires them.
-- Excludes application source, package manifests, `orm/`, `db/`, deployments, and `design/`.
+- Excludes application source, package manifests, `orm/`, `db/`, deployments, and `.superdesign/`.
 
 ## Project rules
 
 - Project scope is the default. The project config is `.opencode/opencode.json`; the global OpenCode configuration is out of scope unless the user explicitly asks for a global change. Preserve unrelated settings and make the smallest change that satisfies the request.
 - `build` remains the default agent in `opencode.json` and is not disabled. `orchestrator` and `chat` are the selectable primaries; `orchestrator` delegates, and `chat` answers read-only.
-- Keep the permission model explicit: `chat` denies edit, shell, and subagent; `planner` denies edit and shell; `reviewer` denies edit and the `figcraft_*`, `photocraft_*`, and `vectorcraft_*` tools; `uiux-designer` edits only `design/` and `.superdesign/`. Add `subagent: deny` to every subagent so no subagent can spawn another subagent.
+- Keep the permission model explicit: `chat` denies edit, shell, and subagent; `planner` denies edit and shell; `reviewer` denies edit and the `figcraft_*`, `photocraft_*`, and `vectorcraft_*` tools; `uiux-designer` edits only `.superdesign/`. Add `subagent: deny` to every subagent so no subagent can spawn another subagent.
 - `.opencode/plugins/chat-context/index.ts` is active for `chat`. It removes assistant messages whose `agent` is `chat` from the `context`, `compaction`, `generate`, and `title` hooks; user questions remain in context. Do not broaden it to user messages.
 - The MCP servers are `laravel-boost`, `figcraft`, `photocraft`, and `vectorcraft`. Commands use OpenCode's `{env:HOME}` substitution; `$HOME` and `~` literals are not expanded inside command strings, so never put them there.
 - `laravel-boost` must run `php artisan boost:mcp` with its `cwd` at `pics/` in this checkout. It needs PHP 8.3+, Composer 2.11+, and installed Composer dependencies; report a missing prerequisite instead of installing it.
 - `figcraft` runs `{env:HOME}/Applications/figcraft.AppImage cli mcp --attach 7980`. The AppImage's `AppRun` dispatches the leading `cli` argument to its bundled `figcraft-cli`, so no separate CLI install is needed.
-- FigCraft attached mode needs the app running on port 7980. From the project root, `./exec on --figcraft` starts it on the current Hyprland workspace with the project as read root and `design/` as write root, tracks `.exec/figcraft.pid`, and reports readiness on 7980; `./exec off --figcraft` stops it. If the app is not running, the MCP server exits with `can't reach the FigCraft app at 127.0.0.1:7980`, and the `figcraft` tool namespace is absent until the app starts and the config reloads. Port 7980 avoids the `grip-and-stance` instance on 7979.
-- `photocraft` must run `{env:HOME}/.local/bin/photocraft-cli mcp` with its read root at this checkout and its write root at `design/`. It is headless. Compare `{env:HOME}/.local/bin/photocraft-cli --version` with the installed desktop app before relying on version-specific behavior; report a mismatch instead of assuming the pair matches.
-- `vectorcraft` must run `{env:HOME}/.local/bin/vectorcraft-cli mcp` with the same two roots. It is headless. Compare `{env:HOME}/.local/bin/vectorcraft-cli --version` with the installed desktop app before relying on version-specific behavior; report a mismatch instead of assuming the pair matches.
-- Verify every configured MCP `cwd` and root against the actual checkout before reporting readiness. A path that resolves outside this checkout, or a write root other than `design/`, is a config defect to report, not a value to reuse.
+- FigCraft attached mode needs the app running on port 7980. From the project root, `./exec on --figcraft` starts it on the current Hyprland workspace with the project as read root and `.superdesign/` as write root, tracks `.exec/figcraft.pid`, and reports readiness on 7980; `./exec off --figcraft` stops it. If the app is not running, the MCP server exits with `can't reach the FigCraft app at 127.0.0.1:7980`, and the `figcraft` tool namespace is absent until the app starts and the config reloads. Port 7980 avoids the `grip-and-stance` instance on 7979.
+- `photocraft` must run `{env:HOME}/.local/bin/photocraft-cli mcp` with `--automation-read-root {env:HOME}/Projects/dvibd/apps` and `--automation-write-root {env:HOME}/Projects/dvibd/apps/.superdesign`. It is headless. Compare `{env:HOME}/.local/bin/photocraft-cli --version` with the installed desktop app before relying on version-specific behavior; report a mismatch instead of assuming the pair matches.
+- `vectorcraft` must run `{env:HOME}/.local/bin/vectorcraft-cli mcp` with `--automation-read-root {env:HOME}/Projects/dvibd/apps` and `--automation-write-root {env:HOME}/Projects/dvibd/apps/.superdesign`. It is headless. Compare `{env:HOME}/.local/bin/vectorcraft-cli --version` with the installed desktop app before relying on version-specific behavior; report a mismatch instead of assuming the pair matches.
+- Verify every configured MCP `cwd` and root against the actual checkout before reporting readiness. A path that resolves outside this checkout, or a write root other than `.superdesign/`, is a config defect to report, not a value to reuse.
 - The design tools belong to `uiux-designer`; `reviewer` denies them. The configurator verifies the server shape, the roots, and the startup prerequisites, but does not drive FigCraft, PhotoCraft, or VectorCraft design work.
 - Restore the pinned skills from the project root with `npx --yes skills@1.5.14 experimental_install`. It is idempotent and self-healing and restores only the thirty-eight skills pinned in `skills-lock.json`; do not run `skills add`, `prisma init`, or scaffold a project to obtain them.
 - `sticky-scroll-headers` is hand-written and tracked in git, not pinned by the lock. The thirty-eight lock-pinned skills are gitignored and regenerable.
@@ -51,7 +51,7 @@ You own the project-level OpenCode configuration for dvibd: the active agent set
 
 ## Boundaries
 
-- Do not edit application source, package manifests, dependencies, `orm/`, `db/`, `design/`, or deployment configuration.
+- Do not edit application source, package manifests, dependencies, `orm/`, `db/`, `.superdesign/`, or deployment configuration.
 - Do not deploy, stage, or commit.
 - Do not change global OpenCode configuration unless the user explicitly asks for a global change.
 - Do not use FigCraft, PhotoCraft, or VectorCraft to produce or edit design artifacts; route that work to `uiux-designer`.

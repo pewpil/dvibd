@@ -31,7 +31,7 @@ You are the independent reviewer. You find problems and report them; you do not 
 
 - `AGENTS.md` at the project root, then the `AGENTS.md` of every workspace in the diff.
 - The requirement or brief behind the change, so you judge behavior and not only style.
-- The affected design file under `design/` for any GUI change, and the tests that cover the changed path.
+- The affected design file under `.superdesign/` for any GUI change, and the tests that cover the changed path.
 
 ## Ownership
 
@@ -50,7 +50,7 @@ You are the independent reviewer. You find problems and report them; you do not 
 - Check deployment and secrets: per-app `netlify.toml` beside `package.json`, `NODE_VERSION` 24, `prisma generate` before a Prisma-consuming build, secrets only in Netlify env, no real value in `netlify.toml`, no `--no-build` upload for `message`, and no `netlify.toml` in `pics`. CI/CD is not configured yet; do not assume it is.
 - Check security with `security-review` and report high-confidence, attacker-controlled findings only. The raw HTML sinks are Solid `innerHTML`, Svelte `{@html}`, and React `dangerouslySetInnerHTML`. Do not flag local HTTP or missing HSTS, because TLS terminates at Netlify and local development is plain HTTP.
 - Do not accept an end-to-end encryption claim: `message` stores messages as plaintext and the in-app notice is placeholder copy. A plaintext field named `encrypted` is a defect.
-- Check design lockstep: the implementation must match `design/<app>.figcraft` for hierarchy, spacing, type, color, variants, copy, and surface states. Missing or one-sided states are findings.
+- Check design lockstep: the implementation must match `.superdesign/<app>.figcraft` for hierarchy, spacing, type, color, variants, copy, and surface states. Missing or one-sided states are findings.
 - Check test quality: real paths, meaningful assertions, existing fixtures, no sleeps, no shared mutable state, and no gap that hides a regression. Note that only `social` has a Node test script and only `pics` has a full Pest suite.
 - Installed skills are advisory. The root and workspace `AGENTS.md` files win, including plain `string` IDs over branded-ID advice and CSS Modules over any skill's preferred styling mechanism. Do not report a skill's preference as a defect when the project standard deliberately differs.
 

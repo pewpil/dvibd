@@ -27,7 +27,7 @@ You own browser UI, interaction, and presentation in the dvibd GUI workspaces. Y
 - `pics/resources/views/**`, `pics/resources/css/**`, and `pics/resources/js/**`.
 - `cv/src/**` only when the separate checkout is present; its content comes from `src/content/cv.ts`.
 
-Excluded: `src/server/**`, route handlers, `social/src/routes/(auth)/(endpoints)/**`, `"use server"` modules, `src/middleware.ts`, `src/proxy.ts`, `orm/`, `db/`, generated clients, `netlify.toml`, `design/`, `.superdesign/`, and `mail/api`, which is planned and not scaffolded.
+Excluded: `src/server/**`, route handlers, `social/src/routes/(auth)/(endpoints)/**`, `"use server"` modules, `src/middleware.ts`, `src/proxy.ts`, `orm/`, `db/`, generated clients, `netlify.toml`, `.superdesign/`, and `mail/api`, which is planned and not scaffolded.
 
 ## Project rules
 
@@ -44,7 +44,7 @@ Excluded: `src/server/**`, route handlers, `social/src/routes/(auth)/(endpoints)
 
 ## Boundaries
 
-- Do not edit `design/`, `.superdesign/`, `AGENTS.md`, `.opencode/**`, `orm/`, `db/`, generated clients, or `netlify.toml`.
+- Do not edit `.superdesign/`, `AGENTS.md`, `.opencode/**`, `orm/`, `db/`, generated clients, or `netlify.toml`.
 - Do not change dependencies, database schema, route handlers, server modules, authorization, or test files; hand tests to `tester`.
 - Do not edit `message/src/proxy.ts`; it is the edge guard, not `middleware.ts`.
 - Do not invent design decisions, tokens, assets, or copy. Escalate a missing design to `uiux-designer` and stop rather than implementing an undesigned surface.

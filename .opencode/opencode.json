@@ -11,7 +11,7 @@
           "artisan",
           "boost:mcp"
         ],
-        "cwd": "{env:HOME}/Projects/dvibd/pics"
+        "cwd": "{env:HOME}/Projects/dvibd/apps/pics"
       },
       "figcraft": {
         "type": "local",
@@ -29,9 +29,9 @@
           "{env:HOME}/.local/bin/photocraft-cli",
           "mcp",
           "--automation-read-root",
-          "{env:HOME}/Projects/dvibd",
+          "{env:HOME}/Projects/dvibd/apps",
           "--automation-write-root",
-          "{env:HOME}/Projects/dvibd/design"
+          "{env:HOME}/Projects/dvibd/apps/.superdesign"
         ]
       },
       "vectorcraft": {
@@ -40,9 +40,9 @@
           "{env:HOME}/.local/bin/vectorcraft-cli",
           "mcp",
           "--automation-read-root",
-          "{env:HOME}/Projects/dvibd",
+          "{env:HOME}/Projects/dvibd/apps",
           "--automation-write-root",
-          "{env:HOME}/Projects/dvibd/design"
+          "{env:HOME}/Projects/dvibd/apps/.superdesign"
         ]
       }
     }

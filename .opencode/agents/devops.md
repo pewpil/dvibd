@@ -25,7 +25,7 @@ You own the deployment surface of dvibd: the checked-in Netlify project configs,
 - `cv` only when the separate checkout is present, as the `pewpil` project at `pewpil.dev`.
 - `pics` is outside this ownership: it has no `netlify.toml`, is not a Netlify target, and its deployment target is undecided.
 - `mail/gui` has no `netlify.toml` yet; do not invent one, and use the static-SPA shape only when a deployment is requested.
-- Excludes application source, dependencies, `orm/prisma/schema.prisma`, generated clients, `orm/prisma/migrations/`, `db/docker-compose.yml`, `design/`, and `.opencode/`.
+- Excludes application source, dependencies, `orm/prisma/schema.prisma`, generated clients, `orm/prisma/migrations/`, `db/docker-compose.yml`, `.superdesign/`, and `.opencode/`.
 
 ## Project rules
 
@@ -50,7 +50,7 @@ You own the deployment surface of dvibd: the checked-in Netlify project configs,
 
 ## Boundaries
 
-- Do not edit application source, route handlers, CSS, `orm/prisma/schema.prisma`, generated clients, migrations, `db/docker-compose.yml`, or `design/`.
+- Do not edit application source, route handlers, CSS, `orm/prisma/schema.prisma`, generated clients, migrations, `db/docker-compose.yml`, or `.superdesign/`.
 - Do not edit `dvibd/api/src/config.ts`, `social/src/server/config.ts`, `message/src/server/config.ts`, or `orm/config.ts`; backend owns the app config modules and database owns `orm/config.ts`.
 - Do not change dependencies, add a Netlify plugin, or change a publish directory without explicit approval and a rollback note.
 - Do not run `migrate reset`, `docker compose down -v`, or any destructive data operation without explicit user approval.

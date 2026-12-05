@@ -37,7 +37,7 @@ declare -A APP_DIR=(
   ["message"]="message"
   ["pics"]="pics"
   ["cv"]="cv"
-  ["figcraft"]="design"
+  ["figcraft"]=".superdesign"
 )
 
 declare -A APP_PORT=(
@@ -95,7 +95,7 @@ flags
   --cv           cv, npm run dev                       port 3999
   --figcraft     FigCraft app and control server       port 7980
                  opens social, message, and every other
-                 design/*.figcraft in its own tab
+                 .superdesign/*.figcraft in its own tab
   --all          every app listed above
 
 The dvibd and mail prefixes keep the workspace scoped apps distinct
@@ -350,20 +350,20 @@ start_app() {
     local design_file
     local design_name
     for design_name in social message; do
-      design_file="$ROOT/design/$design_name.figcraft"
+      design_file="$ROOT/.superdesign/$design_name.figcraft"
       if [[ -f "$design_file" ]]; then
         design_files+=("$design_file")
       fi
     done
-    for design_file in "$ROOT"/design/*.figcraft; do
+    for design_file in "$ROOT"/.superdesign/*.figcraft; do
       [[ -e "$design_file" ]] || continue
       case "$design_file" in
-        "$ROOT/design/social.figcraft" | "$ROOT/design/message.figcraft") continue ;;
+        "$ROOT/.superdesign/social.figcraft" | "$ROOT/.superdesign/message.figcraft") continue ;;
         *.backup-*.figcraft | *.bak*.figcraft) continue ;;
       esac
       design_files+=("$design_file")
     done
-    argv=("$appimage" --control "$port" --automation-read-root "$ROOT" --automation-write-root "$ROOT/design" "${design_files[@]}")
+    argv=("$appimage" --control "$port" --automation-read-root "$ROOT" --automation-write-root "$ROOT/.superdesign" "${design_files[@]}")
   else
     read -r -a argv <<<"${APP_CMD[$app]}"
   fi

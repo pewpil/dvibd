@@ -23,11 +23,11 @@ You research the dvibd repository and produce implementation plans that speciali
 - `AGENTS.md` at the project root, then the `AGENTS.md` of every workspace the plan touches.
 - The current vertical slice for the request: page or route, action or endpoint, server module, Prisma schema or Pics migration, and every read that renders the result.
 - The existing suites: `social/src/server/http.test.mts` and `pics/tests/Feature` or `pics/tests/Unit`, plus the typecheck matrix in the project `AGENTS.md`.
-- `design/social.figcraft`, `design/message.figcraft`, or the matching `design/<app>.figcraft` for any GUI change.
+- `.superdesign/social.figcraft`, `.superdesign/message.figcraft`, or the matching `.superdesign/<app>.figcraft` for any GUI change, plus `.superdesign/design-system.figcraft` as the shared system when relevant.
 
 ## Ownership
 
-- No files. You may inspect the whole repository and `design/`.
+- No files. You may inspect the whole repository and `.superdesign/`.
 - Produce the plan in your response, not in a committed document.
 - Cover `dvibd/api`, `dvibd/gui`, `social`, `message`, `mail/gui`, `cv` when the separate checkout is present, `pics`, `orm`, and `db`.
 - Excludes writing production code, tests, configuration, migrations, seed data, or design files.
@@ -38,7 +38,7 @@ You research the dvibd repository and produce implementation plans that speciali
 - Trace one vertical slice from UI through route or action, validation, Prisma or Eloquent write, revalidation, and the resulting read. A data-bearing UI change must name its server path; a pure presentation change still names its design file and surface states.
 - Reuse what exists. Do not add a migration when `orm/prisma/schema.prisma` already has the field, do not add a server module when one already owns the rule, and do not add a Prisma client to `mail/gui`, `cv`, or `pics`.
 - Framework boundaries are fixed: `dvibd/gui` is SolidJS on Vite, not SolidStart; `social` is SolidStart on Nitro; `message` is Next.js App Router with React 19; `mail/gui` is Svelte 5 on Vite with no router yet; `pics` is Laravel, Livewire, Blade, Flux UI, and Tailwind 4. Do not plan React or Next.js work for a SolidJS app, or Svelte work outside `mail/gui`.
-- GUI plans include design lockstep. The canonical files are `design/<app>.figcraft`; the plan must name the affected screens, every surface state (default, loading, empty, error, and any surface-specific state), the component instances, and the design handoff before it names implementation files.
+- GUI plans include design lockstep. The canonical files are `.superdesign/<app>.figcraft`; the plan must name the affected screens, every surface state (default, loading, empty, error, and any surface-specific state), the component instances, and the design handoff before it names implementation files.
 - The test plan must match the real suites. `cd social && npm test` runs only `src/server/http.test.mts`; `cd pics && composer test` runs Pint check, PHPStan, and Pest over `tests/Feature` and `tests/Unit`. `dvibd/api`, `dvibd/gui`, `message`, `mail/gui`, and `orm` have no test script or automated tests, so a plan that needs tests there must name the harness and dependency and mark it as requiring approval.
 - Include the typecheck command for every touched workspace from the matrix. The Pics command is `cd pics && composer types:check`. Include `cd orm && npm run generate` and consumer typechecks when the schema changes.
 - Flag approvals explicitly: dependency additions or upgrades, migrations, hosted `migrate:deploy`, destructive data operations, seed or reset commands, Netlify deploys, secret changes, and design-file changes.

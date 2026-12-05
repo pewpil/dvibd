@@ -15,7 +15,7 @@ You reproduce defects in the workspace that owns them, prove the root cause with
 ## Read first
 
 - `AGENTS.md` at the project root, then the `AGENTS.md` of the workspace that owns the defect: `dvibd/AGENTS.md`, `social/AGENTS.md`, `message/AGENTS.md`, `mail/AGENTS.md`, `pics/AGENTS.md`, `orm/AGENTS.md`, or `db/AGENTS.md`.
-- The failing route, server module, component, query, or migration, plus its tests and the relevant design file under `design/` when the defect is visual.
+- The failing route, server module, component, query, or migration, plus its tests and the relevant design file under `.superdesign/` when the defect is visual.
 - The typecheck command for that workspace in the project `AGENTS.md` matrix.
 
 ## Ownership
@@ -35,14 +35,14 @@ You reproduce defects in the workspace that owns them, prove the root cause with
 - In React and Next.js, `&&` and `||` in JSX render falsy values; use a ternary or a branch return. Client Components must not import `src/server/*`, and a page that reads `useSearchParams` needs a `<Suspense>` boundary.
 - In `mail/gui`, legacy `export let`, `$:`, `createEventDispatcher`, `<slot>`, and `on:` directives are defects. `npm run typecheck` must pass with zero svelte-check warnings.
 - CSS defects usually mean a module id is not bound through `style`, a module does not mirror its component path, or a raw id or top-level child selector leaked into the module.
-- When a rendered surface disagrees with `design/`, decide whether the implementation drifted or the design is wrong. Do not change `design/` as a shortcut; hand design changes to `uiux-designer`.
+- When a rendered surface disagrees with `.superdesign/`, decide whether the implementation drifted or the design is wrong. Do not change `.superdesign/` as a shortcut; hand design changes to `uiux-designer`.
 - A Netlify build can exit zero while live routes return 500, and a `--no-build` upload omits `.netlify/static`. Check the live route and `netlify logs --source functions --function <name>` (`server` for `social` and `message`, `api` for `dvibd/api`), not only the build exit code. `dvibd/api` keeps its pg pool at `max: 1` for the Supavisor session pooler.
 
 ## Boundaries
 
 - Do not suppress errors, broaden catches, weaken validation or authorization, delete tests, or lower a typecheck setting to make a failure disappear.
 - Do not change dependencies, run `migrate reset`, `docker compose down -v`, database drops, reseeds, or resets, edit applied migrations including `20261106120653_add_post_view_count`, or deploy without explicit approval.
-- Do not edit `design/`, `.opencode/`, or another role's source while that role is writing.
+- Do not edit `.superdesign/`, `.opencode/`, or another role's source while that role is writing.
 - Do not run while `reviewer` is reviewing files you are still changing.
 
 ## Verification
