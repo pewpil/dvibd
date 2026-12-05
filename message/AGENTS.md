@@ -51,9 +51,10 @@ Uploads use Netlify Blobs (`message-uploads`) in production and a gitignored `.u
 
 ## File Mirroring
 The app uses both sanctioned patterns, so match whichever the neighbouring file uses:
-- **Co-located** for routes. `src/app/page.tsx` imports `./page.module.css`, the co-located `src/app/page.module.css`.
+- **Co-located for the home route**: `src/app/page.tsx` imports `./page.module.css`, the co-located `src/app/page.module.css`.
 - **Mirrored** for components. Every component under `src/components/` has a same-named module under `src/styles/components/` (e.g. `src/components/ConversationsList.tsx` <-> `src/styles/components/ConversationsList.module.css`), imported as `../styles/components/ConversationsList.module.css`.
-- **Co-located is the only page module**: `src/styles/app/` and its unused `page.module.css` duplicate were removed. Do not recreate a mirrored copy of a route's co-located module.
+- **Mirrored for the auth routes**: `src/app/(auth)/login/page.tsx` imports `../../../styles/pages/login.module.css`, and `src/app/(auth)/signup/page.tsx` imports `../../../styles/pages/signup.module.css`. Both modules live under `src/styles/pages/`.
+- **One module per page**: a route has either a co-located module or a mirrored page module, never both. `src/styles/app/` and its unused `page.module.css` duplicate were removed; do not recreate them.
 - Global styles are `src/app/globals.css`, imported once by `src/app/layout.tsx`.
 
 ## Theme Architecture
