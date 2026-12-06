@@ -12,7 +12,7 @@ This file is the authoritative source of repository-wide standards that must be 
 - `dvibd/`: the main gui + api workspace (Node API, client-side Vite/SolidJS GUI).
 - `social/`: a standalone SolidStart app (self-contained backend, Node runtime).
 - `message/`: a standalone Next.js App Router app (self-contained backend, Node runtime).
-- `mail/`: a standalone Vite + Svelte 5 app (client-side SPA; Node tooling). Its backend (`mail/api`, port 3007) is planned but not yet scaffolded. See `mail/AGENTS.md`.
+- `mail/`: a standalone Vite + Svelte 5 SPA (`mail/gui`) plus its backend (`mail/api`, port 3007). `mail/api` is chosen but not yet scaffolded: Hono 4.13 on Node 24, Prisma 7.10 through the shared `orm/`, Zod 4.6, its own auth and session, and scheduled IMAP/SMTP sync. It is planned as a functions-only Netlify project; attachments use S3-compatible storage. See `mail/AGENTS.md`.
 - `cv/`: the personal CV site (React 19 + Vite, static SPA; Node tooling, port 3999). It carries its own git repository, and its content source is described in `cv/AGENTS.md`.
 - `pics/`: the image platform (PHP 8.3+, Laravel 13, Livewire 4, Blade, Flux UI, Tailwind 4; local port 3008). It owns its Laravel migrations and its own `dvibd_pics` PostgreSQL database. See `pics/AGENTS.md`.
 - `orm/`: shared Prisma schema, migrations, and generated clients (package `@dvibd/orm`). The Node apps are clients of this ORM; they do not define their own schema. `pics` is the deliberate exception: Laravel migrations own its schema.
@@ -30,7 +30,7 @@ This file is the authoritative source of repository-wide standards that must be 
 
 ## Runtime & Typecheck Standards
 - Every JS/TS workspace runs on Node. `dvibd/api` is a Hono HTTP API on the Node server adapter; it has no Deno runtime, `deno.json`, or `deno.lock`, and its strict compiler flags live in `dvibd/api/tsconfig.json`. `pics` is the PHP workspace and runs on PHP 8.3+ with Composer.
-- **Node Version Policy**: every Node workspace targets the latest Node.js **LTS** release, currently Node 24 ("Krypton"). Node 26 and other Current or EOL lines are out of policy. Each Node workspace declares `"engines": { "node": ">=24" }`, and `@types/node` is pinned to the matching `24.x` line so the types reflect the oldest supported runtime rather than whatever happens to be installed. Do not bump Node majors until a newer line reaches LTS; when one does, update `engines` and `@types/node` together across `dvibd/api`, `dvibd/gui`, `social`, `message`, `mail/gui`, `cv`, `orm`, and `pics` (asset tooling only).
+- **Node Version Policy**: every Node workspace targets the latest Node.js **LTS** release, currently Node 24 ("Krypton"). Node 26 and other Current or EOL lines are out of policy. Each Node workspace declares `"engines": { "node": ">=24" }`, and `@types/node` is pinned to the matching `24.x` line so the types reflect the oldest supported runtime rather than whatever happens to be installed. Do not bump Node majors until a newer line reaches LTS; when one does, update `engines` and `@types/node` together across `dvibd/api`, `dvibd/gui`, `social`, `message`, `mail/gui`, `mail/api`, `cv`, `orm`, and `pics` (asset tooling only).
 - **TypeScript Version Policy**: TypeScript has no LTS concept, so every Node workspace tracks the latest release, currently `^7.0.2`. Keep it aligned across all of them. `mail/gui` is the one deliberate deviation: its classic `typescript` pin (`~6.0.3`) exists only because `svelte-check`'s tooling requires it, while the repository-standard 7.x line arrives through `@typescript/native` and is used explicitly via `svelte-check --tsgo`; see `mail/AGENTS.md`.
 - **PHP Version Policy**: `pics` requires PHP `^8.3` in `pics/composer.json` and is developed locally on PHP 8.5. Its PHP extensions must include `pdo_pgsql`, `pdo_sqlite`, `gd`, `intl`, `bcmath`, `exif`, `iconv`, `mbstring`, `openssl`, `tokenizer`, `xml`, `ctype`, `fileinfo`, `curl`, and `zip`. Composer 2.11 or newer is the package manager. Node 24 remains the asset tooling runtime.
 
@@ -43,8 +43,61 @@ This file is the authoritative source of repository-wide standards that must be 
 | `social` | Node / SolidStart | `cd social && npx tsc --noEmit` |
 | `message` | Node / Next.js | `cd message && npx tsc --noEmit` |
 | `mail/gui` | Node / Vite (Svelte 5) | `cd mail/gui && npm run typecheck` |
+| `mail/api` | Node / Hono (planned) | `cd mail/api && npx tsc --noEmit` |
 | `cv` | Node / Vite (React 19) | `cd cv && npx tsc --noEmit` |
 | `pics` | PHP / Laravel | `cd pics && composer types:check` |
+
+`mail/api` is planned and not yet scaffolded; its row becomes active when the workspace exists.
+
+## Platform Matrix
+
+Canonical record for the seventeen fullstack web areas. The per-app `AGENTS.md` files carry the detailed implementation; this table is the project-level choice.
+
+| Area | Chosen platform |
+| --- | --- |
+| UI runtime | SolidJS `1.9` (`dvibd/gui`, `social`); React `19` (`message`, `cv`); Svelte `5.57` (`mail/gui`); Livewire `4` and Blade (`pics`) |
+| Language | TypeScript `7.0.2` in every Node workspace; PHP `8.3+` in `pics` |
+| App/build architecture | Vite SPA (`dvibd/gui`, `mail/gui`); SolidStart on Nitro (`social`); Next App Router (`message`); Hono Node API (`dvibd/api`; `mail/api` planned); Laravel (`pics`) |
+| Build tool | Vite `8.3.x`; Next `16.4.6`; Vite Plus (`pics`); `tsc` |
+| Routing | `@solidjs/router` (`dvibd/gui`); SolidStart file routes (`social`); Next App Router (`message`); `svelte-spa-router` `5.1.1` (`mail/gui`, chosen); Laravel routes (`pics`); Hono routes (`dvibd/api`; `mail/api` planned) |
+| API layer | REST and framework route handlers: Hono `4.13` on Node 24 (`dvibd/api`; `mail/api` planned), SolidStart server functions (`social`), Next Route Handlers (`message`), Laravel (`pics`) |
+| GraphQL | None. No schema, server, client, code generation, or endpoint. REST only. |
+| Database | PostgreSQL; shared `orm/prisma/schema.prisma` for Node apps; separate `dvibd_pics` owned by Laravel migrations |
+| Data access | Prisma `7.10.1` clients from `orm/`; Eloquent in `pics` |
+| Database driver | `@prisma/adapter-pg` plus `pg`; `pdo_pgsql` in `pics`; SQLite in memory for `pics` tests |
+| Validation | Zod `4.6.7` per Node app; Laravel validation in `pics`; no shared contracts package |
+| Styling and design system | CSS Modules with the Indigo dusk tokens and `.superdesign/design-system.md`; Tailwind 4 plus Flux UI in `pics` |
+| Session and auth | Per-app session and auth (`dvibd/api`, `social`, `message`; `mail/api` planned); Fortify in `pics`; shared `User` and `RefreshToken` tables; per-app `JWT_SECRET` |
+| Tests | Vitest `5.1.2` in Node apps; Playwright `1.65.2` at the repository root; Pest `5.3`, Larastan `3.9`, and Pint `1.27` in `pics` |
+| Hosting and deployment | Netlify for `social`, `message`, `dvibd/gui`, `dvibd/api`, and `mail/gui` (chosen, not configured); `mail/api` as a functions-only Netlify project (planned); `pics` explicitly deferred; `cv` in its own `pewpil` Netlify project; CI/CD is Netlify Git integration plus GitHub Actions (chosen, not configured) |
+| Runtime | Node 24 LTS in every Node workspace; PHP `8.3+` in `pics` |
+| Environment and secrets | `LOCAL_ENV=1` dev defaults plus `process.env`; Netlify `env:set --secret`; `orm/config.ts` resolution; `MAIL_CREDENTIAL_KEY` for encrypted mail app passwords; no secret committed |
+
+`cv` is absent from this checkout, so its row is recorded from the project instructions and cannot be verified here. `pics` hosting and storage are deferred by the user (2026-12-06); do not deploy `pics` and do not add `netlify.toml` to it.
+
+### Test Matrix
+
+| Workspace | Runner | Command |
+| --- | --- | --- |
+| `dvibd/api` | Vitest `5.1.2` (planned; no test script yet) | `cd dvibd/api && npm test` |
+| `social` | Vitest `5.1.2` (migrating from `node --test`) | `cd social && npm test` |
+| `message` | Vitest `5.1.2` (planned; no test script yet) | `cd message && npm test` |
+| `mail/api` | Vitest `5.1.2` (once scaffolded) | `cd mail/api && npm test` |
+| root e2e | Playwright `1.65.2` | `npx playwright test` |
+| `pics` | Pest `5.3`, Larastan `3.9`, Pint `1.27` | `cd pics && composer test` |
+
+- `social` currently runs `node --test`; it moves to Vitest `5.1.2` with the test file kept at `social/src/server/http.test.mts`.
+- Playwright `1.65.2` will use one root package and one root project (planned). The root package must never become a Netlify base directory; every site keeps its app directory.
+- `message` currently has `lint: next lint`, which Next `16.4.6` removed. The test foundation must add ESLint or CI has no lint for `message`.
+- `pics` stays on Pest; do not migrate it to Vitest or Playwright.
+
+## Validation
+
+Zod `4.6.7` validates every Node boundary. Each app owns its schemas under its own `src/`; there is no shared contracts package. `@hono/zod-validator` is the Hono boundary helper. Laravel validation remains the choice in `pics`.
+
+## GraphQL
+
+None. No GraphQL schema, server, client, code generation, or endpoint exists in any app, and none is planned. The API layer is REST and framework route handlers only. Revisit only with an explicit user decision.
 
 ## GUI Standards
 1. Use a CSS Module (never plain CSS except `globals.css` / `index.css` / `app.css`) imported as `style` in the component file (`.tsx` in the SolidJS and React apps, the `script lang="ts"` block in `mail`'s Svelte files).
@@ -99,23 +152,26 @@ Every application must be written strictly idiomatic to its underlying framework
 - **Markup Control Flow**: Use Svelte's control-flow blocks: `{#if}` / `{:else if}` / `{:else}`, keyed `{#each list as item (item.id)}`, and `{#await promise}` with its `{:then}` / `{:catch}` branches (or the `{#await promise then value}` shorthand). Never render elements through `&&` or `||` expressions; the falsy-render hazard exists in Svelte markup too (`{0 && text}` renders the literal `0`). Ternary expressions are fine for text nodes and attribute values.
 - **Template Reuse**: `{#snippet}` plus `{@render}` replaces both slots and render-prop patterns; type snippet params with `Snippet` from `"svelte"`. `<slot>` is not used, nor `<svelte:fragment>` shims; composed children arrive as `let { children } = $props()` and are rendered with `{@render children?.()}`.
 - **Events & Bindings**: DOM listeners use the lowercase attribute form with direct function references (`onclick={handler}`, `oninput={handler}`), never the legacy `on:` directive form. Two-way values use `bind:value` and friends, with `$bindable` on props that flow back up. The `class:` directive and `svelte/transition` animations remain current and allowed.
+- **Routing**: `mail/gui` uses `svelte-spa-router@5.1.1`. It is a Vite SPA, not SvelteKit: use the router's `Router`, `Route`, `Link`, `navigate`, and `location` exports; never use SvelteKit `$app/*`, load functions, or form actions.
 - **Stays Local**: These idioms apply to `mail` only. Never apply them to the SolidJS apps; never apply SolidJS, React, or SvelteKit guidance to `mail`.
 
 ## API & Endpoint Standards
 - Above every endpoint, write the URL preceded with the request verb (e.g. `POST /auth/signup`, `POST /conversations`).
 - Keep APIs idiomatic to their respective framework and runtime.
+- `dvibd/api` is Hono on Node 24. `mail/api` is planned as Hono on Node 24 on port 3007 and Netlify Functions; it must not run on an edge runtime because IMAP and SMTP need Node sockets.
 
 ## ORM & DB Standards
 
 ### Schema & Clients
 - `orm/prisma/schema.prisma` is the single source of truth for the Node applications' database schema. The Node apps are clients of this ORM and do not define their own schema.
 - `pics` is the one app outside the Prisma schema. Its Laravel migrations under `pics/database/migrations` own its tables in the separate `dvibd_pics` database. Never add `pics` tables to `orm/prisma/schema.prisma`, and never run Prisma migrations against `dvibd_pics`.
-- Keep every generator block intact when editing the schema: `api-client` (outputs to `../../dvibd/api/src/generated`), `gui-client` (outputs to `../../dvibd/gui/src/generated`), `social-client` (outputs to `../../social/src/server/generated`), and `message-client` (outputs to `../../message/src/server/generated`).
+- Keep every generator block intact when editing the schema: `api-client` (outputs to `../../dvibd/api/src/generated`), `gui-client` (outputs to `../../dvibd/gui/src/generated`), `social-client` (outputs to `../../social/src/server/generated`), `message-client` (outputs to `../../message/src/server/generated`), and the planned `mail-api-client` (outputs to `../../mail/api/src/generated`, added with the `mail/api` scaffold).
+- `User` and `RefreshToken` are shared identity; `mail/api` must not add a separate mail user table. Mail-specific models are planned under the same schema.
 - Whenever the schema is modified, regenerate all client packages from `orm/`:
   ```bash
   cd orm && npm run generate
   ```
-- After regenerating, verify the client consumers typecheck: `cd dvibd/api && npx tsc --noEmit` and `cd social && npx tsc --noEmit`.
+- After regenerating, verify the client consumers typecheck: `cd dvibd/api && npx tsc --noEmit`, `cd social && npx tsc --noEmit`, and, once scaffolded, `cd mail/api && npx tsc --noEmit`.
 
 ### Migrations
 - Migrations live under `orm/prisma/migrations/` and are tracked in git. Prisma's documentation calls this folder "the source of truth for the history of your data model" and requires committing the entire folder, including `migration_lock.toml`, because `prisma migrate deploy` replays only the migration files and never reads `schema.prisma`.
@@ -145,21 +201,23 @@ Every application must be written strictly idiomatic to its underlying framework
 - Never run `prisma migrate` or `prisma db push` against `dvibd_pics`.
 
 ### Deployment (Netlify)
-`pics` is not deployed to Netlify: Netlify has no PHP runtime and no persistent filesystem, so a Laravel app cannot run there as-is. Its deployment target is still undecided; do not add a `netlify.toml` to `pics/`.
+`pics` is not deployed to Netlify: Netlify has no PHP runtime and no persistent filesystem, so a Laravel app cannot run there as-is. Its hosting and storage are explicitly deferred by the user (2026-12-06); do not deploy `pics`, do not choose a provider, and do not add a `netlify.toml` to `pics/`.
 
-Netlify hosts `social` and `message` with their own backends, the `dvibd/gui` SPA, `dvibd/api` as a functions-only project, and the `cv` SPA as the `pewpil` project at `pewpil.dev`. Each app is its own Netlify project with its own `netlify.toml` beside its `package.json`, and the site's base directory must be that app directory. There is no root `package.json`, so run Netlify CLI commands from inside an app directory rather than the repository root.
+Netlify hosts `social` and `message` with their own backends, the `dvibd/gui` SPA, `dvibd/api` as a functions-only project, the `mail/gui` static SPA (chosen, not configured), the planned `mail/api` functions-only project, and the `cv` SPA as the `pewpil` project at `pewpil.dev`. Each app is its own Netlify project with its own `netlify.toml` beside its `package.json`, and the site's base directory must be that app directory. There is no root `package.json`, so run Netlify CLI commands from inside an app directory rather than the repository root.
 
 - `message` (project `message-dvibd`) publishes `.next`. Netlify injects its Next.js runtime automatically, so `@netlify/plugin-nextjs` must not be added to `package.json`. Its `src/proxy.ts` runs as an Edge Function in the Deno runtime, so nothing on its import path may reach `db.ts`; see the `jwt.ts`/`tokens.ts` split in `message/AGENTS.md`.
 - `social` publishes `dist`, not `dist/client`, because it builds through `nitro/vite`. Nitro detects the Netlify build environment and emits the catch-all function to `.netlify/functions-internal/server/server.mjs`. Do not add `@netlify/vite-plugin` to that app, since that path produces the `dist/client` layout instead.
 - `dvibd/gui` publishes `dist` and needs the SPA redirect, because its routing is declarative and client-side. Its `/api/*` redirect proxies to the `dvibd-api` project, so the browser calls the API same-origin and the fetch calls under `/api/auth/` need no production base URL.
 - `dvibd/api` (project `dvibd-api`) publishes an empty `public/` directory and runs entirely through `netlify/functions/api.ts`, whose `config.path = "/*"` hands every request to the Hono app. Netlify bundles the function with esbuild, and native `bcrypt` is the only compiled dependency. The build command's own work is `prisma generate` plus creating that empty directory; there is no application build step.
+- `mail/gui` is a static SPA. It publishes `dist`, uses the SPA redirect, and proxies `/api/*` to the `mail/api` Netlify Functions project. Its build does not run `prisma generate` because it does not import a generated client.
+- `mail/api` is planned as a functions-only Netlify project like `dvibd/api`, with a Hono app behind `config.path = "/*"` and scheduled functions for mailbox sync. It must use the Node runtime, not edge, because IMAP and SMTP need Node sockets. Its attachments use S3-compatible object storage.
 - `cv` (project `pewpil`, `https://pewpil.dev`) publishes `dist` and runs `npm run build` (`tsc --noEmit` plus `vite build`). It has no Prisma client, functions, or server runtime, so its build needs no `prisma generate` step. `cv/` is its own nested git repository.
 - Every Prisma-consuming app's build command runs `prisma generate` from `orm/` first, since each generated client directory is gitignored and absent from a fresh clone. `npm --prefix` is what reaches the sibling directory; the prefix differs per app because the base directory differs.
 - `NODE_VERSION` is pinned to `24` in each `[build.environment]`, per the Node version policy above. Netlify derives the functions runtime from the build version.
 - Production database is Supabase, reached through the **Supavisor session pooler**, never the direct connection string. Netlify functions run in IPv4-only AWS environments, and each warm function instance opens its own `pg` pool against a hard connection cap, so a pooled URL is required. `dvibd/api` caps its adapter pool at one connection per instance (`max: 1`) because the session pooler holds a backend connection for each client it accepts.
 - Secrets live only in Netlify's environment, set with `netlify env:set --context production --secret`. Never commit them; `*.env` is gitignored.
 - `--secret` values are write-only and reach any build running off Netlify masked (asterisks plus the last four characters), while code running on Netlify reads them unmasked. Every app's `build.command` therefore starts with a guard keyed on those asterisks for local CLI builds, which never fires on Netlify-hosted builds. `social`'s, `dvibd/gui`'s, and `dvibd/api`'s guard unsets both `DATABASE_URL` and `DIRECT_URL`, so a locally inherited masked value cannot reach `resolveDatabaseUrl`, and `prisma generate` falls through to `orm/config.ts`'s local URL, which it can use because it does not connect. `message`'s instead exports a build-only placeholder URL and unsets `DIRECT_URL`, then rewrites `.next/standalone/.env` after `next build` so the file carries only the build-only database placeholder and no signing secret: its edge-function bundling evaluates the middleware module graph in a process that inherits the CLI environment rather than the build command's shell, and the runtime plugin unconditionally requires that file while a copied-through one would carry the machine's real `DATABASE_URL` into the shipped artifact. `JWT_SECRET` must come from Netlify env at runtime and is never written into the artifact. The rewrite also removes any need for a local `.env` file. A local `message` deploy must run `netlify deploy --prod` with placeholder `DATABASE_URL` and `JWT_SECRET` exported in the invoking shell. The build command guards both masked site values, replacing a masked `DATABASE_URL` or `JWT_SECRET` with build-only placeholders before `next build`, so the build succeeds even though the CLI's site env overrides the shell values. The placeholders are also required in the invoking shell because the edge-bundling step during the upload evaluates `config.ts` in the CLI process. The `JWT_SECRET` placeholder must be at least 32 characters and must not be the committed dev default. Always let `netlify deploy --prod` run the build: a `--no-build` upload ships the publish directory but not Netlify's generated `.netlify/static`, so every `/_next/static/*` asset returns 404. The earliest invocations after a first deploy can run before secret values reach the function runtime; diagnose with `netlify logs --source functions --function <name>` (`server` for `social` and `message`, `api` for `dvibd/api`) rather than assuming misconfiguration.
-- **CI/CD is not configured yet.** No app is linked to Git continuous deployment; every project is published by a manual `netlify deploy --prod` from its own directory against a locally built artifact. `social-dvibd` currently reports empty `build_settings` and `commit_ref: null` on its deploys, so its `netlify.toml` build command does not run for those uploads and the local build must already contain the generated Prisma client. Repository-linked CI/CD for all apps is a planned follow-up. Until it lands, verify the deployed artifact and the live routes, not just the build exit code: the Vite 8.2.1 and Rolldown 1.2.3 server-chunking bug produced a build that exited zero while every production route returned 500. The fix is the `vite` pin at `^8.3.5` in `social/package.json`, which resolves Rolldown 1.2.15 or newer.
+- **CI/CD platform chosen, not configured yet.** GitHub Actions on the `pewpil/dvibd` remote runs the typecheck matrix, lint, Vitest, Playwright, Pest, and builds. Netlify Git integration per site performs deploys. No app is linked yet; every project is published by a manual `netlify deploy --prod` from its own directory against a locally built artifact. `social-dvibd` currently reports empty `build_settings` and `commit_ref: null` on its deploys, so its `netlify.toml` build command does not run for those uploads and the local build must already contain the generated Prisma client. Repository-linked CI/CD is planned; see the Platform Follow-ups. Until it lands, verify the deployed artifact and the live routes, not just the build exit code: the Vite 8.2.1 and Rolldown 1.2.3 server-chunking bug produced a build that exited zero while every production route returned 500. The fix is the `vite` pin at `^8.3.5` in `social/package.json`, which resolves Rolldown 1.2.15 or newer.
 
 ### Prisma Skills
 `skills-lock.json` at the repository root is the tracked source of truth and pins all thirty-eight third-party skills. Those thirty-eight are gitignored because they are regenerable. One hand-written skill, `sticky-scroll-headers`, is tracked in git instead, so it survives `git clean -xfd` on its own.
@@ -301,12 +359,31 @@ This section holds persistent memory, learned rules, and calibration contexts ac
 - **Database split.** Pics owns `dvibd_pics` on the shared `db/` Postgres instance and owns its schema through Laravel migrations. The Prisma schema and clients remain specific to the Node apps.
 - **Styling exception.** Blade has no CSS Module pipeline, so Pics follows the starter kit's Tailwind 4 and Flux convention instead of the JS/TS CSS Module rules. Semantic HTML, keyboard operation, focus visibility, reduced motion, and color contrast still apply.
 - **Dev port.** `SERVER_PORT=3008` and `APP_URL=http://localhost:3008`; `composer dev` starts the Laravel dev processes.
-- **Deployment.** Netlify is excluded because it has no PHP runtime or persistent filesystem; the deployment target is undecided.
+- **Deployment.** Hosting and storage are explicitly deferred by the user (2026-12-06). Do not deploy `pics`, do not choose a provider, and do not add a `netlify.toml`. It stays on Pest, Larastan, and Pint.
 
 ### Monorepo Context Memory
 - **Self-Contained Backend Ecosystems**: Both `social` and `message` maintain independent self-contained backends with their own auth routes, session tokens, and middleware. They never proxy or relay through `dvibd/api`.
 - **Database Centralization**: All apps share the single PostgreSQL instance in `db/`. The Node apps derive their Prisma clients from `orm/prisma/schema.prisma`; Pics owns its separate `dvibd_pics` database and its Laravel migrations.
 - **App Boundary**: The `social` app keeps messaging out of its own routes and links to the standalone `message` app from the side nav; all messaging functionality lives in `message`.
+
+### Mail Platform Memory
+- **mail/gui.** Vite 8.3.4 with Svelte 5.57, client-side SPA on port 3006. Router: `svelte-spa-router@5.1.1` (chosen, not installed yet). Deployment: Netlify static SPA, own `netlify.toml`, publish `dist`, SPA redirect, and `/api/*` to the mail API. Its build does not run `prisma generate`. Tests: none yet; typecheck and build only.
+- **mail/api.** Hono 4.13, Prisma 7.10, and Zod 4.6 on Node 24, port 3007, planned. Host: Netlify Functions as a functions-only project like `dvibd/api`, with scheduled sync. There is no persistent IMAP IDLE, so mailbox sync is interval-based. Auth: its own session on the shared `User` and `RefreshToken` tables, with a per-app `JWT_SECRET`. Credentials: app passwords only, encrypted at rest with `MAIL_CREDENTIAL_KEY`; no OAuth2 in phase one. Attachments: S3-compatible object storage, with the provider (Cloudflare R2, Backblaze B2, or AWS S3) still open. Prisma client: planned `mail-api-client` at `../../mail/api/src/generated`. Tests: Vitest 5.1.2 planned.
+- **Design lockstep.** `.superdesign/mail.figcraft` and `.superdesign/mail.md` do not exist yet. Create and approve them before the router, auth gate, and API-backed states are implemented. `.superdesign/design-system.md` remains the shared written system.
+- **Open mail decisions.** S3 provider; Netlify project names and whether `mail/gui` and `mail/api` share a site; mail signup versus login-only; root Playwright package approval; ESLint scope. These are tracked in the Platform Follow-ups.
+
+### Platform Follow-ups
+1. Documentation: this platform record and the mail, pics, and orm notes.
+2. Test foundation: add Vitest 5.1.2 and Playwright 1.65.2; migrate `social` from `node --test`; add one root Playwright project; replace `message`'s removed `next lint` with ESLint; add a report-only CI skeleton.
+3. `mail/api` package: Hono on Node 24, the `mail-api-client` generator, mail schema and local migration, and a health route.
+4. `mail/api` auth and REST: session, folders, threads, messages, drafts, and ownership checks.
+5. `mail/api` sync and storage: scheduled IMAP sync, SMTP send, S3-compatible attachments, and encrypted app passwords.
+6. Mail design handoff: create and approve `.superdesign/mail.figcraft` and `.superdesign/mail.md`.
+7. `mail/gui`: `svelte-spa-router@5.1.1`, auth gate, typed API client, and route and surface states.
+8. `mail/gui` Netlify static SPA: `netlify.toml` and the `/api/*` proxy to the mail API.
+9. CI/CD: connect Netlify Git integration per site and make GitHub Actions checks required, starting with `dvibd/gui` and `dvibd/api`.
+
+`pics` is outside this plan. GraphQL remains absent, and validation remains Zod 4 per Node app. Do not scaffold or deploy without the listed approvals.
 
 ### OpenCode Agents
 - The project defines these active agents under `.opencode/agents/`: primary `orchestrator` and `chat`, and subagents `backend`, `configurator`, `database`, `debugger`, `devops`, `frontend`, `planner`, `reviewer`, `tester`, and `uiux-designer`. They instantiate the generic role charters in the repository-level `.agents/agents/`.

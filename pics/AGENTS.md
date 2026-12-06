@@ -69,7 +69,7 @@ Repository-wide standards and instructions live in the repository root `AGENTS.m
 
 ## Deployment
 - Netlify cannot host a PHP runtime and has no persistent filesystem, so `pics` has no `netlify.toml` and is not part of the Netlify deployment section in the root `AGENTS.md`.
-- The deployment target is not chosen yet. A decision needs to cover PHP hosting, a persistent or object-backed filesystem for originals and derivatives, and the `dvibd_pics` database connection.
+- Hosting and storage are explicitly deferred by the user (2026-12-06). Do not deploy `pics`, do not choose a provider, and do not add a `netlify.toml`. It is excluded from Netlify and from GitHub Actions deploy jobs; CI runs `composer test` only. The stack stays Pest 5.3, Larastan 3.9, and Pint 1.27.
 
 ===
 
@@ -246,5 +246,5 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 - The skills are discovered automatically from the repository-level `.agents/skills`. The root `.opencode/opencode.json` registers the Boost MCP server. `pics/config/boost.php` sets Boost's OpenCode skills path to `../.agents/skills`, so `boost:update` keeps the generated skills in the repository directory instead of under `pics/`.
 - `php artisan boost:update` regenerates the block and the skills after Laravel ecosystem updates. A fresh checkout has no `pics/boost.json` because it is gitignored, so run `php artisan boost:install` once before `boost:update`. Review the diff; do not hand-edit the generated block or generated skills. Custom skills belong in `.ai/skills`.
 - After `git clean -xfd` or a fresh clone, `npx skills experimental_install` restores the thirty-eight locked skills but not these eight. Run `composer install` and `php artisan boost:install` in `pics/`, select OpenCode, and let the config write the skills back to `.agents/skills`.
-- The generated block is advisory. This file and the root `AGENTS.md` win on conflicts. Its Deployment section recommends Laravel Cloud, but the deployment target for `pics` remains undecided as stated above.
+- The generated block is advisory. This file and the root `AGENTS.md` win on conflicts. Its Deployment section recommends Laravel Cloud, but the deployment target for `pics` remains deferred as stated above.
 - `pics/boost.json` records the selected features and skills, and `pics/opencode.json` is generated for sessions started inside `pics`. Both are generated. The generated block was sanitized for the repository no-em-dash rule; re-check it after `boost:update`.

@@ -5,6 +5,7 @@ This file contains context specific to the `message` application. Repository-wid
 ## Application Overview
 - **Framework & Runtime**: Next.js 16 (App Router, React 19), running on Node. Type check with `npx tsc --noEmit` or `npm run typecheck` from `message/`.
 - **Dev Port**: `3005`, set in the `dev` and `start` scripts (`next dev -p 3005`).
+- **Lint follow-up**: `package.json` still has `lint: next lint`, which Next 16.4.6 removed. Replace it with ESLint (`eslint.config.mjs`) before CI makes lint required; do not assume the current script runs.
 - **App icon**: `public/icon.svg` is the sky-blue speech bubble taken from `dvibd/gui/src/assets/components/dvibd/home/landing/product/message.svg`. `layout.tsx` serves the browser tab through `metadata.icons`, and the login and signup pages render the same file inside `Link#authBrand` (`img#authBrandIcon`, `2rem` square), so the pages match the tab.
 - **Root Layout**: `src/app/layout.tsx` is a Server Component. It exports `metadata` (`title: "Message"`, `description: "dvibd messaging"`) and renders `<html lang="en">`, `<body>`, and a `<div id="app">` wrapper that wraps children in `AuthProvider`.
 - **Auth**: this app has its own backend and shares only `orm/` (Prisma) and `db/` (Postgres) with the rest of the repository. It never proxies through `dvibd/api/`.
@@ -167,6 +168,6 @@ The four React and Next.js skills are valid for this app because of the framewor
 
 This version has breaking changes: APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
 
-This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+This block is written and re-added by `next dev`; verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
