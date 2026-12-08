@@ -1,0 +1,112 @@
+div#accountMenu {
+  position: absolute;
+  bottom: calc(100% + 0.5rem);
+  right: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  max-width: min(18rem, calc(100vw - 1rem));
+  padding: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--surface-strong);
+  -webkit-backdrop-filter: blur(var(--blur-strong));
+  backdrop-filter: blur(var(--blur-strong));
+  box-shadow: var(--shadow-float);
+  z-index: 1000;
+
+  > div#menuBackdrop {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+  }
+
+  @media (min-width: 60em) {
+    top: 100%;
+    bottom: auto;
+    right: 0;
+    margin-top: 0.5rem;
+  }
+
+  > a#menuAccount,
+  > button#menuAccount {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.5rem;
+    border: none;
+    border-radius: 0.5rem;
+    background: transparent;
+    color: var(--ink);
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background var(--duration-quick) ease;
+
+    &:hover {
+      background: var(--wash);
+    }
+
+    > img {
+      width: 2.2rem;
+      height: 2.2rem;
+      border-radius: 50%;
+    }
+
+    > span#menuAccountText {
+      display: flex;
+      flex-direction: column;
+
+      > span#menuName {
+        font-weight: 600;
+      }
+
+      > span#menuHandle {
+        color: var(--ink-soft);
+        font-size: 0.8125rem;
+      }
+    }
+  }
+
+  > hr#menuDivider {
+    position: relative;
+    z-index: 1;
+    border: none;
+    border-top: 1px solid var(--line);
+    margin: 0.5rem 0;
+  }
+
+  > a#menuItem,
+  > button#menuItem {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.6rem 0.5rem;
+    border: none;
+    border-radius: 0.5rem;
+    background: transparent;
+    color: var(--ink);
+    text-align: left;
+    text-decoration: none;
+    font-size: 0.9375rem;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background var(--duration-quick) ease;
+
+    &:hover {
+      background: var(--wash);
+    }
+
+    > span#menuIcon {
+      display: flex;
+
+      > svg {
+        width: 1.1rem;
+        height: 1.1rem;
+      }
+    }
+  }
+}

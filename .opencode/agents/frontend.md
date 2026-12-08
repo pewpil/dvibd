@@ -101,3 +101,4 @@ any follow-ups.
 - `typescript-strict` for strict TypeScript configuration and error fixes.
 - `archify` for architecture and flow diagrams that explain a page or feature. Keep UI design in `.superdesign/`.
 - When a page, flow, or state machine changes, update its Archify diagram and `docs/diagrams/manifest.json` in the same change.
+- Inspect FigCraft layers with the `figcraft` MCP (`inspect_document`, `get_node`) for exact style values. Do not derive styles from PNGs or screenshots; use images only for visual verification.

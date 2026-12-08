@@ -5,7 +5,7 @@ routing, server functions, API routes, and a request handler.
 
 ## Requirements
 
-- Node.js 24 LTS
+- Node.js 26 LTS
 - npm
 
 ## Setup

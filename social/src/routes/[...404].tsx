@@ -1,20 +1,25 @@
-import { Title } from "@solidjs/meta";
-import type { RouteDefinition } from "@solidjs/router";
 import { httpStatus } from "@solidjs/web";
+import type { JSX } from "@solidjs/web";
+import type { RouteDefinition } from "@solidjs/router";
 import style from "../styles/pages/notFound.module.css";
 
-export const route = {
-  preload: () => httpStatus(404),
-} satisfies RouteDefinition;
+export const route: RouteDefinition = {
+  preload: (): void => {
+    httpStatus(404);
+  },
+};
 
-export default function NotFound() {
+export default function NotFound(): JSX.Element {
   return (
-    <main id={style.notFound}>
-      <Title>Not Found</Title>
-      <p id={style.kicker}>404</p>
-      <h1>Page not found</h1>
-      <p id={style.lead}>The page you asked for does not exist.</p>
-      <a href="/">Go home</a>
+    <main id={style.notFoundPage}>
+      <p id={style.notFoundKicker}>404</p>
+      <h1 id={style.notFoundTitle}>Page not found</h1>
+      <p id={style.notFoundText}>
+        The link may be broken or the page may have moved.
+      </p>
+      <a href="/" id={style.notFoundLink}>
+        Back to home
+      </a>
     </main>
   );
 }

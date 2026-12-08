@@ -7,8 +7,9 @@ export default function Document(props: ParentProps) {
       <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <link rel="icon" href="/favicon.ico" />
-        <title>message</title>
+        <meta name="description" content="dvibd messaging" />
+        <link rel="icon" href="/icon.svg" />
+        <title>Message</title>
         <HydrationScript />
       </head>
       <body>{props.children}</body>

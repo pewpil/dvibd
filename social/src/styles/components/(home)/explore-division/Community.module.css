@@ -1,0 +1,57 @@
+li#communityItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.9rem;
+  padding: 0.65rem 0;
+
+  &:first-child {
+    padding-top: 0;
+  }
+
+  &:last-child {
+    padding-bottom: 0;
+  }
+
+  > img {
+    width: 2.6rem;
+    height: 2.6rem;
+    border-radius: 0.625rem;
+    flex-shrink: 0;
+  }
+
+  > div {
+    flex-grow: 1;
+    min-width: 0;
+
+    > p:first-child {
+      font-weight: 600;
+    }
+
+    > p:last-child {
+      font-size: 0.8125rem;
+      color: var(--ink-soft);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+
+  > button {
+    padding: 0.45rem 0.85rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--ink);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    font-family: var(--font-body);
+    cursor: pointer;
+    transition: border-color var(--duration-quick) ease, background var(--duration-quick) ease;
+
+    &:hover {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+  }
+}

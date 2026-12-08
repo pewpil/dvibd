@@ -1,0 +1,511 @@
+section#conversations {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding-bottom: 2.5vh;
+  padding-inline: var(--glass-gutter);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  background: transparent;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+
+  &::before {
+    content: "";
+    display: block;
+    flex: none;
+    height: var(--header-offset);
+  }
+
+  > header#conversationsHeader {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 0.625rem 0.5rem;
+    background: var(--surface-strong);
+    -webkit-backdrop-filter: blur(var(--blur));
+    backdrop-filter: blur(var(--blur));
+    border: 1px solid var(--line);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--glass-shadow), var(--glass-inset);
+    flex-shrink: 0;
+
+    &.stuck {
+      border-top-left-radius: 0;
+      border-top-right-radius: 0;
+    }
+
+    > div#titleRow {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+
+      > h1#conversationsTitle {
+        flex: 1;
+        min-width: 0;
+        font-size: 1.35rem;
+        font-weight: 700;
+        color: var(--ink);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      > button#backButton {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 2.25rem;
+        height: 2.25rem;
+        border: none;
+        border-radius: var(--radius-control);
+        background: transparent;
+        color: var(--ink-soft);
+        cursor: pointer;
+        flex-shrink: 0;
+        transition:
+          background var(--duration-quick) ease,
+          color var(--duration-quick) ease;
+
+        &:hover {
+          background: var(--wash);
+          color: var(--ink);
+        }
+
+        > svg {
+          width: 60%;
+          height: 60%;
+        }
+      }
+
+      > div#titleActions {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        flex-shrink: 0;
+
+        > button#newConversationButton {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          width: 2.25rem;
+          height: 2.25rem;
+          border: none;
+          border-radius: var(--radius-control);
+          background: transparent;
+          color: var(--ink-soft);
+          cursor: pointer;
+          transition:
+            background var(--duration-quick) ease,
+            color var(--duration-quick) ease;
+
+          &:hover {
+            background: var(--wash);
+            color: var(--ink);
+          }
+
+          > svg {
+            width: 55%;
+            height: 55%;
+          }
+        }
+
+        > button#newConversationButton {
+          background: var(--accent-soft);
+          color: var(--accent);
+
+          &:hover {
+            background: var(--accent);
+            color: var(--accent-ink);
+          }
+        }
+      }
+    }
+
+    > form#searchForm {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.5rem 0.625rem;
+      border: 1px solid var(--line);
+      border-radius: var(--radius-control);
+      background: transparent;
+      transition: border-color var(--duration-quick) ease, box-shadow var(--duration-quick) ease;
+
+      &:focus-within {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 2px var(--accent-soft);
+      }
+
+      > svg {
+        width: 16px;
+        height: 16px;
+        flex-shrink: 0;
+        color: var(--ink-soft);
+      }
+
+      > input#searchInput {
+        width: 100%;
+        border: none;
+        background: transparent;
+        color: var(--ink);
+        font-size: 0.875rem;
+        outline: none;
+
+        &::placeholder {
+          color: var(--ink-soft);
+        }
+      }
+    }
+
+    > div#filterTabs {
+      width: 100%;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.25rem;
+
+      > button.tabItem {
+        flex: 1;
+        padding: 0.4rem 0.25rem;
+        border: none;
+        border-radius: var(--radius-control);
+        background: transparent;
+        color: var(--ink-soft);
+        font-size: 0.8rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background var(--duration-quick) ease, color var(--duration-quick) ease;
+
+        &:hover {
+          background: var(--wash);
+          color: var(--ink);
+        }
+      }
+
+      > button.activeTab {
+        flex: 1;
+        padding: 0.4rem 0.25rem;
+        border: none;
+        border-radius: var(--radius-control);
+        background: var(--accent);
+        color: var(--accent-ink);
+        font-size: 0.8rem;
+        font-weight: 600;
+        cursor: pointer;
+      }
+    }
+  }
+
+  > ul#conversationsList,
+  > section#searchGroup > ul#conversationsList {
+    width: 100%;
+    flex: none;
+    margin-top: 0.5rem;
+    display: flex;
+    flex-direction: column;
+
+    > li#conversationItem {
+      width: 100%;
+
+      > button#conversationButton {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        padding: 0.6rem 0.625rem;
+        border: none;
+        background: transparent;
+        cursor: pointer;
+        text-align: left;
+        transition: background var(--duration-quick) ease;
+
+        &[aria-disabled="true"] {
+          cursor: progress;
+        }
+
+        &:hover {
+          background: var(--wash);
+        }
+
+        &.activeConversation {
+          background: var(--accent-soft);
+        }
+
+        > div#avatarContainer {
+          position: relative;
+          width: 14%;
+          aspect-ratio: 1;
+          flex-shrink: 0;
+
+          > img#avatarImage {
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            object-fit: cover;
+          }
+
+          > span#presenceDot {
+            position: absolute;
+            right: 0;
+            bottom: 0;
+            width: 28%;
+            aspect-ratio: 1;
+            border-radius: 50%;
+            border: 2px solid var(--bg);
+
+            &.online {
+              background: var(--success);
+            }
+
+            &.idle {
+              background: var(--idle);
+            }
+
+            &.offline {
+              background: var(--ink-soft);
+            }
+          }
+        }
+
+        > div#conversationContent {
+          width: 82%;
+          display: flex;
+          flex-direction: column;
+          gap: 0.2rem;
+          min-width: 0;
+
+          > div#conversationTopLine {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+
+            > span#conversationTitle {
+              flex: 1;
+              min-width: 0;
+              font-size: 0.925rem;
+              font-weight: 600;
+              color: var(--ink);
+              white-space: nowrap;
+              overflow: hidden;
+              text-overflow: ellipsis;
+            }
+
+            > span#conversationHandle {
+              max-width: 40%;
+              min-width: 0;
+              flex-shrink: 0;
+              font-size: 0.75rem;
+              color: var(--ink-soft);
+              white-space: nowrap;
+              overflow: hidden;
+              text-overflow: ellipsis;
+            }
+
+            > time#conversationTimestamp {
+              font-size: 0.75rem;
+              color: var(--ink-soft);
+              flex-shrink: 0;
+            }
+
+            > span#personHandle {
+              max-width: 40%;
+              min-width: 0;
+              flex: 0 1 auto;
+              font-size: 0.75rem;
+              color: var(--ink-soft);
+              white-space: nowrap;
+              overflow: hidden;
+              text-overflow: ellipsis;
+            }
+          }
+
+          > div#conversationBottomLine {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.4rem;
+
+            > p#lastMessageSnippet {
+              flex: 1;
+              min-width: 0;
+              font-size: 0.8125rem;
+              color: var(--ink-soft);
+              white-space: nowrap;
+              overflow: hidden;
+              text-overflow: ellipsis;
+            }
+
+            > span#joinBadge {
+              padding: 0.1rem 0.4rem;
+              border-radius: var(--radius-pill);
+              background: var(--accent-soft);
+              color: var(--accent);
+              font-size: 0.68rem;
+              font-weight: 700;
+              letter-spacing: 0.04rem;
+              text-transform: uppercase;
+              flex-shrink: 0;
+            }
+
+            > span#unreadBadge {
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              min-width: 1.25rem;
+              min-height: 1.25rem;
+              padding: 0.1rem 0.35rem;
+              border-radius: var(--radius-pill);
+              background: var(--accent);
+              color: var(--accent-ink);
+              font-size: 0.725rem;
+              font-weight: 700;
+              flex-shrink: 0;
+            }
+          }
+        }
+      }
+
+      &:not(:first-child) > button#conversationButton {
+        border-top: 1px solid var(--line);
+      }
+    }
+  }
+
+  > section#searchGroup {
+    width: 100%;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+
+    > h2#peopleHeading,
+    > h2#messagesHeading {
+      padding: 0.5rem 0.625rem 0.25rem;
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: var(--ink-soft);
+    }
+
+    > ul#conversationsList {
+      margin-top: 0;
+    }
+  }
+
+  > p#searchStatus,
+  > p#searchError,
+  > p#searchEmpty,
+  > section#searchGroup > p#searchStatus,
+  > section#searchGroup > p#searchError,
+  > section#searchGroup > p#searchEmpty {
+    width: 100%;
+    margin: 0;
+    padding: 0.5rem 0.625rem;
+    font-size: 0.8125rem;
+    color: var(--ink-soft);
+  }
+
+  > p#searchError,
+  > section#searchGroup > p#searchError {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  > p#searchResultStatus {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+:global(div#app[data-theme="dark"]) section#conversations > header#conversationsHeader > div#filterTabs > button.activeTab {
+  color: var(--accent-ink);
+}
+
+@media (prefers-color-scheme: dark) {
+  :global(div#app:not([data-theme="light"])) section#conversations > header#conversationsHeader > div#filterTabs > button.activeTab {
+    color: var(--accent-ink);
+  }
+}
+
+@media (min-width: 60em) {
+  section#conversations
+    > header#conversationsHeader
+    > div#titleRow
+    > button#backButton {
+    display: none;
+  }
+}
+
+@media (max-width: 59.99em) {
+  section#conversations {
+    > header#conversationsHeader {
+      padding: min(0.625rem, 2.5vw) min(0.5rem, 2vw);
+
+      > div#titleRow {
+        gap: min(0.75rem, 3vw);
+
+        > button#backButton {
+          width: max(1.5rem, min(2.25rem, 11vw));
+          height: max(1.5rem, min(2.25rem, 11vw));
+        }
+
+        > div#titleActions > button#newConversationButton {
+          width: min(2.25rem, 11vw);
+          height: min(2.25rem, 11vw);
+        }
+      }
+
+      > form#searchForm {
+        padding: min(0.5rem, 2vw) min(0.625rem, 2.5vw);
+      }
+
+      > div#filterTabs {
+        > button.tabItem,
+        > button.activeTab {
+          padding: min(0.4rem, 1.5vw) min(0.25rem, 1vw);
+        }
+      }
+    }
+
+    > ul#conversationsList > li#conversationItem > button#conversationButton,
+    > section#searchGroup > ul#conversationsList > li#conversationItem > button#conversationButton {
+      gap: min(0.75rem, 3vw);
+      padding: min(0.6rem, 2.5vw) min(0.625rem, 2.5vw);
+
+      > div#conversationContent {
+        > div#conversationTopLine {
+          gap: min(0.5rem, 2vw);
+        }
+
+        > div#conversationBottomLine {
+          gap: min(0.4rem, 1.5vw);
+        }
+      }
+    }
+  }
+}
+
+@media (max-width: 40em) {
+  section#conversations > header#conversationsHeader > div#titleRow {
+    > div#titleActions > button#newConversationButton {
+      display: none;
+    }
+  }
+}

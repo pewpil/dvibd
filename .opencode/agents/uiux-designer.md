@@ -83,3 +83,4 @@ production code.
 - `icon-set-generator` for cohesive custom SVG icon sets.
 - `sizing-units` for sizing-token and text-scaling decisions.
 - `figcraft` MCP for design inspection and edits under `.superdesign/`. It is headless and must not write outside that directory.
+- Use FigCraft layer inspection for specs and exact values. Screenshots and images are verification evidence only, not the source of measurements or styles.

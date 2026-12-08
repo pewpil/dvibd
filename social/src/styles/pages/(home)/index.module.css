@@ -1,0 +1,22 @@
+div#homePage {
+  display: contents;
+}
+
+section#feedEmpty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 3rem 1rem;
+  text-align: center;
+
+  > h2#feedEmptyTitle {
+    font-family: var(--font-heading);
+    font-size: 1.25rem;
+    font-weight: 600;
+  }
+
+  > p#feedEmptyText {
+    color: var(--ink-soft);
+  }
+}

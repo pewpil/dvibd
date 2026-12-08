@@ -4,6 +4,7 @@
 
 :root {
   --font-body: "Rethink Sans Variable", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --width: 76.5%;
   --font-heading: "Lexend Variable", "Rethink Sans Variable", system-ui, sans-serif;
 
   --type-meta: 0.75rem;
@@ -51,6 +52,8 @@
   --accent-ink: #ffffff;
   --danger: #dc2626;
   --danger-ink: #b91c1c;
+  --message-brand: #0284c7;
+  --message-brand-ink: #ffffff;
   --surface-hover: rgba(255, 255, 255, 0.62);
   --like: #f43f5e;
   --repost: #22c55e;

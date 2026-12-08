@@ -31,8 +31,8 @@ health.
 
 ## Project rules
 
-- Node.js 24 LTS. Keep `"engines": { "node": ">=24" }` and `@types/node` on
-  the `24.x` line.
+- Node.js 26 LTS. Keep `"engines": { "node": ">=26" }` and `@types/node` on
+  the `26.x` line.
 - TypeScript 7, Vite 8, `@solidjs/vite-plugin` Start mode, and `ssr: true`.
 - Netlify uses `netlify/functions/server.mjs`, a streaming wrapper around
   `dist/server/server.js` with `path: "/*"` and `preferStatic: true`.

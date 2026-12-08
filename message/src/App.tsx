@@ -1,28 +1,37 @@
-import { Title } from "@solidjs/meta";
 import { Loading } from "solid-js";
-import { env } from "virtual:solid-env/client";
-import { paths, Router } from "./router";
-import style from "./styles/components/App.module.css";
+import { AuthProvider } from "./contexts/AuthContext";
+import { ThemeProvider, useTheme } from "./contexts/ThemeContext";
+import { Router } from "./router";
 import "./app.css";
+import type { JSX } from "@solidjs/web";
 
-export default function App() {
+function Shell(): JSX.Element {
+  const { theme, ready } = useTheme();
   return (
-    <div id={style.app}>
+    <div id="app" data-theme={ready() ? theme() : undefined}>
       <Router>
         {(props) => (
-          <div id={style.shell}>
-            <Title>{env.VITE_APP_NAME}</Title>
-            <nav id={style.siteNav} aria-label="Primary">
-              <a href={paths()}>{env.VITE_APP_NAME}</a>
-            </nav>
-            <Loading
-              fallback={<main id={style.loading}>Loading {env.VITE_APP_NAME}.</main>}
-            >
-              {props.children}
-            </Loading>
-          </div>
+          <Loading
+            fallback={
+              <main id="appLoading">
+                <p>Loading message.</p>
+              </main>
+            }
+          >
+            {props.children}
+          </Loading>
         )}
       </Router>
     </div>
+  );
+}
+
+export default function App(): JSX.Element {
+  return (
+    <ThemeProvider initialTheme="light">
+      <AuthProvider>
+        <Shell />
+      </AuthProvider>
+    </ThemeProvider>
   );
 }

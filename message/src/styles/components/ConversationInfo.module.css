@@ -1,0 +1,537 @@
+aside#information {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding-bottom: 2.5vh;
+  padding-inline: var(--glass-gutter);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  background: transparent;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+
+  &::before {
+    content: "";
+    display: block;
+    flex: none;
+    height: var(--header-offset);
+  }
+
+  > section#profileCard {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    flex-shrink: 0;
+    margin-bottom: 1.5rem;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: 1.5rem 1rem;
+    background: var(--surface-strong);
+    -webkit-backdrop-filter: blur(var(--blur));
+    backdrop-filter: blur(var(--blur));
+    border: 1px solid var(--line);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--glass-shadow), var(--glass-inset);
+    gap: 0.4rem;
+
+    &.stuck {
+      border-top-left-radius: 0;
+      border-top-right-radius: 0;
+    }
+
+    > button#closeInfoButton {
+      position: absolute;
+      top: 0.75rem;
+      right: 0.75rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 2rem;
+      height: 2rem;
+      border: none;
+      border-radius: var(--radius-control);
+      background: transparent;
+      color: var(--ink-soft);
+      cursor: pointer;
+      transition:
+        background var(--duration-quick) ease,
+        color var(--duration-quick) ease;
+
+      &:hover {
+        background: var(--wash);
+        color: var(--ink);
+      }
+
+      > svg {
+        width: 18px;
+        height: 18px;
+      }
+    }
+
+    > img#profileAvatar {
+      width: min(4.5rem, 100%);
+      height: auto;
+      aspect-ratio: 1;
+      border-radius: 50%;
+      object-fit: cover;
+      margin-bottom: 0.4rem;
+      border: 3px solid var(--bg);
+    }
+
+    > h3#profileName {
+      font-size: 1.1875rem;
+      font-weight: 700;
+      line-height: 1.3;
+      color: var(--ink);
+      overflow-wrap: anywhere;
+    }
+
+    > span#profileSubtitle {
+      font-size: 0.875rem;
+      color: var(--ink-soft);
+      font-weight: 500;
+      overflow-wrap: anywhere;
+    }
+
+    > p#profileBio {
+      font-size: 0.875rem;
+      color: var(--ink-soft);
+      line-height: 1.45;
+      margin-top: 0.4rem;
+      overflow-wrap: anywhere;
+    }
+
+    > nav#quickActions {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(3.5rem, 1fr));
+      gap: 0.5rem;
+      margin-top: 0.8rem;
+
+      > button.quickActionButton {
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.25rem;
+        padding: 0.5rem 0.25rem;
+        border: none;
+        border-radius: var(--radius-control);
+        background: transparent;
+        color: var(--ink);
+        font-size: 0.78rem;
+        font-weight: 600;
+        overflow-wrap: anywhere;
+        cursor: pointer;
+        transition:
+          background var(--duration-quick) ease,
+          color var(--duration-quick) ease;
+
+        &:hover {
+          background: var(--wash);
+          color: var(--accent);
+        }
+
+        &[aria-pressed="true"] {
+          background: var(--accent-soft);
+          color: var(--accent);
+        }
+
+        > svg {
+          width: 18px;
+          height: 18px;
+        }
+      }
+    }
+  }
+
+  > div#infoScrollContent {
+    width: 100%;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+
+    > section#participantsSection,
+    > section#sharedFilesSection,
+    > section#sharedLinksSection {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+
+      > h4#sectionTitle {
+        font-size: 0.9rem;
+        font-weight: 700;
+        color: var(--ink-soft);
+        padding: 0 0.5rem;
+      }
+
+      > p.infoEmpty {
+        padding: 0.5rem;
+        font-size: 0.8125rem;
+        color: var(--ink-soft);
+      }
+    }
+
+    > section#participantsSection {
+      > ul#participantsList {
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+
+        > li#participantItem {
+          width: 100%;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 0.5rem;
+          padding: 0.5rem;
+
+          > div#participantDetails {
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+            min-width: 0;
+
+            > img#participantAvatar {
+              width: 2rem;
+              height: 2rem;
+              border-radius: 50%;
+              object-fit: cover;
+              flex-shrink: 0;
+            }
+
+            > div#participantMeta {
+              display: flex;
+              flex-direction: column;
+              min-width: 0;
+
+              > span#participantName {
+                font-size: 0.9rem;
+                font-weight: 600;
+                color: var(--ink);
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+              }
+
+              > span#participantHandle {
+                font-size: 0.78rem;
+                color: var(--ink-soft);
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+              }
+            }
+          }
+
+          > span#roleBadge {
+            max-width: 60%;
+            padding: 0.15rem 0.5rem;
+            border-radius: var(--radius-pill);
+            background: var(--accent-soft);
+            color: var(--accent);
+            font-size: 0.75rem;
+            font-weight: 600;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            flex-shrink: 0;
+          }
+        }
+
+        > li#participantItem:not(:first-child) {
+          border-top: 1px solid var(--line);
+        }
+      }
+    }
+
+    > section#sharedFilesSection {
+      > ul#sharedFilesList {
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+
+        > li#sharedFileItem {
+          width: 100%;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 0.5rem;
+          padding: 0.5rem;
+
+          > div#fileInfo {
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+            min-width: 0;
+
+            > span#fileExtBadge {
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              width: 2.2rem;
+              height: 2.2rem;
+              border-radius: var(--radius-control);
+              background: var(--accent-soft);
+              color: var(--accent);
+              font-size: 0.7rem;
+              font-weight: 700;
+              flex-shrink: 0;
+            }
+
+            > div#fileMeta {
+              display: flex;
+              flex-direction: column;
+              min-width: 0;
+
+              > span#fileName {
+                font-size: 0.9rem;
+                font-weight: 600;
+                color: var(--ink);
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+              }
+
+              > span#fileSubtext {
+                font-size: 0.75rem;
+                color: var(--ink-soft);
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+              }
+            }
+          }
+
+          > a#downloadButton {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 1.75rem;
+            height: 1.75rem;
+            border-radius: var(--radius-control);
+            background: transparent;
+            color: var(--ink-soft);
+            cursor: pointer;
+            flex-shrink: 0;
+            transition:
+              background var(--duration-quick) ease,
+              color var(--duration-quick) ease;
+
+            &:hover {
+              background: var(--wash);
+              color: var(--accent);
+            }
+
+            > svg {
+              width: 16px;
+              height: 16px;
+            }
+          }
+        }
+
+        > li#sharedFileItem:not(:first-child) {
+          border-top: 1px solid var(--line);
+        }
+      }
+    }
+
+    > section#sharedLinksSection {
+      > ul#sharedLinksList {
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+
+        > li#sharedLinkItem {
+          width: 100%;
+
+          > a#sharedLink {
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+            padding: 0.5rem;
+            color: inherit;
+            text-decoration: none;
+            transition: background var(--duration-quick) ease;
+
+            &:hover {
+              background: var(--wash);
+            }
+
+            > span#linkIconBadge {
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              width: 2rem;
+              height: 2rem;
+              border-radius: var(--radius-control);
+              background: transparent;
+              color: var(--accent);
+              flex-shrink: 0;
+
+              > svg {
+                width: 16px;
+                height: 16px;
+              }
+            }
+
+            > div#linkMeta {
+              display: flex;
+              flex-direction: column;
+              min-width: 0;
+
+              > span#linkTitle {
+                font-size: 0.875rem;
+                font-weight: 600;
+                color: var(--ink);
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+              }
+
+              > span#linkDomain {
+                font-size: 0.75rem;
+                color: var(--ink-soft);
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+              }
+            }
+          }
+        }
+
+        > li#sharedLinkItem:not(:first-child) {
+          border-top: 1px solid var(--line);
+        }
+      }
+    }
+
+    > section#settingsSection {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+
+      > div#encryptionNotice {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        padding: 0.6rem 0.5rem;
+        border-radius: var(--radius-control);
+        background: var(--accent-soft);
+        color: var(--accent-strong);
+
+        > svg {
+          width: 18px;
+          height: 18px;
+          flex-shrink: 0;
+        }
+
+        > span#encryptionText {
+          font-size: 0.81rem;
+          font-weight: 600;
+        }
+      }
+
+      > button#dangerActionButton {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.5rem;
+        padding: 0.6rem 0.5rem;
+        border: 1px solid var(--danger);
+        border-radius: var(--radius-control);
+        background: transparent;
+        color: var(--danger);
+        font-size: 0.89rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition:
+          background var(--duration-quick) ease,
+          color var(--duration-quick) ease;
+
+        &:hover {
+          background: var(--danger);
+          color: var(--on-danger);
+        }
+
+        > svg {
+          width: 16px;
+          height: 16px;
+        }
+      }
+    }
+  }
+}
+
+@media (max-width: 59.99em) {
+  aside#information {
+    > section#profileCard {
+      padding: min(1.5rem, 6vw) min(1rem, 4vw);
+
+      > button#closeInfoButton {
+        top: min(0.75rem, 4vw);
+        right: min(0.75rem, 4vw);
+        width: min(2rem, 10vw);
+        height: min(2rem, 10vw);
+      }
+
+      > nav#quickActions {
+        gap: min(0.5rem, 2vw);
+
+        > button.quickActionButton > svg {
+          width: min(18px, 5vw);
+          height: min(18px, 5vw);
+        }
+      }
+    }
+
+    > div#infoScrollContent {
+      > section#participantsSection > ul#participantsList > li#participantItem,
+      > section#sharedFilesSection > ul#sharedFilesList > li#sharedFileItem {
+        gap: min(0.5rem, 2vw);
+        padding: min(0.5rem, 2vw);
+      }
+
+      > section#sharedFilesSection > ul#sharedFilesList > li#sharedFileItem {
+        > div#fileInfo > span#fileExtBadge {
+          width: min(2.2rem, 9vw);
+          height: min(2.2rem, 9vw);
+        }
+
+        > a#downloadButton {
+          width: min(1.75rem, 7vw);
+          height: min(1.75rem, 7vw);
+        }
+      }
+
+      > section#sharedLinksSection > ul#sharedLinksList > li#sharedLinkItem {
+        > a#sharedLink {
+          gap: min(0.6rem, 2.5vw);
+          padding: min(0.5rem, 2vw);
+
+          > span#linkIconBadge {
+            width: min(2rem, 8vw);
+            height: min(2rem, 8vw);
+          }
+        }
+      }
+
+      > section#settingsSection {
+        > div#encryptionNotice,
+        > button#dangerActionButton {
+          padding: min(0.6rem, 2.5vw) min(0.5rem, 2vw);
+        }
+      }
+    }
+  }
+}

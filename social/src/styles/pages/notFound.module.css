@@ -1,40 +1,68 @@
-main#notFound {
+main#notFoundPage {
+  min-height: 100svh;
   display: flex;
-  flex: 1;
   flex-direction: column;
+  align-items: center;
   justify-content: center;
-  width: min(100% - 2rem, 30rem);
-  margin-inline: auto;
-  padding: var(--space-10) 0;
+  gap: 0.75rem;
+  padding: 6%;
+  background: var(--bg);
+  color: var(--ink);
+  text-align: center;
 
-  & > p#kicker {
-    margin: 0 0 var(--space-2);
-    color: var(--accent-strong);
-    font-size: var(--type-meta);
-    font-weight: 700;
-    letter-spacing: 0.04rem;
-    text-transform: uppercase;
-  }
-
-  & > h1 {
-    margin: 0 0 var(--space-3);
+  > p#notFoundKicker {
     font-family: var(--font-heading);
-    font-size: var(--type-title);
-    font-weight: 700;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--accent);
   }
 
-  & > p#lead {
-    margin: 0 0 var(--space-4);
+  > h1#notFoundTitle {
+    font-family: var(--font-heading);
+    font-size: 1.625rem;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+  }
+
+  > p#notFoundText {
+    max-width: 88%;
     color: var(--ink-soft);
-    font-size: var(--type-body);
+    font-size: 0.9375rem;
   }
 
-  & > a {
-    align-self: flex-start;
-    min-height: 2.75rem;
+  > a#notFoundLink {
     display: inline-flex;
     align-items: center;
-    color: var(--accent-strong);
+    justify-content: center;
+    padding: 0.45rem 1.1rem;
+    border: none;
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-family: var(--font-body);
+    font-size: 0.9375rem;
     font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+    transition:
+      background var(--duration-quick) ease,
+      opacity var(--duration-quick) ease;
+
+    &:hover {
+      background: var(--accent-strong);
+    }
+  }
+
+  @media (min-width: 60em) {
+    > h1#notFoundTitle {
+      font-size: 2rem;
+    }
+
+    > p#notFoundText {
+      max-width: 42%;
+    }
   }
 }

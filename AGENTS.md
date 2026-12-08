@@ -69,7 +69,7 @@ files live in `.exec/`, which is gitignored.
 | Session and auth | Per-app signed HttpOnly cookie sessions using `@remix-run/cookie` |
 | Tests | Vitest `5.1.2` with a client project (jsdom) and a server project (node); Playwright at the project root later |
 | Hosting and deployment | Netlify through a thin streaming function wrapper around `dist/server/server.js`; static `dist/client` plus a Netlify Function. The `@netlify/vite-plugin` integration is deferred because its toolchain requires TypeScript 5 AST APIs while this project uses TypeScript 7 |
-| Runtime | Node.js 24 LTS in every workspace, with `"engines": { "node": ">=24" }` and `@types/node` `24.x` |
+| Runtime | Node.js 26 LTS in every workspace, currently `26.14.0`, with `"engines": { "node": ">=26" }` and `@types/node` `26.x` |
 | Environment and secrets | Typed `env.ts` schemas, `.env` locally, Netlify environment settings in deployment; no secret in a build artifact or committed file |
 
 ## Solid 2.0 rules
@@ -170,6 +170,14 @@ handler. The app runs on the configured port in `vite.config.ts`.
   headless server. It reads from the project root and writes only to
   `.superdesign/`. It opens no window and does not use the old control port
   `7980`. Keep all FigCraft writes inside `.superdesign/`.
+- When implementing a FigCraft design as web GUI, do not rasterize frames and
+  read the PNG or image as the source of style values. Inspect the layer tree
+  with the `figcraft` MCP: `inspect_document`, `get_node`, `list_commands`, and
+  `run_command`, or the equivalent `figcraft-cli` inspection commands. Read
+  exact dimensions, positions, auto layout, padding, gaps, fills, strokes,
+  effects, corner radii, typography, variables, component properties, and
+  overrides from the layer JSON. Use `screenshot` or an exported image only for
+  visual verification after the values have been implemented.
 - Every surface implements its default, loading, empty, error, no-matches,
   pending, validation, blocked, selected, and stuck-header states where they
   apply. The default state renders first. Copy is verbatim from the design

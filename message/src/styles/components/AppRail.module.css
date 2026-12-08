@@ -1,0 +1,129 @@
+nav#appRail {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  padding: var(--header-offset) 0.25rem;
+  box-sizing: border-box;
+  background: transparent;
+
+  > div#railTop {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1rem;
+
+    > div#avatarWrap {
+      > button#profileButton {
+        display: block;
+        padding: 0;
+        border: 3px solid transparent;
+        border-radius: 50%;
+        background: transparent;
+        cursor: pointer;
+        transition: border-color var(--duration-quick) ease;
+
+        &.railButtonActive {
+          border-color: var(--accent);
+        }
+
+        &:hover {
+          border-color: var(--accent-soft);
+        }
+
+        > img#profileAvatar {
+          width: 2.5rem;
+          height: 2.5rem;
+          border-radius: 50%;
+          object-fit: cover;
+        }
+      }
+    }
+
+    > button#listToggle {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 2.5rem;
+      height: 2.5rem;
+      border: none;
+      border-radius: var(--radius-control);
+      background: transparent;
+      color: var(--ink-soft);
+      cursor: pointer;
+      transition: background var(--duration-quick) ease, color var(--duration-quick) ease;
+
+      &:hover {
+        background: var(--wash);
+        color: var(--ink);
+      }
+    }
+
+    > button.railButtonActive {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+  }
+
+  > ul#communityList {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 1rem 0 0;
+    border-top: 1px solid var(--line);
+
+    > li#communityItem {
+      width: 100%;
+      display: flex;
+      justify-content: center;
+
+      > button#communityButton {
+        display: block;
+        padding: 0;
+        border: 3px solid transparent;
+        border-radius: var(--radius-control);
+        background: transparent;
+        cursor: pointer;
+        transition: border-color var(--duration-quick) ease;
+
+        &:hover {
+          border-color: var(--accent-soft);
+        }
+
+        > img#communityAvatar {
+          width: 2.25rem;
+          height: 2.25rem;
+          border-radius: var(--radius-control);
+          object-fit: cover;
+        }
+      }
+
+      > button.communityActive {
+        border-color: var(--accent);
+      }
+    }
+  }
+
+  > div#railBottom {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    padding: 0.75rem 0 0;
+    border-top: 1px solid var(--line);
+  }
+}
+
+@media (max-width: 59.99em) {
+  nav#appRail {
+    display: none;
+  }
+}

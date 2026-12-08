@@ -39,7 +39,7 @@ serves `dist/client` and runs one streaming function around
 
 ## Requirements
 
-- Node.js 24 LTS (`nvm use` reads the `.nvmrc`)
+- Node.js 26 LTS (`nvm use` reads the `.nvmrc`)
 - npm
 - Docker for the local PostgreSQL service
 

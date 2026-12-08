@@ -1,0 +1,61 @@
+div#headerTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+
+  > h1#headerTitle {
+    font-family: var(--font-heading);
+    font-size: 1.375rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  > a#headerSettings {
+    display: flex;
+    border: none;
+    background: transparent;
+    color: var(--ink-soft);
+    text-decoration: none;
+    cursor: pointer;
+    border-radius: 0.5rem;
+    transition: color var(--duration-quick) ease;
+
+    &:hover {
+      color: var(--ink);
+    }
+
+    > span#settingsIcon {
+      display: flex;
+
+      > svg {
+        width: 1.4rem;
+        height: 1.4rem;
+      }
+    }
+  }
+}
+
+section#emptyState {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 3rem 1rem;
+  text-align: center;
+
+  > h2#emptyTitle {
+    font-family: var(--font-heading);
+    font-size: 1.25rem;
+    font-weight: 600;
+  }
+
+  > p#emptyText {
+    color: var(--ink-soft);
+    max-width: 100%;
+  }
+}
+
+ul#notificationList {
+  display: flex;
+  flex-direction: column;
+}
