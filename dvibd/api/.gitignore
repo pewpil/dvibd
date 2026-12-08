@@ -1,6 +1,0 @@
-.env
-node_modules
-node_modules.rootheld/
-src/generated/
-test.http
-public/

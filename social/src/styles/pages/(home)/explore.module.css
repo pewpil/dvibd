@@ -1,7 +1,0 @@
-div#exploreBody {
-  display: flex;
-  flex-direction: column;
-  gap: 2rem;
-  margin-top: 1.5rem;
-  padding: 0 0.25rem;
-}
