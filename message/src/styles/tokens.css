@@ -1,0 +1,104 @@
+@import "@fontsource-variable/rethink-sans/wght.css";
+@import "@fontsource-variable/rethink-sans/wght-italic.css";
+@import "@fontsource-variable/lexend/wght.css";
+
+:root {
+  --font-body: "Rethink Sans Variable", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-heading: "Lexend Variable", "Rethink Sans Variable", system-ui, sans-serif;
+
+  --type-meta: 0.75rem;
+  --type-small: 0.875rem;
+  --type-body: 1rem;
+  --type-title-sm: 1.15rem;
+  --type-title: 1.35rem;
+  --type-title-lg: 1.75rem;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+
+  --radius-panel: 1rem;
+  --radius-control: 0.625rem;
+  --radius-pill: 999px;
+
+  --blur: 14px;
+  --blur-strong: 24px;
+  --glass-shadow: 0 4px 16px rgba(22, 24, 31, 0.14), 0 1px 3px rgba(22, 24, 31, 0.08);
+  --glass-inset: inset 0 1px 0 rgba(255, 255, 255, 0.5), inset 0 -1px 0 rgba(22, 24, 31, 0.08);
+  --shadow-float: 0 8px 24px rgba(22, 24, 31, 0.18);
+
+  --duration-quick: 160ms;
+  --duration-settle: 400ms;
+  --ease-standard: ease;
+
+  --bg: #f2f3f8;
+  --surface: rgba(255, 255, 255, 0.35);
+  --surface-strong: rgba(255, 255, 255, 0.92);
+  --edge: rgba(255, 255, 255, 0.6);
+  --ink: #16181f;
+  --ink-soft: #5c6170;
+  --line: rgba(22, 24, 31, 0.1);
+  --line-strong: rgba(22, 24, 31, 0.24);
+  --wash: rgba(22, 24, 31, 0.06);
+  --accent: #6d5dfc;
+  --accent-strong: #5a48ee;
+  --accent-soft: rgba(109, 93, 252, 0.14);
+  --accent-ink: #ffffff;
+  --danger: #dc2626;
+  --danger-ink: #b91c1c;
+  --success: #10b981;
+  --idle: #f59e0b;
+}
+
+[data-theme="dark"] {
+  --bg: #0c0d14;
+  --surface: rgba(255, 255, 255, 0.06);
+  --surface-strong: rgba(255, 255, 255, 0.1);
+  --edge: rgba(255, 255, 255, 0.16);
+  --ink: #eef0f7;
+  --ink-soft: #9aa1b8;
+  --line: rgba(238, 240, 247, 0.12);
+  --line-strong: rgba(238, 240, 247, 0.26);
+  --wash: rgba(238, 240, 247, 0.08);
+  --accent: #8b7dff;
+  --accent-strong: #a098ff;
+  --accent-soft: rgba(139, 125, 255, 0.18);
+  --accent-ink: #0c0d14;
+  --danger: #dc2626;
+  --danger-ink: #f87171;
+  --success: #34d399;
+  --idle: #fbbf24;
+  --glass-shadow: 0 4px 16px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
+  --glass-inset: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 -1px 0 rgba(0, 0, 0, 0.2);
+  --shadow-float: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0c0d14;
+    --surface: rgba(255, 255, 255, 0.06);
+    --surface-strong: rgba(255, 255, 255, 0.1);
+    --edge: rgba(255, 255, 255, 0.16);
+    --ink: #eef0f7;
+    --ink-soft: #9aa1b8;
+    --line: rgba(238, 240, 247, 0.12);
+    --line-strong: rgba(238, 240, 247, 0.26);
+    --wash: rgba(238, 240, 247, 0.08);
+    --accent: #8b7dff;
+    --accent-strong: #a098ff;
+    --accent-soft: rgba(139, 125, 255, 0.18);
+    --accent-ink: #0c0d14;
+    --danger: #dc2626;
+    --danger-ink: #f87171;
+    --success: #34d399;
+    --idle: #fbbf24;
+    --glass-shadow: 0 4px 16px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
+    --glass-inset: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 -1px 0 rgba(0, 0, 0, 0.2);
+    --shadow-float: 0 8px 24px rgba(0, 0, 0, 0.55);
+  }
+}

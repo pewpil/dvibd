@@ -1,0 +1,208 @@
+{
+  "skills": {
+    "solid-2.0": {
+      "source": "solidjs/solid",
+      "sourceType": "github",
+      "package": "solid-js",
+      "version": "2.0.5",
+      "commit": "c6b68980dfd19825eb7e5a072a4fd91ce436ace1",
+      "skillPath": "packages/solid/skills/solid-2.0/SKILL.md",
+      "installMode": "copy",
+      "computedHash": "3d88de2205c58306f0f7554facac9f7e7c76e918b113baa6ea39a673126b101b",
+      "packagePath": "skills/solid-2.0/SKILL.md",
+      "ref": "c6b68980dfd19825eb7e5a072a4fd91ce436ace1",
+      "license": "MIT"
+    },
+    "solid-2.0-cheatsheet": {
+      "source": "solidjs/solid",
+      "sourceType": "github",
+      "package": "solid-js",
+      "version": "2.0.5",
+      "commit": "c6b68980dfd19825eb7e5a072a4fd91ce436ace1",
+      "skillPath": "packages/solid/skills/solid-2.0-cheatsheet/SKILL.md",
+      "installMode": "copy",
+      "computedHash": "b0a7a8e3f6307b435c9d645c3b57fa49240da6bcf0a78435b134cafd001d5e7e",
+      "packagePath": "skills/solid-2.0-cheatsheet/SKILL.md",
+      "ref": "c6b68980dfd19825eb7e5a072a4fd91ce436ace1",
+      "license": "MIT"
+    },
+    "reactivity-diagnostics": {
+      "source": "solidjs/solid",
+      "sourceType": "github",
+      "package": "solid-js",
+      "version": "2.0.5",
+      "commit": "c6b68980dfd19825eb7e5a072a4fd91ce436ace1",
+      "skillPath": "packages/solid/skills/reactivity-diagnostics/SKILL.md",
+      "installMode": "copy",
+      "computedHash": "b33d7ab23edb477a1394c7dbe41c0af3580664c14431b1950e6812b19c6849ca",
+      "packagePath": "skills/reactivity-diagnostics/SKILL.md",
+      "ref": "c6b68980dfd19825eb7e5a072a4fd91ce436ace1",
+      "license": "MIT"
+    },
+    "server-components": {
+      "source": "solidjs/solid",
+      "sourceType": "github",
+      "package": "@solidjs/web",
+      "version": "2.0.5",
+      "commit": "c6b68980dfd19825eb7e5a072a4fd91ce436ace1",
+      "skillPath": "packages/web/skills/server-components/SKILL.md",
+      "installMode": "copy",
+      "computedHash": "98bc2977c9136d9d9651e514e450e9bf13676b013e8f0c4b06c82c6d349d112d",
+      "packagePath": "skills/server-components/SKILL.md",
+      "ref": "c6b68980dfd19825eb7e5a072a4fd91ce436ace1",
+      "license": "MIT"
+    },
+    "agent-loops": {
+      "source": "solidjs/solid",
+      "sourceType": "github",
+      "package": "@solidjs/diagnostics",
+      "version": "2.0.5",
+      "commit": "c6b68980dfd19825eb7e5a072a4fd91ce436ace1",
+      "skillPath": "packages/diagnostics/skills/agent-loops/SKILL.md",
+      "installMode": "copy",
+      "computedHash": "be974a2a43acc50c10283ea758805e21556b8d895495d9546fa11140af1dd493",
+      "packagePath": "skills/agent-loops/SKILL.md",
+      "ref": "c6b68980dfd19825eb7e5a072a4fd91ce436ace1",
+      "license": "MIT"
+    },
+    "netlify-functions": {
+      "source": "netlify/context-and-tools",
+      "sourceType": "github",
+      "commit": "c309949e4178a6de0c5746d45f55be710fbdbbf6",
+      "ref": "c309949e4178a6de0c5746d45f55be710fbdbbf6",
+      "skillPath": "skills/netlify-functions/SKILL.md",
+      "installMode": "copy",
+      "computedHash": "00fecbd524f66dca587bd28edfa30bfb0aca78173e16f92e48bc07563e2e6ab8",
+      "license": "MIT"
+    },
+    "netlify-config": {
+      "source": "netlify/context-and-tools",
+      "sourceType": "github",
+      "commit": "c309949e4178a6de0c5746d45f55be710fbdbbf6",
+      "ref": "c309949e4178a6de0c5746d45f55be710fbdbbf6",
+      "skillPath": "skills/netlify-config/SKILL.md",
+      "installMode": "copy",
+      "computedHash": "949bd6581c1910691e9a56e90db8ae89ab73fe32258570d6acabad385c129caf",
+      "license": "MIT"
+    },
+    "netlify-deploy": {
+      "source": "netlify/context-and-tools",
+      "sourceType": "github",
+      "commit": "c309949e4178a6de0c5746d45f55be710fbdbbf6",
+      "ref": "c309949e4178a6de0c5746d45f55be710fbdbbf6",
+      "skillPath": "skills/netlify-deploy/SKILL.md",
+      "installMode": "copy",
+      "computedHash": "270039e85f09d3343832a37845cbe1fbf5a600e321dc641a0de40a0554fef80f",
+      "license": "MIT"
+    },
+    "netlify-frameworks": {
+      "source": "netlify/context-and-tools",
+      "sourceType": "github",
+      "commit": "c309949e4178a6de0c5746d45f55be710fbdbbf6",
+      "ref": "c309949e4178a6de0c5746d45f55be710fbdbbf6",
+      "skillPath": "skills/netlify-frameworks/SKILL.md",
+      "installMode": "copy",
+      "computedHash": "1e75968abefff35445d97cd5861cbbec3b25019b756403cf60f84f5e2632322e",
+      "license": "MIT"
+    },
+    "prisma-cli": {
+      "source": "prisma/skills",
+      "sourceType": "github",
+      "commit": "8bc720f16102b3acce16e789c027f19b26492e87",
+      "ref": "8bc720f16102b3acce16e789c027f19b26492e87",
+      "skillPath": "prisma-cli/SKILL.md",
+      "installMode": "copy",
+      "computedHash": "ad04e9a51c7338ebd1c823848808b90d4d38b2e4a55ffc49671e7d9477cec2dd",
+      "license": "MIT"
+    },
+    "prisma-client-api": {
+      "source": "prisma/skills",
+      "sourceType": "github",
+      "commit": "8bc720f16102b3acce16e789c027f19b26492e87",
+      "ref": "8bc720f16102b3acce16e789c027f19b26492e87",
+      "skillPath": "prisma-client-api/SKILL.md",
+      "installMode": "copy",
+      "computedHash": "d033821313dc64b2b7dee120c6904b7d4457813e3b9c82d9584f7dee74baabe4",
+      "license": "MIT"
+    },
+    "prisma-orm-setup": {
+      "source": "prisma/skills",
+      "sourceType": "github",
+      "commit": "8bc720f16102b3acce16e789c027f19b26492e87",
+      "ref": "8bc720f16102b3acce16e789c027f19b26492e87",
+      "skillPath": "prisma-orm-setup/SKILL.md",
+      "installMode": "copy",
+      "computedHash": "3acca3eded99f793ad72ad10e269a766b37315cbdb35e210be66a889b64bb9ec",
+      "license": "MIT"
+    },
+    "docker-compose-patterns": {
+      "source": "docker/skills",
+      "sourceType": "github",
+      "commit": "7235e274522cfdb67a8bfc5df88f1b0e5aa511ed",
+      "ref": "7235e274522cfdb67a8bfc5df88f1b0e5aa511ed",
+      "skillPath": "skills/docker-compose-patterns/SKILL.md",
+      "installMode": "copy",
+      "computedHash": "01daf238e386084ecbfbcef4bbc1c17f5a09a24f4a17063f6e3d0b3593a2f489",
+      "license": "Apache-2.0"
+    },
+    "docker-destructive-guardrails": {
+      "source": "docker/skills",
+      "sourceType": "github",
+      "commit": "7235e274522cfdb67a8bfc5df88f1b0e5aa511ed",
+      "ref": "7235e274522cfdb67a8bfc5df88f1b0e5aa511ed",
+      "skillPath": "skills/docker-destructive-guardrails/SKILL.md",
+      "installMode": "copy",
+      "computedHash": "d64c2b7a497aff8b48e4e70432e274267cc201be67c3be8e2852f506d02f68de",
+      "license": "Apache-2.0"
+    },
+    "typescript-strict": {
+      "source": "microsoft/typescript-skills",
+      "sourceType": "github",
+      "commit": "479d4dd7022e9a3a1567591f71ad22f5b0f7fa80",
+      "ref": "479d4dd7022e9a3a1567591f71ad22f5b0f7fa80",
+      "skillPath": "plugins/typescript/skills/typescript-strict/SKILL.md",
+      "installMode": "copy",
+      "computedHash": "d26a36ccf9213a0cd38b156566343085f36f48002f5dc7c1d8352f89c2ccfa37",
+      "license": "MIT"
+    },
+    "typescript-update": {
+      "source": "microsoft/typescript-skills",
+      "sourceType": "github",
+      "commit": "479d4dd7022e9a3a1567591f71ad22f5b0f7fa80",
+      "ref": "479d4dd7022e9a3a1567591f71ad22f5b0f7fa80",
+      "skillPath": "plugins/typescript/skills/typescript-update/SKILL.md",
+      "installMode": "copy",
+      "computedHash": "71be08e87807f0771bac4ef404b4d041299d63daafa010ab94c6691ec83aa1ab",
+      "license": "MIT"
+    },
+    "git-commit": {
+      "source": "github/awesome-copilot",
+      "sourceType": "local-adaptation",
+      "upstreamCommit": "ddc1b0bf3722e2e08edf8178bf9a53b7b72f3268",
+      "upstreamSkillPath": "skills/git-commit/SKILL.md",
+      "installMode": "tracked",
+      "computedHash": "9457d137c94570c7852e2566adbdde77d89d70f5b4f7073a1b75232691dfc8ab",
+      "license": "MIT"
+    },
+    "archify": {
+      "source": "tt-a1i/archify",
+      "sourceType": "github",
+      "commit": "9045d28304f325409b5170198633bb653fc203b9",
+      "ref": "9045d28304f325409b5170198633bb653fc203b9",
+      "skillPath": "archify/SKILL.md",
+      "installMode": "copy",
+      "computedHash": "f3f2d1f3c8f08a8ec506d340279d1eeff58265fd248c5c7edf8a647b5431ef3f",
+      "license": "Apache-2.0"
+    },
+    "archify-pr": {
+      "source": "tt-a1i/archify",
+      "sourceType": "github",
+      "commit": "9045d28304f325409b5170198633bb653fc203b9",
+      "ref": "9045d28304f325409b5170198633bb653fc203b9",
+      "skillPath": "archify-pr/SKILL.md",
+      "installMode": "copy",
+      "computedHash": "f4cdfd62d9a66d645d93967b9c96206058709bf258c6ba2d4aa59ff11a5f8b58",
+      "license": "Apache-2.0"
+    }
+  }
+}

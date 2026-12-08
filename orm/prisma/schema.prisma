@@ -1,0 +1,43 @@
+generator dvibd-client {
+  provider               = "prisma-client"
+  output                 = "../../dvibd/src/server/generated"
+  runtime                = "nodejs"
+  importFileExtension    = "mts"
+  generatedFileExtension = "mts"
+}
+
+generator social-client {
+  provider               = "prisma-client"
+  output                 = "../../social/src/server/generated"
+  runtime                = "nodejs"
+  importFileExtension    = "mts"
+  generatedFileExtension = "mts"
+}
+
+generator message-client {
+  provider               = "prisma-client"
+  output                 = "../../message/src/server/generated"
+  runtime                = "nodejs"
+  importFileExtension    = "mts"
+  generatedFileExtension = "mts"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id           String    @id @default(cuid())
+  username     String    @unique
+  email        String    @unique
+  passwordHash String
+  displayName  String?
+  headline     String?
+  bio          String?
+  website      String?
+  avatarUrl    String?
+  coverUrl     String?
+  isFallback   Boolean   @default(false)
+  createdAt    DateTime  @default(now())
+  lastSeenAt   DateTime?
+}

@@ -1,0 +1,40 @@
+main#notFound {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  width: min(100% - 2rem, 30rem);
+  margin-inline: auto;
+  padding: var(--space-10) 0;
+
+  & > p#kicker {
+    margin: 0 0 var(--space-2);
+    color: var(--accent-strong);
+    font-size: var(--type-meta);
+    font-weight: 700;
+    letter-spacing: 0.04rem;
+    text-transform: uppercase;
+  }
+
+  & > h1 {
+    margin: 0 0 var(--space-3);
+    font-family: var(--font-heading);
+    font-size: var(--type-title);
+    font-weight: 700;
+  }
+
+  & > p#lead {
+    margin: 0 0 var(--space-4);
+    color: var(--ink-soft);
+    font-size: var(--type-body);
+  }
+
+  & > a {
+    align-self: flex-start;
+    min-height: 2.75rem;
+    display: inline-flex;
+    align-items: center;
+    color: var(--accent-strong);
+    font-weight: 600;
+  }
+}

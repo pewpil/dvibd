@@ -46,18 +46,27 @@ pnpm-debug.log*
 # Vite cache (if a standalone cache dir appears)
 *.vite*
 
-# ORM
-dvibd/api/src/generated
-dvibd/gui/src/generated
-
 # exec runtime state and dev logs (see ./exec --help)
 .exec/
 
 # Agent skills
-# Most are regenerable from the tracked skills-lock.json. See AGENTS.md > ORM & DB Standards > Prisma Skills.
-# Hand-written skills are tracked and must NOT be removed. Add them here as exceptions.
+# Installed skills are local, version-matched copies and are not tracked.
+# `skills-lock.json` records every retrievable skill, its source, and its hash.
+# A hand-written skill that exists only in this repository is the exception:
+# add it below and track its directory.
 .agents/skills/*
-!.agents/skills/sticky-scroll-headers/
+# Locally adapted skills are tracked because they are not retrievable upstream.
+!.agents/skills/git-commit/
+# !.agents/skills/<hand-written-skill>/
+
+# Generated Prisma clients
+*/src/server/generated/
+
+# Archify generated receipts (local evidence, contain absolute paths)
+docs/diagrams/*.finalize.json
+docs/diagrams/*.finalize-summary.json
+docs/diagrams/*.browser-check.json
+docs/diagrams/*.delivery.json
 
 # Superdesign design directory (local only, not tracked)
 /.superdesign/
