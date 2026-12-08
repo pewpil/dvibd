@@ -2,6 +2,93 @@
   "$schema": "https://opencode.ai/config.json",
   "default_agent": "build",
   "model": "opencode/deepseek-v4.1-flash-free",
+  "permissions": [
+    {
+      "action": "skill",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "skill",
+      "resource": "unslop",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": ".agents/skills/unslop/*",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "*unslop/*",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "*agents/skills*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": ".agents/skills/unslop/*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "*unslop/*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "*agents/skills*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "*.agents/skills/unslop*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "*unslop/scripts/*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "*unslop-sandbox.mjs*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "*unslop*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "*agents/skills*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "*.opencode/scripts/*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "*.agents*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "*skills/*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "*.opencode/*",
+      "effect": "deny"
+    }
+  ],
   "mcp": {
     "servers": {
       "laravel-boost": {

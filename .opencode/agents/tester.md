@@ -6,6 +6,21 @@ permissions:
   - action: subagent
     resource: "*"
     effect: deny
+  - action: skill
+    resource: unslop
+    effect: ask
+  - action: read
+    resource: ".agents/skills/unslop/*"
+    effect: ask
+  - action: read
+    resource: "*unslop/*"
+    effect: ask
+  - action: read
+    resource: "*agents/skills*"
+    effect: ask
+  - action: shell
+    resource: "*unslop-sandbox.mjs*"
+    effect: ask
 ---
 
 # Role: Tester

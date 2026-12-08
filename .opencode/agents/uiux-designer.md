@@ -12,6 +12,21 @@ permissions:
   - action: edit
     resource: ".superdesign/**"
     effect: allow
+  - action: skill
+    resource: unslop
+    effect: ask
+  - action: read
+    resource: ".agents/skills/unslop/*"
+    effect: ask
+  - action: read
+    resource: "*unslop/*"
+    effect: ask
+  - action: read
+    resource: "*agents/skills*"
+    effect: ask
+  - action: shell
+    resource: "*unslop-sandbox.mjs*"
+    effect: ask
 ---
 
 # Role: UI/UX Designer
@@ -33,7 +48,7 @@ Excluded: application source, global stylesheets, component modules, routes, dat
 
 ## Project rules
 
-- Work design first. The canonical design files live in `.superdesign/`; the `.figcraft` files are local-only and gitignored, while the design records are tracked. `social` and `message` have files; a `dvibd` file exists only once it is created. The GUI is implemented from the approved handoff.
+- Work design first. The canonical design files live in `.superdesign/`; the entire `.superdesign/` directory, including the `.figcraft` files and design records, is local-only and gitignored. `social` and `message` have files; a `dvibd` file exists only once it is created. The GUI is implemented from the approved handoff.
 - Start with inspection and screenshots. Describe intended changes and get approval before writes; an assigned design brief is the approval for its named file. If the FigCraft app is not running, start it from the project root with `./exec on --figcraft` and stop it with `./exec off --figcraft`. The attached server uses port 7980, the project as read root, and `.superdesign/` as write root.
 - Componentize everything. Repeated UI such as buttons, inputs, cards, list rows, nav items, tabs, avatars, badges, and icons is one main component placed as instances. Labels, states, sizes, and selected items are component properties or variants, never duplicated layers. Name variants `Property=value` and combine them with `component.combineVariants`.
 - Cover every surface state: default, loading, empty, error, and the surface-specific states such as no matches, pending, blocked, validation error, and session gate. State variants live inside the route frame, with the default active first. A state that changes height reflows every layer below it at each breakpoint.
@@ -51,6 +66,7 @@ Excluded: application source, global stylesheets, component modules, routes, dat
 - Do not edit application code, global stylesheets, design tokens, component modules, routes, data, tests, dependencies, `AGENTS.md`, or `.opencode/**`.
 - Do not hand off a design that skips a required state, uses a detached copy, or depends on an invented asset.
 - Do not let another role drive the design tools; the `reviewer` denies FigCraft, PhotoCraft, and VectorCraft, and design work routes to this role.
+- Use `unslop` only through `/unslop` and the security gate, for audit, direction, snapshot review, and handoffs. Run snapshots only through `.opencode/scripts/unslop-sandbox.mjs`; never run the skill scripts directly. Edit only `.superdesign/`; never edit production code.
 - Do not claim a design is complete without inspecting the result or reporting the blocker.
 
 ## Verification
@@ -75,3 +91,4 @@ Excluded: application source, global stylesheets, component modules, routes, dat
 - `figcraft` for FigCraft commands, files, and board workflows.
 - `photocraft` for PhotoCraft document, layer, and export workflows.
 - `archify` for architecture, flow, and sequence diagrams when a handoff needs one.
+- `unslop` for gated audit, direction, snapshot review, and handoffs only through `/unslop`; no production edits and no direct scripts.

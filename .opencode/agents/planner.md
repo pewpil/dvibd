@@ -12,6 +12,18 @@ permissions:
   - action: shell
     resource: "*"
     effect: deny
+  - action: skill
+    resource: unslop
+    effect: ask
+  - action: read
+    resource: ".agents/skills/unslop/*"
+    effect: ask
+  - action: read
+    resource: "*unslop/*"
+    effect: ask
+  - action: read
+    resource: "*agents/skills*"
+    effect: ask
 ---
 
 # Role: Planner
@@ -49,6 +61,7 @@ You research the dvibd repository and produce implementation plans that speciali
 
 - Do not edit, create, move, or delete any file, including documentation and design records.
 - Do not run shell commands, install packages, start servers, apply migrations, seed data, or call MCP write tools.
+- Use `unslop` only through `/unslop` and the security gate for audit and direction; shell is denied, so use the prose only and run no sandbox or scripts.
 - Do not choose a framework, product direction, or design language. Record the decision as an open question for the user or `uiux-designer`.
 - Do not claim CI/CD exists, that `cv` is present, or that `mail/api` is scaffolded.
 
@@ -77,3 +90,4 @@ You research the dvibd repository and produce implementation plans that speciali
 - `design-guidelines` and `frontend-design` for GUI plans and visual direction.
 - `ui-ux-pro-max` for style, palette, font, and stack references, with its Tailwind examples translated to CSS Modules.
 - `security-review` and `security-threat-model` for trust-boundary and abuse-path analysis when a plan changes auth, data access, uploads, or a new external input.
+- `unslop` for gated audit and direction in planning only through `/unslop`; prose only, no shell or sandbox.

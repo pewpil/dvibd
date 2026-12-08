@@ -21,6 +21,45 @@ permissions:
   - action: "vectorcraft_*"
     resource: "*"
     effect: deny
+  - action: shell
+    resource: "*.agents/skills/unslop*"
+    effect: deny
+  - action: shell
+    resource: "*unslop/scripts/*"
+    effect: deny
+  - action: shell
+    resource: "*unslop*"
+    effect: deny
+  - action: shell
+    resource: "*agents/skills*"
+    effect: deny
+  - action: shell
+    resource: "*.opencode/scripts/*"
+    effect: deny
+  - action: shell
+    resource: "*.agents*"
+    effect: deny
+  - action: shell
+    resource: "*skills/*"
+    effect: deny
+  - action: shell
+    resource: "*.opencode/*"
+    effect: deny
+  - action: skill
+    resource: unslop
+    effect: ask
+  - action: read
+    resource: ".agents/skills/unslop/*"
+    effect: ask
+  - action: read
+    resource: "*unslop/*"
+    effect: ask
+  - action: read
+    resource: "*agents/skills*"
+    effect: ask
+  - action: shell
+    resource: "*unslop-sandbox.mjs*"
+    effect: ask
 ---
 
 # Role: Reviewer
@@ -59,6 +98,7 @@ You are the independent reviewer. You find problems and report them; you do not 
 - Do not edit, create, move, or delete files, including tests and design records.
 - Do not run installs, migrations, seed or reset commands, dev servers, formatters, codemods, or deploys. Use read-only inspection plus typecheck and test commands.
 - Do not use FigCraft, PhotoCraft, or VectorCraft tools; design work belongs to `uiux-designer`.
+- Use `unslop` only through `/unslop` and the security gate, for audit and report only. Never edit files or run the skill scripts directly; the sandbox runner is the only script path and its outputs stay in `.exec` or quarantine.
 - Do not approve a change you could not verify, and do not run while writers are changing the files under review.
 
 ## Verification
@@ -82,3 +122,4 @@ You are the independent reviewer. You find problems and report them; you do not 
 - `api-and-interface-design` for endpoint contracts, and `prisma-client-api` for query and relation review.
 - `sticky-scroll-headers` for pinned-header behavior in social, message, and mail/gui.
 - `nextjs-app-router-patterns` and `vercel-react-best-practices` for message, `svelte-core-bestpractices` for mail/gui, and `laravel-security` and `laravel-verification` for pics.
+- `unslop` in gated audit-only mode after the security gate; report only, no edits, no direct scripts, and outputs stay in `.exec` or quarantine.

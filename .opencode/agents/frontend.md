@@ -6,6 +6,21 @@ permissions:
   - action: subagent
     resource: "*"
     effect: deny
+  - action: skill
+    resource: unslop
+    effect: ask
+  - action: read
+    resource: ".agents/skills/unslop/*"
+    effect: ask
+  - action: read
+    resource: "*unslop/*"
+    effect: ask
+  - action: read
+    resource: "*agents/skills*"
+    effect: ask
+  - action: shell
+    resource: "*unslop-sandbox.mjs*"
+    effect: ask
 ---
 
 # Role: Frontend
@@ -74,3 +89,4 @@ Excluded: `src/server/**`, route handlers, `social/src/routes/(auth)/(endpoints)
 - `svelte-core-bestpractices` and `svelte-code-writer` for mail/gui.
 - `vercel-react-best-practices`, `vercel-composition-patterns`, and `nextjs-app-router-patterns` for message.
 - `sticky-scroll-headers` for the sticky column headers in social, message, and mail/gui.
+- `unslop` for design audit and polish only through `/unslop`, after the approved `.superdesign/` handoff, preserving the design system.

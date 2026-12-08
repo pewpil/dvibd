@@ -59,11 +59,8 @@ dvibd/gui/src/generated
 .agents/skills/*
 !.agents/skills/sticky-scroll-headers/
 
-# FigCraft design files and Superdesign working state (binary or cache, local only)
-/.superdesign/*.figcraft
-/.superdesign/tmp/
-/.superdesign/website/
-/.superdesign/resume.json
+# Superdesign design directory (local only, not tracked)
+/.superdesign/
 
 # Local Netlify folder
 .netlify
