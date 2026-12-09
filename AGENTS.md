@@ -14,7 +14,7 @@ wins only where it is more specific.
 | `message/` | The messaging product. Solid 2.0 Start mode app, port `3003`. |
 | `orm/` | Shared Prisma schema, migrations, and generation scripts. |
 | `db/` | Local PostgreSQL service managed by Docker Compose on port `3001`. |
-| `docs/diagrams/` | Canonical Archify diagrams, served on port `3004` by `scripts/serve-diagrams.mjs`. |
+| `docs/diagrams/` | Local-only Archify diagrams, served on port `3004` by `scripts/serve-diagrams.mjs`. Gitignored. |
 | `.superdesign/` | Canonical design directory: written design system, records, and `.figcraft` files. Local only. |
 | `.agents/skills/` | Installed agent skills. Contents are local only; provenance lives in each `SOURCE.md`. |
 | `.opencode/` | Active OpenCode agents and project configuration. |
@@ -195,9 +195,11 @@ machine, or deployment path that a reader needs to understand.
 
 - When a use is created or materially changed, update or create its Archify
   diagram in the same change.
-- Canonical diagrams live in `docs/diagrams/`: source JSON in `src/`, the
-  delivered HTML alongside, and an entry in `manifest.json` plus the README
-  table.
+- Canonical diagrams are local-only under `docs/diagrams/`: source JSON in
+  `src/`, the delivered HTML alongside, and an entry in `manifest.json` plus
+  the local README table. The directory is gitignored.
+- Never commit diagram source JSON, HTML, manifests, registry rows, receipts,
+  or screenshots. They are local working artifacts.
 - Regenerate with `node scripts/build-diagrams.mjs <slug>`. The script runs
   Archify with update checks disabled, detects a Chromium browser from `PATH`,
   finalizes, verifies, and rejects absolute repository paths in the output.
@@ -208,9 +210,8 @@ machine, or deployment path that a reader needs to understand.
 - `.archify/` is working state only. Do not treat it as the canonical artifact.
 - `archify-pr` change diagrams are supplementary. Store them under
   `docs/diagrams/changes/` only when requested.
-- The starter `docs/diagrams/apps-architecture.html` is descriptive until the
-  scaffold is committed. Regenerate it with `meta.repository` and `sources`
-  after the first commit.
+- The starter `docs/diagrams/apps-architecture.html` is descriptive.
+  Regenerate it with `meta.repository` and `sources` for code-backed evidence.
 - Archify does not replace `.superdesign` for UI design.
 
 ## Data layer
@@ -275,8 +276,9 @@ covers full request/response cycles against the real server runtime. A
 failing diagnostic or rendering warning is a defect, not noise.
 
 If a use changed, run `node scripts/build-diagrams.mjs <slug>` and
-`node scripts/build-diagrams.mjs --check`. Include the regenerated source JSON,
-HTML, manifest entry, and registry row in the same change.
+`node scripts/build-diagrams.mjs --check`. Update the local source JSON, HTML,
+manifest entry, and registry row. They are gitignored and are not part of the
+commit.
 
 ## Version control
 

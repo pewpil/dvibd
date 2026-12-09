@@ -81,9 +81,10 @@ cd message && npm run typecheck && npm run lint && npm test && npm run build
 
 ## Diagrams
 
-Canonical architecture and flow diagrams live in `docs/diagrams/`. The starter
-is [apps-architecture.html](docs/diagrams/apps-architecture.html), with source
-in `docs/diagrams/src/apps-architecture.architecture.json`.
+Architecture and flow diagrams are local-only under `docs/diagrams/` and are
+gitignored. The starter is
+[apps-architecture.html](docs/diagrams/apps-architecture.html) locally, with
+source in `docs/diagrams/src/apps-architecture.architecture.json`.
 
 Serve the diagrams on `http://127.0.0.1:3004/`:
 
@@ -103,8 +104,8 @@ Verify every delivered diagram without regenerating:
 node scripts/build-diagrams.mjs --check
 ```
 
-A change that creates or materially changes a use must update its diagram,
-source JSON, manifest entry, and registry row in the same change. See
+A change that creates or materially changes a use must update its local
+diagram files in the same change. They are not committed. See
 `docs/diagrams/README.md` and `AGENTS.md > Diagram lockstep`.
 
 ## Agents and skills

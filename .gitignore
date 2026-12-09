@@ -62,11 +62,9 @@ pnpm-debug.log*
 # Generated Prisma clients
 */src/server/generated/
 
-# Archify generated receipts (local evidence, contain absolute paths)
-docs/diagrams/*.finalize.json
-docs/diagrams/*.finalize-summary.json
-docs/diagrams/*.browser-check.json
-docs/diagrams/*.delivery.json
+# Archify diagrams are local-only, like the design directory. Do not commit
+# diagram source JSON, HTML, manifests, registry rows, receipts, or screenshots.
+/docs/diagrams/
 
 # Superdesign design directory (local only, not tracked)
 /.superdesign/
