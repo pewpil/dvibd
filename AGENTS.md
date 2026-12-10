@@ -45,10 +45,14 @@ Control the local services with `./exec`:
 ./exec on --db --diagrams
 ./exec off --message
 ./exec on dvibd social message
+./exec mcp check
+./exec mcp on --figcraft
+./exec mcp off --figcraft
 ```
 
 With no project flags, `on` and `off` apply to every service. Logs and PID
-files live in `.exec/`, which is gitignored.
+files live in `.exec/`, which is gitignored. `./exec mcp` toggles the project
+MCP configuration and is separate from the service lifecycle commands.
 
 ## Platform matrix
 
@@ -166,10 +170,27 @@ handler. The app runs on the configured port in `vite.config.ts`.
 - Use the installed `archify` and `archify-pr` skills for architecture,
   workflow, sequence, data, schema, timeline, and PR diagrams. They complement
   `.superdesign/`; they do not replace it for UI design.
-- The `figcraft` MCP is configured in `.opencode/opencode.json` as a local
-  headless server. It reads from the project root and writes only to
-  `.superdesign/`. It opens no window and does not use the old control port
-  `7980`. Keep all FigCraft writes inside `.superdesign/`.
+- The `figcraft` MCP is configured in `.opencode/opencode.json` to use the
+  FigCraft window (`--when-closed launch`, no `--headless`). The window is
+  used only after the person enables agent access: "Let AI agents use Craft
+  apps" in ArtCraft Launcher and "Allow Agent Control" in FigCraft's agent
+  settings. Until then FigCraft serves a headless session even without
+  `--headless`. Only the person can change those switches; an agent request
+  cannot. Once agent control is allowed and no window is open, FigCraft
+  starts one (`--when-closed launch`). It reads the project, and every
+  FigCraft write must stay inside `.superdesign/`. The automation roots
+  confine the headless fallback; when an open window is used, FigCraft's
+  own project access applies, so the write rule is policy rather than
+  something the MCP roots enforce on the window. `./exec mcp on --figcraft`
+  enables the project MCP entry and, in window mode with no window running,
+  launches the configured executable with the sorted top-level
+  `.superdesign/*.figcraft` files as tabs; it reports the running pid and
+  leaves the window open. `./exec mcp off --figcraft` disables the entry and
+  never closes the window or stops the MCP. `./exec mcp check` reports the
+  config, the expanded command path (`ok`, `missing`, or `not executable`),
+  the mode, the window, and whether a running window is accepting agents.
+  Changes apply on the next OpenCode connection; use `/mcps` to connect or
+  disconnect in the current session.
 - When implementing a FigCraft design as web GUI, do not rasterize frames and
   read the PNG or image as the source of style values. Inspect the layer tree
   with the `figcraft` MCP: `inspect_document`, `get_node`, `list_commands`, and

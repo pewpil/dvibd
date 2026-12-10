@@ -5,6 +5,7 @@ set -euo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 STATE_DIR="$ROOT/.exec"
 LOG_DIR="$STATE_DIR/logs"
+MCP_CONFIG="$ROOT/.opencode/opencode.json"
 READY_TIMEOUT="${EXEC_READY_TIMEOUT:-45}"
 STOP_TIMEOUT="${EXEC_STOP_TIMEOUT:-10}"
 
@@ -63,11 +64,13 @@ declare -A APP_CMD=(
 usage() {
   cat <<'USAGE'
 usage: ./exec on|off|check [projects...]
+       ./exec mcp check|on|off [--figcraft]
 
 subcommands
   on       start the selected projects in the background
   off      stop the selected projects
   check    report the state of every project
+  mcp      report or toggle the project MCP config
 
 projects
   --db        PostgreSQL via docker compose        port 3001
@@ -80,6 +83,22 @@ projects
 Positional names are also accepted: ./exec on dvibd social
 With no project flags, on and off apply to every project.
 
+mcp
+  mcp is separate from the service lifecycle. It edits the figcraft entry
+  in .opencode/opencode.json. Changes apply on the next OpenCode connection,
+  or after /mcps in the current session.
+
+  check    report config, command path, mode, window, agent control, and MCP
+           processes
+  on       remove "disabled" and open the FigCraft window with the sorted
+           top-level .superdesign/*.figcraft files as tabs
+  off      set "disabled": true; never closes the window or stops the MCP
+
+  --figcraft or positional figcraft is optional and is the only target.
+  on launches only in window mode, only when no window is running, and only
+  when the configured command exists and is executable. The launch log is
+  .exec/logs/figcraft.log.
+
 examples
   ./exec on
   ./exec off
@@ -87,6 +106,9 @@ examples
   ./exec on dvibd social message
   ./exec off --message
   ./exec check
+  ./exec mcp check
+  ./exec mcp on --figcraft
+  ./exec mcp off --figcraft
 
 state lives in .exec, logs are in .exec/logs/<project>.log
 USAGE
@@ -481,6 +503,475 @@ check_all() {
   done
 }
 
+figcraft_pids() {
+  local kind="$1"
+  local pid args first base
+  while read -r pid args; do
+    [[ "$pid" =~ ^[0-9]+$ ]] || continue
+    [[ "$pid" == "$$" || "$pid" == "$PPID" ]] && continue
+    [[ "$args" == *figcraft* ]] || continue
+    if [[ "$kind" == "mcp" ]]; then
+      [[ "$args" == *"cli mcp"* ]] || continue
+    else
+      [[ "$args" == *"cli mcp"* ]] && continue
+      first="${args%% *}"
+      base="${first##*/}"
+      if [[ "$first" != *AppImage* && "$base" != "figcraft" ]]; then
+        continue
+      fi
+    fi
+    printf '%s\n' "$pid"
+  done < <(ps -eo pid=,args=)
+}
+
+figcraft_state() {
+  local kind="$1"
+  local pid count=0 first=""
+  while IFS= read -r pid; do
+    [[ -n "$pid" ]] || continue
+    count=$((count + 1))
+    [[ -n "$first" ]] || first="$pid"
+  done < <(figcraft_pids "$kind")
+  if ((count == 0)); then
+    printf 'stopped'
+  elif ((count == 1)); then
+    printf 'running pid %s' "$first"
+  else
+    printf 'running pid %s +%s' "$first" "$((count - 1))"
+  fi
+}
+
+figcraft_control_dir() {
+  local home="${RUN_HOME:-$HOME}"
+  printf '%s/FigCraft/control' "${XDG_CONFIG_HOME:-$home/.config}"
+}
+
+figcraft_agent_port() {
+  local dir file pid base args
+  dir="$(figcraft_control_dir)"
+  [[ -d "$dir" ]] || return 1
+  for file in "$dir"/*.pid; do
+    [[ -f "$file" ]] || continue
+    if ! read -r pid _ <"$file"; then
+      continue
+    fi
+    [[ "$pid" =~ ^[0-9]+$ ]] || continue
+    pid_alive "$pid" || continue
+    args="$(process_args "$pid")"
+    [[ "$args" == *figcraft* ]] || continue
+    base="${file##*/}"
+    printf '%s' "${base%.pid}"
+    return 0
+  done
+  return 1
+}
+
+figcraft_agents_state() {
+  local window="$1"
+  local port
+  if [[ "$window" == "stopped" ]]; then
+    printf '%s' "-"
+    return
+  fi
+  if port="$(figcraft_agent_port)"; then
+    printf 'on (port %s)' "$port"
+  else
+    printf 'off'
+  fi
+}
+
+expand_home_path() {
+  local path="$1"
+  local home="${RUN_HOME:-$HOME}"
+  path="${path/#\~/$home}"
+  path="${path//\{env:HOME\}/$home}"
+  path="${path//\$HOME/$home}"
+  printf '%s' "$path"
+}
+
+mcp_figcraft_field() {
+  local field="$1"
+  python3 - "$MCP_CONFIG" "$field" <<'PY'
+import json
+import sys
+
+path = sys.argv[1]
+field = sys.argv[2]
+
+try:
+    with open(path, encoding="utf-8") as handle:
+        data = json.load(handle)
+except FileNotFoundError:
+    print(f"exec: MCP config not found: {path}", file=sys.stderr)
+    sys.exit(1)
+except OSError as exc:
+    print(f"exec: cannot read {path}: {exc}", file=sys.stderr)
+    sys.exit(1)
+except ValueError as exc:
+    print(f"exec: invalid JSON in {path}: {exc}", file=sys.stderr)
+    sys.exit(1)
+
+mcp = data.get("mcp") if isinstance(data, dict) else None
+servers = mcp.get("servers") if isinstance(mcp, dict) else None
+figcraft = servers.get("figcraft") if isinstance(servers, dict) else None
+
+if not isinstance(figcraft, dict):
+    sys.exit(0)
+
+command = figcraft.get("command")
+values = [str(value) for value in command] if isinstance(command, list) else []
+
+if field == "command":
+    print(values[0] if values else "")
+elif field == "mode":
+    print("headless" if "--headless" in values else "window")
+PY
+}
+
+figcraft_command_path() {
+  local configured
+  configured="$(mcp_figcraft_field command)" || return 1
+  expand_home_path "$configured"
+}
+
+figcraft_design_files() {
+  local file
+  local -a files=()
+  for file in "$ROOT"/.superdesign/*.figcraft; do
+    [[ -f "$file" ]] && files+=("$file")
+  done
+  ((${#files[@]} > 0)) || return 1
+  printf '%s\n' "${files[@]}" | LC_ALL=C sort
+}
+
+figcraft_open_window() {
+  local mode command_path window_state logfile waited file
+  local -a files=()
+
+  if ! mode="$(mcp_figcraft_field mode)"; then
+    return 1
+  fi
+  if [[ "$mode" == "headless" ]]; then
+    printf 'figcraft mode is headless; not opening a window.\n'
+    return 0
+  fi
+
+  window_state="$(figcraft_state window)"
+  if [[ "$window_state" != "stopped" ]]; then
+    printf 'FigCraft window already %s; not launching a second one.\n' "$window_state"
+    return 0
+  fi
+
+  if ! command_path="$(figcraft_command_path)"; then
+    return 1
+  fi
+  if [[ -z "$command_path" ]]; then
+    printf 'exec: figcraft command is not configured in %s\n' "$MCP_CONFIG" >&2
+    return 1
+  fi
+  if [[ ! -e "$command_path" ]]; then
+    printf 'exec: figcraft executable missing: %s\n' "$command_path" >&2
+    printf 'Install FigCraft or fix mcp.servers.figcraft.command[0] in %s.\n' "$MCP_CONFIG" >&2
+    return 1
+  fi
+  if [[ ! -x "$command_path" ]]; then
+    printf 'exec: figcraft executable is not executable: %s\n' "$command_path" >&2
+    printf 'Run: chmod +x %s\n' "$command_path" >&2
+    return 1
+  fi
+
+  while IFS= read -r file; do
+    files+=("$file")
+  done < <(figcraft_design_files)
+
+  mkdir -p "$LOG_DIR"
+  logfile="$LOG_DIR/figcraft.log"
+  : >"$logfile"
+  if [[ "$SCRIPT_UID" -eq 0 && "$RUN_AS" != "root" ]]; then
+    chown "$RUN_UID:$RUN_GID" "$logfile" 2>/dev/null || true
+  fi
+
+  setsid "$command_path" "${files[@]}" </dev/null >"$logfile" 2>&1 &
+  local launch_pid=$!
+  printf 'figcraft  window   launched pid %s with %s top-level design file(s)\n' \
+    "$launch_pid" "${#files[@]}"
+
+  waited=0
+  while (($waited < READY_TIMEOUT)); do
+    window_state="$(figcraft_state window)"
+    if [[ "$window_state" != "stopped" ]]; then
+      printf 'figcraft  window   %s\n' "$window_state"
+      printf 'figcraft log: %s\n' "$logfile"
+      return 0
+    fi
+    sleep 1
+    waited=$((waited + 1))
+  done
+
+  printf 'exec: figcraft window not ready after %ss, see %s\n' "$READY_TIMEOUT" "$logfile" >&2
+  return 1
+}
+
+mcp_check() {
+  local raw config mode when command key value line
+  local window_state mcp_state agents_state command_path command_state
+  if ! raw="$(python3 - "$MCP_CONFIG" <<'PY'
+import json
+import sys
+
+path = sys.argv[1]
+
+try:
+    with open(path, encoding="utf-8") as handle:
+        data = json.load(handle)
+except FileNotFoundError:
+    print(f"exec: MCP config not found: {path}", file=sys.stderr)
+    sys.exit(1)
+except OSError as exc:
+    print(f"exec: cannot read {path}: {exc}", file=sys.stderr)
+    sys.exit(1)
+except ValueError as exc:
+    print(f"exec: invalid JSON in {path}: {exc}", file=sys.stderr)
+    sys.exit(1)
+
+mcp = data.get("mcp") if isinstance(data, dict) else None
+servers = mcp.get("servers") if isinstance(mcp, dict) else None
+figcraft = servers.get("figcraft") if isinstance(servers, dict) else None
+
+if not isinstance(figcraft, dict):
+    print("config=not configured")
+    print("mode=-")
+    print("when=-")
+    sys.exit(0)
+
+command = figcraft.get("command")
+values = [str(value) for value in command] if isinstance(command, list) else []
+
+print(f"config={'disabled' if figcraft.get('disabled') is True else 'enabled'}")
+print(f"mode={'headless' if '--headless' in values else 'window'}")
+print(f"command={values[0] if values else ''}")
+when = "default"
+if "--when-closed" in values:
+    index = values.index("--when-closed")
+    if index + 1 < len(values):
+        when = values[index + 1]
+print(f"when={when}")
+PY
+)"; then
+    printf 'exec: cannot read MCP config: %s\n' "$MCP_CONFIG" >&2
+    return 1
+  fi
+
+  config="not configured"
+  mode="-"
+  when="-"
+  command=""
+
+  while IFS= read -r line; do
+    key="${line%%=*}"
+    value="${line#*=}"
+    case "$key" in
+      config) config="$value" ;;
+      mode) mode="$value" ;;
+      when) when="$value" ;;
+      command) command="$value" ;;
+    esac
+  done <<<"$raw"
+
+  window_state="$(figcraft_state window)"
+  mcp_state="$(figcraft_state mcp)"
+  agents_state="$(figcraft_agents_state "$window_state")"
+
+  printf '%-10s %-14s %-8s %-13s %-17s %-22s %s\n' \
+    "SERVER" "CONFIG" "MODE" "WHEN CLOSED" "AGENTS" "WINDOW" "MCP"
+  printf '%-10s %-14s %-8s %-13s %-17s %-22s %s\n' \
+    "figcraft" "$config" "$mode" "$when" "$agents_state" \
+    "$window_state" "$mcp_state"
+  printf 'config %s\n' "$MCP_CONFIG"
+
+  command_path="$(expand_home_path "$command")"
+  if [[ -z "$command_path" || ! -e "$command_path" ]]; then
+    command_state="missing"
+  elif [[ ! -x "$command_path" ]]; then
+    command_state="not executable"
+  else
+    command_state="ok"
+  fi
+  printf 'command %s (%s)\n' "${command_path:--}" "$command_state"
+  case "$command_state" in
+    missing)
+      printf '  hint: install FigCraft or fix mcp.servers.figcraft.command[0] in %s\n' "$MCP_CONFIG"
+      ;;
+    not\ executable)
+      printf '  hint: run chmod +x %s\n' "$command_path"
+      ;;
+  esac
+
+  if [[ "$window_state" == "stopped" ]]; then
+    case "$config" in
+      enabled)
+        printf '\nNo FigCraft window is running. The MCP starts one when agent control is allowed.\n'
+        ;;
+      disabled)
+        printf '\nNo FigCraft window is running. The figcraft MCP entry is disabled; run ./exec mcp on --figcraft to enable it and open the window.\n'
+        ;;
+      *)
+        printf '\nNo FigCraft window is running.\n'
+        ;;
+    esac
+  elif [[ "$agents_state" == "off" ]]; then
+    printf '\nAgent control is off for the running FigCraft window. Turn on "Let AI agents use Craft apps" in ArtCraft Launcher, then "Allow Agent Control" in FigCraft, and reconnect the MCP with /mcps.\n'
+  fi
+}
+
+mcp_toggle() {
+  local action="$1"
+  local result window_state agents_state status=0
+  if ! result="$(python3 - "$MCP_CONFIG" "$action" <<'PY'
+import json
+import os
+import sys
+import tempfile
+
+path = sys.argv[1]
+action = sys.argv[2]
+
+try:
+    with open(path, encoding="utf-8") as handle:
+        data = json.load(handle)
+except FileNotFoundError:
+    print(f"exec: MCP config not found: {path}", file=sys.stderr)
+    sys.exit(1)
+except OSError as exc:
+    print(f"exec: cannot read {path}: {exc}", file=sys.stderr)
+    sys.exit(1)
+except ValueError as exc:
+    print(f"exec: invalid JSON in {path}: {exc}", file=sys.stderr)
+    sys.exit(1)
+
+mcp = data.get("mcp") if isinstance(data, dict) else None
+servers = mcp.get("servers") if isinstance(mcp, dict) else None
+figcraft = servers.get("figcraft") if isinstance(servers, dict) else None
+
+if not isinstance(figcraft, dict):
+    print(f"exec: figcraft MCP is not configured in {path}", file=sys.stderr)
+    sys.exit(1)
+
+if action == "on":
+    if "disabled" not in figcraft:
+        print("already enabled")
+        sys.exit(0)
+    del figcraft["disabled"]
+    result = "enabled"
+else:
+    if figcraft.get("disabled") is True:
+        print("already disabled")
+        sys.exit(0)
+    figcraft["disabled"] = True
+    result = "disabled"
+
+directory = os.path.dirname(path) or "."
+try:
+    mode = os.stat(path).st_mode & 0o7777
+    fd, temp = tempfile.mkstemp(prefix=".opencode.json.", suffix=".tmp", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, indent=2)
+            handle.write("\n")
+        os.chmod(temp, mode)
+        os.replace(temp, path)
+        with open(path, encoding="utf-8") as handle:
+            json.load(handle)
+    except BaseException:
+        try:
+            os.unlink(temp)
+        except OSError:
+            pass
+        raise
+except (OSError, ValueError) as exc:
+    print(f"exec: cannot update {path}: {exc}", file=sys.stderr)
+    sys.exit(1)
+
+print(result)
+PY
+)"; then
+    return 1
+  fi
+
+  case "$result" in
+    already\ enabled) printf 'figcraft MCP already enabled: %s\n' "$MCP_CONFIG" ;;
+    already\ disabled) printf 'figcraft MCP already disabled: %s\n' "$MCP_CONFIG" ;;
+    enabled) printf 'figcraft MCP enabled: %s\n' "$MCP_CONFIG" ;;
+    disabled) printf 'figcraft MCP disabled: %s\n' "$MCP_CONFIG" ;;
+    *)
+      printf 'exec: unexpected MCP toggle result: %s\n' "$result" >&2
+      return 1
+      ;;
+  esac
+  printf 'Reconnect OpenCode or use /mcps to apply this in the current session. This command never closes an open FigCraft window.\n'
+
+  if [[ "$action" == "on" ]]; then
+    if ! figcraft_open_window; then
+      status=1
+    fi
+    window_state="$(figcraft_state window)"
+    agents_state="$(figcraft_agents_state "$window_state")"
+    if [[ "$agents_state" == "off" ]]; then
+      printf '\nAgent control is off for the running FigCraft window. Turn on "Let AI agents use Craft apps" in ArtCraft Launcher, then "Allow Agent Control" in FigCraft, and reconnect the MCP with /mcps.\n'
+    fi
+    return "$status"
+  fi
+}
+
+run_mcp() {
+  local action="${1:-}"
+  local arg
+
+  case "$action" in
+    check | on | off) shift ;;
+    "")
+      printf 'exec: mcp needs an action: check, on, or off\n\n' >&2
+      usage >&2
+      return 2
+      ;;
+    *)
+      printf 'exec: unknown mcp action %s\n\n' "$action" >&2
+      usage >&2
+      return 2
+      ;;
+  esac
+
+  # figcraft is the only project MCP target, so no target means figcraft.
+  for arg in "$@"; do
+    case "$arg" in
+      --figcraft | figcraft) ;;
+      *)
+        printf 'exec: unknown MCP target %s\n\n' "$arg" >&2
+        usage >&2
+        return 2
+        ;;
+    esac
+  done
+
+  if ! command -v python3 >/dev/null 2>&1; then
+    printf 'exec: python3 is required for the mcp subcommand\n' >&2
+    return 1
+  fi
+
+  case "$action" in
+    check)
+      mcp_check
+      ;;
+    on | off)
+      if [[ "$SCRIPT_UID" -eq 0 && "$RUN_AS" != "root" ]]; then
+        printf 'exec: run ./exec mcp %s as %s, not root\n' "$action" "$RUN_AS" >&2
+        return 1
+      fi
+      mcp_toggle "$action"
+      ;;
+  esac
+}
+
 resolve_targets() {
   local -A wanted=()
   local all=0
@@ -522,7 +1013,7 @@ main() {
   local subcommand="${1:-}"
 
   case "$subcommand" in
-    on | off | check) shift ;;
+    on | off | check | mcp) shift ;;
     "" | -h | --help | help)
       usage
       [[ -n "$subcommand" ]] && exit 0
@@ -534,6 +1025,11 @@ main() {
       exit 2
       ;;
   esac
+
+  if [[ "$subcommand" == "mcp" ]]; then
+    run_mcp "$@"
+    exit $?
+  fi
 
   if [[ "$SCRIPT_UID" -eq 0 && "$RUN_AS" != "root" ]]; then
     prepare_state_ownership

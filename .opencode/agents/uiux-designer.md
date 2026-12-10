@@ -82,5 +82,5 @@ production code.
 - `logo-design` for logo, brand-mark, app-icon, and identity work.
 - `icon-set-generator` for cohesive custom SVG icon sets.
 - `sizing-units` for sizing-token and text-scaling decisions.
-- `figcraft` MCP for design inspection and edits under `.superdesign/`. It is headless and must not write outside that directory.
+- `figcraft` MCP for design inspection and edits under `.superdesign/`. It uses the FigCraft window (started when closed) and must not write outside that directory.
 - Use FigCraft layer inspection for specs and exact values. Screenshots and images are verification evidence only, not the source of measurements or styles.

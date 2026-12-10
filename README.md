@@ -26,10 +26,19 @@ Control all services with `./exec`:
 ./exec check
 ./exec on --db --diagrams
 ./exec off --message
+./exec mcp check
+./exec mcp on --figcraft
+./exec mcp off --figcraft
 ```
 
 With no project flags, `on` and `off` apply to every service. Logs and PID
-files live in `.exec/`.
+files live in `.exec/`. `./exec mcp on --figcraft` enables the project MCP
+entry and, when the configured mode is window and no window is running,
+launches FigCraft with the sorted top-level `.superdesign/*.figcraft` files
+as tabs; `off` disables the entry without closing the window. Changes apply
+on the next OpenCode connection. `./exec mcp check` reports the config, the
+expanded command path (`ok`, `missing`, or `not executable`), the mode, the
+window, and whether it is accepting agents.
 
 Each app uses `@solidjs/vite-plugin` with `start: true` and `ssr: true`,
 TypeScript 7, file-system routing through `filesystem-routing`, Solid server
@@ -128,6 +137,17 @@ node scripts/install-skills.mjs
 current home and 404 pages are temporary scaffold smoke surfaces, recorded
 in `.superdesign/scaffold.md`.
 
-The FigCraft MCP is configured as a local headless server in
-`.opencode/opencode.json`. It reads the project and writes only inside
-`.superdesign/`. It does not open a desktop window or use port `7980`.
+The FigCraft MCP is configured in `.opencode/opencode.json` for window mode
+(`--when-closed launch`, no `--headless`). It reads the project; every FigCraft
+write must stay inside `.superdesign/`. The automation roots confine the
+headless fallback; an open window follows FigCraft's own project access, so the
+write rule is project policy.
+
+FigCraft uses the open window only after the person turns on "Let AI agents use
+Craft apps" in ArtCraft Launcher and "Allow Agent Control" in FigCraft. Until
+then it serves a headless session even without `--headless`. Once agent control
+is on, the MCP starts a window when none is open. `./exec mcp on --figcraft`
+opens the window itself with the top-level `.superdesign/*.figcraft` files as
+tabs and leaves it running; `off` only disables the entry. `./exec mcp check`
+reports the expanded command path, the configured mode, the window, and whether
+it is accepting agents.
