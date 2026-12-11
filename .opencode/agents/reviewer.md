@@ -72,6 +72,7 @@ regressions. Do not approve while a blocking finding remains.
 - `security-threat-model` for trust-boundary review.
 - `netlify-config` for Netlify configuration and environment review.
 - `prisma-client-api` for query and transaction review.
+- `supabase-postgres-best-practices` for Postgres, RLS, index, and migration review.
 - `typescript-strict` for strictness and suppression review.
 - `typescript-update` for version and migration review.
 - Block a change when a created or materially changed use has no updated Archify diagram, or when the code and diagram disagree.

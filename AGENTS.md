@@ -191,6 +191,12 @@ handler. The app runs on the configured port in `vite.config.ts`.
   the mode, the window, and whether a running window is accepting agents.
   Changes apply on the next OpenCode connection; use `/mcps` to connect or
   disconnect in the current session.
+- The `prisma` remote MCP (`https://mcp.prisma.io/mcp`) authenticates with
+  OAuth through OpenCode `/mcps`. It is not covered by `./exec mcp check` or
+  `./exec mcp on/off`. Its provisioning tools can create Prisma projects,
+  databases, branches, buckets, and credentials, which may be billable; use it
+  only for database/backend infrastructure work, confirm the target before
+  mutation, and never print or paste connection strings.
 - When implementing a FigCraft design as web GUI, do not rasterize frames and
   read the PNG or image as the source of style values. Inspect the layer tree
   with the `figcraft` MCP: `inspect_document`, `get_node`, `list_commands`, and
@@ -244,10 +250,29 @@ machine, or deployment path that a reader needs to understand.
   Generated clients are not committed.
 - Each app's `src/server/db.ts` creates one `PrismaClient` with
   `PrismaPg`. Keep the development singleton guard.
+- Production relational data lives in Prisma Postgres. `DATABASE_URL` is the
+  pooled runtime URL the apps read at boot; `DIRECT_URL` is the direct
+  connection used by `cd orm && npm run migrate:deploy`. Local development and
+  tests keep the Docker PostgreSQL service; a `LOCAL_ENV=1` run never reads a
+  hosted URL.
+- `@prisma/adapter-pg` connects through `pg`, so use a normal `postgres://`
+  Prisma Postgres URL. A `prisma+postgres://` Accelerate URL needs a deliberate
+  adapter change; do not hand one to `PrismaPg`.
+- Binary objects live in a private Supabase Storage bucket. The `Upload` row
+  stores only metadata: `storageKey`, `name`, `mimeType`, `sizeBytes`, and
+  `extension`. The API authorizes the read, then redirects to a short-lived
+  signed URL; no file bytes are stored in Postgres. Local development uses the
+  filesystem driver under `message/.data/uploads`.
+- Storage configuration is server-only: `STORAGE_DRIVER` (`local` or
+  `supabase`), `UPLOAD_DIR` (local driver only), `SUPABASE_URL`,
+  `SUPABASE_SERVICE_ROLE_KEY`, and `SUPABASE_STORAGE_BUCKET`. The service role
+  key bypasses row-level security, so it must never be a `VITE_` value or enter
+  a client bundle. Keep the bucket private; every read goes through a signed
+  URL.
 - Create and apply migrations from `orm/`:
   `cd orm && npm run migrate -- --name <name>`. Never run `migrate dev`
-  against a hosted database. Apply hosted migrations with `DIRECT_URL` or
-  `DATABASE_URL` from the invoking shell through `npm run migrate:deploy`.
+  against a hosted database. Apply hosted migrations with `DIRECT_URL` from
+  the invoking shell through `npm run migrate:deploy`.
 - Local PostgreSQL is `db/docker-compose.yml` on `127.0.0.1:3001`, database
   `dvibd`, user `dvibd`. `LOCAL_ENV=1` locks local runs to that URL.
 - Do not add seed dumps to migrations. Seed scripts and demo content live
@@ -365,6 +390,14 @@ explicit user request before it stages or commits anything.
   `npm start` must serve the emitted Node server.
 - Secrets are set in Netlify environment settings. Client `VITE_` values are
   baked at build time and must never contain a secret.
+- Hosted data services are split. Relational data is Prisma Postgres:
+  `DATABASE_URL` is the pooled runtime URL and `DIRECT_URL` is the direct URL
+  for `prisma migrate deploy`. Binary objects are in a private Supabase Storage
+  bucket; the API authorizes the read and redirects to a short-lived signed
+  URL. `STORAGE_DRIVER`, `UPLOAD_DIR`, and every `SUPABASE_*` value are
+  server-only Netlify environment values, and the service role key must never
+  be a `VITE_` value. The CSP allows signed media with
+  `media-src 'self' blob: https:`.
 - Do not deploy without an explicit user request.
 
 ## Agent roles and skills
@@ -387,13 +420,18 @@ and Microsoft TypeScript skills are fetched from their official repositories.
 | `solid-2.0`, `solid-2.0-cheatsheet`, `reactivity-diagnostics`, `agent-loops`, `server-components` | `solidjs/solid` npm packages | `frontend`, `backend`, `debugger`, `tester`, `reviewer` |
 | `netlify-functions` | `netlify/context-and-tools` | `devops`, `backend` |
 | `netlify-config`, `netlify-deploy`, `netlify-frameworks` | `netlify/context-and-tools` | `devops` |
-| `prisma-cli`, `prisma-client-api`, `prisma-orm-setup` | `prisma/skills` | `database`, `backend` |
+| `prisma-cli`, `prisma-client-api`, `prisma-orm-setup`, `prisma-postgres-setup` | `prisma/skills` | `database`, `backend` |
 | `docker-compose-patterns`, `docker-destructive-guardrails` | `docker/skills` | `database`, `devops` |
 | `typescript-strict` | `microsoft/typescript-skills` | `frontend`, `backend`, `database`, `tester`, `reviewer` |
 | `typescript-update` | `microsoft/typescript-skills` | `devops`, `reviewer` |
 | `git-commit` | `github/awesome-copilot`, adapted locally | `orchestrator`, `devops` |
 | `archify` | `tt-a1i/archify` (Apache-2.0) | `planner`, `frontend`, `backend`, `database`, `devops`, `orchestrator` |
 | `archify-pr` | `tt-a1i/archify` (Apache-2.0) | `devops` |
+| `supabase` | `supabase/agent-skills` (MIT) | `backend`, `database`, `devops` |
+| `supabase-postgres-best-practices` | `supabase/agent-skills` (MIT) | `database`, `backend`, `reviewer` |
+
+Both Supabase skills are official Supabase skills pinned at commit
+`c9be0e931b7930f7d02126d04774d904c381e7d7`.
 
 Design and security skills from the scaffold root remain assigned through the
 role charters and are mirrored into the active agents. Every installed skill

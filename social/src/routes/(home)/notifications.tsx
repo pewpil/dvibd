@@ -1,12 +1,50 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, Errored, For, Loading, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { getNotifications } from "../../lib/demo";
+import { getNotifications } from "../../server/notifications";
 import type { NotificationCard } from "../../types/social";
 import Icon from "../../components/Icon";
 import FeedHeader from "../../components/(home)/FeedHeader";
 import FeedTabs from "../../components/(home)/FeedTabs";
 import NotificationItem from "../../components/(home)/notification/NotificationItem";
 import style from "../../styles/pages/(home)/notifications.module.css";
+
+interface NotificationsStateAction {
+  label: string;
+  run: () => void;
+}
+
+function NotificationsState(props: {
+  title: string;
+  text?: string;
+  action?: NotificationsStateAction;
+  alert?: boolean;
+  busy?: boolean;
+}): JSX.Element {
+  return (
+    <section
+      id={style.emptyState}
+      aria-busy={props.busy === true ? "true" : undefined}
+      role={props.alert === true ? "alert" : undefined}
+    >
+      <h2 id={style.emptyTitle}>{props.title}</h2>
+      <Show when={props.text !== undefined}>
+        <p id={style.emptyText}>
+          {props.text}
+          <Show when={props.action}>
+            {(action) => (
+              <>
+                {" "}
+                <button type="button" onClick={() => action().run()}>
+                  {action().label}
+                </button>
+              </>
+            )}
+          </Show>
+        </p>
+      </Show>
+    </section>
+  );
+}
 
 export default function Notifications(): JSX.Element {
   const [tab, setTab] = createSignal<string>("All");
@@ -34,24 +72,41 @@ export default function Notifications(): JSX.Element {
       </div>
       <FeedTabs tabs={["All", "Mentions"]} value={tab()} onChange={setTab} />
     </FeedHeader>,
-    <Show when={visible().length === 0}>
-      <section id={style.emptyState}>
-        <h2 id={style.emptyTitle}>
-          {tab() === "Mentions" ? "No mentions" : "No notifications"}
-        </h2>
-        <p id={style.emptyText}>
-          {tab() === "Mentions"
-            ? "Mentions of you will show up here."
-            : "You're all caught up. Activity you have enabled will show up here."}
-        </p>
-      </section>
-    </Show>,
-    <ul id={style.notificationList}>
-      <For each={visible()}>
-        {(notification) => (
-          <NotificationItem notification={notification} />
+    <Loading
+      fallback={<NotificationsState title="Loading notifications." busy />}
+    >
+      <Errored
+        fallback={(_error, reset) => (
+          <NotificationsState
+            title="Could not load notifications"
+            text="Check your connection and try again."
+            action={{ label: "Try again", run: reset }}
+            alert
+          />
         )}
-      </For>
-    </ul>,
+      >
+        <Show
+          when={visible().length === 0}
+          fallback={
+            <ul id={style.notificationList}>
+              <For each={visible()}>
+                {(notification) => (
+                  <NotificationItem notification={notification} />
+                )}
+              </For>
+            </ul>
+          }
+        >
+          <NotificationsState
+            title={tab() === "Mentions" ? "No mentions" : "No notifications"}
+            text={
+              tab() === "Mentions"
+                ? "Mentions of you will show up here."
+                : "You're all caught up. Activity you have enabled will show up here."
+            }
+          />
+        </Show>
+      </Errored>
+    </Loading>,
   ];
 }

@@ -15,7 +15,9 @@ export default function AccountMenu(props: AccountMenuProps) {
       : `/@${encodeURIComponent(handle)}`;
   };
   const handleSignOut = (): void => {
-    void logout();
+    // The menu has no error surface; a failed request keeps the session and
+    // the signed-in shell, so the failure is not destructive.
+    void logout().catch(() => undefined);
     props.onClose();
   };
   return (

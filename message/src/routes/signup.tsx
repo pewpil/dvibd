@@ -1,6 +1,6 @@
 import { Title } from "@solidjs/meta";
 import { useNavigate } from "@solidjs/router";
-import { createSignal, Show } from "solid-js";
+import { createEffect, createSignal, Show } from "solid-js";
 import ThemeToggle from "../components/ThemeToggle";
 import { useAuth } from "../contexts/AuthContext";
 import style from "../styles/pages/signup.module.css";
@@ -14,7 +14,7 @@ function errorMessage(cause: unknown): string {
 }
 
 export default function SignupPage(): JSX.Element {
-  const { signup } = useAuth();
+  const auth = useAuth();
   const navigate = useNavigate();
   const [displayName, setDisplayName] = createSignal<string>("");
   const [username, setUsername] = createSignal<string>("");
@@ -23,6 +23,15 @@ export default function SignupPage(): JSX.Element {
   const [error, setError] = createSignal<string | null>(null);
   const [pending, setPending] = createSignal<boolean>(false);
 
+  createEffect(
+    () => auth.loggedIn(),
+    (loggedIn: boolean | undefined) => {
+      if (loggedIn === true) {
+        navigate("/", { replace: true });
+      }
+    },
+  );
+
   const handleSubmit = async (): Promise<void> => {
     if (pending()) {
       return;
@@ -30,7 +39,7 @@ export default function SignupPage(): JSX.Element {
     setPending(true);
     setError(null);
     try {
-      await signup({
+      await auth.signup({
         displayName: displayName(),
         username: username(),
         email: email(),

@@ -80,6 +80,29 @@ npm run generate
 npm run migrate
 ```
 
+## Production services
+
+Production splits relational data from binary objects.
+
+- Relational data lives in Prisma Postgres. `DATABASE_URL` is the pooled
+  runtime URL the apps read at boot. `DIRECT_URL` is the direct connection used
+  by `prisma migrate deploy` through `cd orm && npm run migrate:deploy`. Local
+  development and tests keep the Docker PostgreSQL service on `127.0.0.1:3001`;
+  `LOCAL_ENV=1` never reads a hosted URL.
+- Binary objects live in a private Supabase Storage bucket. The `Upload` row
+  stores only metadata: `storageKey`, `name`, `mimeType`, `sizeBytes`, and
+  `extension`. The upload API authorizes the read and redirects to a
+  short-lived signed URL. Local development uses the filesystem driver under
+  `message/.data/uploads`.
+- Storage environment values are server-only: `STORAGE_DRIVER` (`local` or
+  `supabase`), `UPLOAD_DIR` (local driver only), `SUPABASE_URL`,
+  `SUPABASE_SERVICE_ROLE_KEY`, and `SUPABASE_STORAGE_BUCKET`. The service role
+  key bypasses row-level security and must never be a `VITE_` value or enter
+  the client bundle.
+- `@prisma/adapter-pg` connects through `pg`, so use a normal `postgres://`
+  Prisma Postgres URL. A `prisma+postgres://` Accelerate URL needs a deliberate
+  adapter change; do not hand one to `PrismaPg`.
+
 ## Verification
 
 ```bash

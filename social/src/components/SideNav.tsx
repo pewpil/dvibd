@@ -28,7 +28,7 @@ function SideNav() {
   return (
     <nav id={style.sideNav} aria-label="Primary">
       <Show
-        when={loggedIn()}
+        when={loggedIn() === true}
         fallback={[
           <a
             href="/login"

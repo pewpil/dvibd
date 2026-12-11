@@ -12,6 +12,7 @@
 /.jwt-secret
 
 # dependencies
+/node_modules/
 */node_modules/
 
 # IDEs and editors
@@ -72,7 +73,12 @@ pnpm-debug.log*
 # Local Netlify folder
 .netlify
 
+# Local filesystem upload storage (STORAGE_DRIVER=local)
+message/.data/
+
 .obsidian
 .archify
 cv/
 
+# Local Supabase CLI state
+/supabase/.temp/

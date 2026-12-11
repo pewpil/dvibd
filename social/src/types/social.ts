@@ -37,6 +37,14 @@ export type LikeResult =
   | { ok: true; liked: boolean; likes: number }
   | { ok: false; error: string };
 
+export type BookmarkResult =
+  | { ok: true; saved: boolean; saves: number }
+  | { ok: false; error: string };
+
+export type RepostResult =
+  | { ok: true; reposted: boolean; reposts: number }
+  | { ok: false; error: string };
+
 export interface NotificationPreferences {
   likes: boolean;
   replies: boolean;
@@ -65,6 +73,8 @@ export interface PostCard {
   save: number;
   views: number;
   edited: boolean;
+  saved?: boolean;
+  reposted?: boolean;
 }
 
 export interface PostThreadPage {
@@ -81,6 +91,7 @@ export interface TrendTopic {
 export interface SuggestedProfile {
   name: string;
   handle: string;
+  isFollowing?: boolean;
 }
 
 export interface CommunitySummary {

@@ -133,6 +133,10 @@
           "--automation-write-root",
           "{env:HOME}/Projects/dvibd/apps/.superdesign"
         ]
+      },
+      "prisma": {
+        "type": "remote",
+        "url": "https://mcp.prisma.io/mcp"
       }
     }
   }

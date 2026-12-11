@@ -53,7 +53,7 @@ function sessionPair(response: Response): string {
 
 describe("session helper (real request/response cycle)", () => {
   it("login sets a signed, attribute-correct session cookie on the outgoing response", async () => {
-    const { setSession } = await loadSession("secret-one");
+    const { setSession } = await loadSession("secret-one-0123456789abcdef01234567");
     const { response } = await runRequest(
       new Request("http://localhost/login"),
       () => setSession({ userId: "user_1" }),
@@ -70,7 +70,7 @@ describe("session helper (real request/response cycle)", () => {
   });
 
   it("the next request carrying the cookie reads the session back", async () => {
-    const session = await loadSession("secret-one");
+    const session = await loadSession("secret-one-0123456789abcdef01234567");
     const login = await runRequest(new Request("http://localhost/login"), () =>
       session.setSession({ userId: "user_1" }),
     );
@@ -84,7 +84,7 @@ describe("session helper (real request/response cycle)", () => {
   });
 
   it("no cookie, foreign cookies, or a tampered value all read as null", async () => {
-    const session = await loadSession("secret-one");
+    const session = await loadSession("secret-one-0123456789abcdef01234567");
     const login = await runRequest(new Request("http://localhost/login"), () =>
       session.setSession({ userId: "user_1" }),
     );
@@ -108,7 +108,7 @@ describe("session helper (real request/response cycle)", () => {
   });
 
   it("expiry is enforced server-side even though the cookie is still presented", async () => {
-    const session = await loadSession("secret-one");
+    const session = await loadSession("secret-one-0123456789abcdef01234567");
     const login = await runRequest(new Request("http://localhost/login"), () =>
       session.setSession({ userId: "user_1" }),
     );
@@ -125,20 +125,20 @@ describe("session helper (real request/response cycle)", () => {
   });
 
   it("rotation: a cookie signed under the old secret verifies under 'new,old', not under 'new'", async () => {
-    const oldDeploy = await loadSession("old-secret");
+    const oldDeploy = await loadSession("old-secret-0123456789abcdef01234567");
     const login = await runRequest(new Request("http://localhost/login"), () =>
       oldDeploy.setSession({ userId: "user_1" }),
     );
     const pair = sessionPair(login.response);
 
-    const rotated = await loadSession("new-secret,old-secret");
+    const rotated = await loadSession("new-secret-0123456789abcdef01234567,old-secret-0123456789abcdef01234567");
     const kept = await runRequest(
       new Request("http://localhost/me", { headers: { cookie: pair } }),
       () => rotated.getSession(),
     );
     expect(kept.result).toEqual({ userId: "user_1" });
 
-    const dropped = await loadSession("new-secret");
+    const dropped = await loadSession("new-secret-0123456789abcdef01234567");
     const gone = await runRequest(
       new Request("http://localhost/me", { headers: { cookie: pair } }),
       () => dropped.getSession(),
@@ -147,13 +147,13 @@ describe("session helper (real request/response cycle)", () => {
   });
 
   it("fresh cookies are signed by the FIRST secret in the list", async () => {
-    const rotated = await loadSession("new-secret,old-secret");
+    const rotated = await loadSession("new-secret-0123456789abcdef01234567,old-secret-0123456789abcdef01234567");
     const login = await runRequest(new Request("http://localhost/login"), () =>
       rotated.setSession({ userId: "user_2" }),
     );
     const pair = sessionPair(login.response);
 
-    const newOnly = await loadSession("new-secret");
+    const newOnly = await loadSession("new-secret-0123456789abcdef01234567");
     const { result } = await runRequest(
       new Request("http://localhost/me", { headers: { cookie: pair } }),
       () => newOnly.getSession(),
@@ -162,7 +162,7 @@ describe("session helper (real request/response cycle)", () => {
   });
 
   it("clearSession expires the cookie on the outgoing response", async () => {
-    const session = await loadSession("secret-one");
+    const session = await loadSession("secret-one-0123456789abcdef01234567");
     const { response } = await runRequest(
       new Request("http://localhost/logout"),
       () => session.clearSession(),
@@ -181,7 +181,7 @@ describe("session helper (real request/response cycle)", () => {
   });
 
   it("outside a request scope the helpers fail with a directed error", async () => {
-    const { getSession } = await loadSession("secret-one");
+    const { getSession } = await loadSession("secret-one-0123456789abcdef01234567");
     await expect(getSession()).rejects.toThrow(/no request event/);
   });
 });

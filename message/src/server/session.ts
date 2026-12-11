@@ -8,6 +8,7 @@ export interface SessionData {
 }
 
 const MAX_AGE = 60 * 60 * 24 * 7;
+const MIN_SECRET_LENGTH = 32;
 
 const secrets = (env.SESSION_SECRET ?? "")
   .split(",")
@@ -16,6 +17,14 @@ const secrets = (env.SESSION_SECRET ?? "")
 if (secrets.length === 0) {
   throw new Error(
     "session: SESSION_SECRET is not set. Generate one with `openssl rand -base64 32`",
+  );
+}
+const shortSecretIndex = secrets.findIndex(
+  (secret) => secret.length < MIN_SECRET_LENGTH,
+);
+if (shortSecretIndex !== -1) {
+  throw new Error(
+    `session: SESSION_SECRET entry ${shortSecretIndex + 1} must be at least ${MIN_SECRET_LENGTH} characters. Generate one with \`openssl rand -base64 32\``,
   );
 }
 

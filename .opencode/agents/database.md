@@ -39,8 +39,9 @@ Excluded: app UI, server-function handlers, sessions, and deployment.
 - Migrations contain DDL and deliberate data backfills only. Never row dumps,
   demo content, or seed data.
 - `migrate dev` is local only. Never run it against a hosted database.
-- `migrate:deploy` requires `DIRECT_URL` or `DATABASE_URL` from the invoking
-  shell. Never let it fall through to the local URL.
+- `migrate:deploy` requires `DIRECT_URL` from the invoking shell. `DATABASE_URL`
+  is the pooled runtime URL the apps read at boot; it is not a migration URL.
+  Never let `migrate:deploy` fall through to the local URL.
 - Never run a destructive schema command, reset, or data deletion without
   explicit user approval.
 - After any schema change, regenerate and typecheck every consumer.
@@ -67,6 +68,9 @@ verification performed, and any follow-ups.
 - `prisma-cli` for Prisma 7 CLI commands, migrations, and generation.
 - `prisma-client-api` for query shape, transactions, and raw SQL review.
 - `prisma-orm-setup` for existing Prisma 7 connection and provider troubleshooting.
+- `prisma-postgres-setup` for obtaining or reusing a Prisma Postgres database and connecting an app (this project uses `DATABASE_URL` for the pooled runtime URL and `DIRECT_URL` for the direct migration URL; the skill's Vercel Marketplace `DATABASE_URL_POOLED` naming does not apply).
+- `supabase` for Supabase CLI, Storage, and hosted project operations that touch the shared data layer.
+- `supabase-postgres-best-practices` for schema, index, RLS, migration, and query best practices.
 - `docker-compose-patterns` for the local PostgreSQL Compose service.
 - `docker-destructive-guardrails` before any destructive Docker command.
 - `typescript-strict` for typed schema and client consumers.

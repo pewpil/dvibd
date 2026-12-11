@@ -84,6 +84,9 @@ any follow-ups.
 - `security-best-practices` for TypeScript and framework secure defaults.
 - `netlify-functions` for Netlify Function request, response, and streaming behavior.
 - `prisma-client-api` for Prisma Client queries, filters, transactions, and raw SQL.
+- `prisma-postgres-setup` for obtaining or reusing a Prisma Postgres database and connecting an app (this project uses `DATABASE_URL` for the pooled runtime URL and `DIRECT_URL` for the direct migration URL; the skill's Vercel Marketplace `DATABASE_URL_POOLED` naming does not apply).
+- `supabase` for Supabase Storage, Data API, CLI, and server-side integration behavior.
+- `supabase-postgres-best-practices` for Postgres schema, query, index, and RLS guidance behind Prisma access.
 - `typescript-strict` for strict TypeScript at server boundaries.
 - `archify` for request, workflow, sequence, and service architecture diagrams.
 - When a server function, API route, session path, or request flow changes, update its Archify diagram and registry entry in the same change.

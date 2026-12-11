@@ -135,6 +135,16 @@
       "computedHash": "3acca3eded99f793ad72ad10e269a766b37315cbdb35e210be66a889b64bb9ec",
       "license": "MIT"
     },
+    "prisma-postgres-setup": {
+      "source": "prisma/skills",
+      "sourceType": "github",
+      "commit": "8bc720f16102b3acce16e789c027f19b26492e87",
+      "ref": "8bc720f16102b3acce16e789c027f19b26492e87",
+      "skillPath": "prisma-postgres-setup/SKILL.md",
+      "installMode": "copy",
+      "computedHash": "cf616b449d5fabf69ffecf151d92ab41aaa429b4bd52c4323029db88eff644d6",
+      "license": "MIT"
+    },
     "docker-compose-patterns": {
       "source": "docker/skills",
       "sourceType": "github",
@@ -203,6 +213,26 @@
       "installMode": "copy",
       "computedHash": "f4cdfd62d9a66d645d93967b9c96206058709bf258c6ba2d4aa59ff11a5f8b58",
       "license": "Apache-2.0"
+    },
+    "supabase": {
+      "source": "supabase/agent-skills",
+      "sourceType": "github",
+      "commit": "c9be0e931b7930f7d02126d04774d904c381e7d7",
+      "ref": "c9be0e931b7930f7d02126d04774d904c381e7d7",
+      "skillPath": "skills/supabase/SKILL.md",
+      "installMode": "copy",
+      "computedHash": "697e0e949f97621c6fc1784169eb3ccbf673747d6bb8299a52962d3d84d93dc6",
+      "license": "MIT"
+    },
+    "supabase-postgres-best-practices": {
+      "source": "supabase/agent-skills",
+      "sourceType": "github",
+      "commit": "c9be0e931b7930f7d02126d04774d904c381e7d7",
+      "ref": "c9be0e931b7930f7d02126d04774d904c381e7d7",
+      "skillPath": "skills/supabase-postgres-best-practices/SKILL.md",
+      "installMode": "copy",
+      "computedHash": "ad65e776f45e761bafc609d3f506c77c1032225aa65e0c4c02f241b8071e5855",
+      "license": "MIT"
     }
   }
 }

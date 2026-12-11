@@ -6,6 +6,7 @@
   "license": "MIT",
   "scripts": {
     "dev": "LOCAL_ENV=1 vite",
+    "prebuild": "npm --prefix ../orm run generate",
     "build": "vite build",
     "start": "LOCAL_ENV=1 PORT=${PORT:-3000} node --env-file-if-exists=.env dist/server/node.js",
     "serve": "LOCAL_ENV=1 vite preview",

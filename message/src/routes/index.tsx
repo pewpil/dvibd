@@ -18,6 +18,10 @@ import ConversationInfo from "../components/ConversationInfo";
 import { useAuth } from "../contexts/AuthContext";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import {
+  useConversationEvents,
+  type ReceiptUpdate,
+} from "../hooks/useConversationEvents";
+import {
   createDirectConversation,
   fetchInfo,
   fetchMessages,
@@ -28,7 +32,7 @@ import {
   searchUsers,
   sendMessage,
   setMute,
-} from "../lib/demo";
+} from "../lib/chatApi";
 import type {
   CommunityDTO,
   ConversationDTO,
@@ -182,6 +186,22 @@ function applyMute(
   };
 }
 
+function applyConversation(
+  workspace: WorkspaceDTO | null,
+  updated: ConversationDTO,
+): WorkspaceDTO | null {
+  if (workspace === null) {
+    return null;
+  }
+  return {
+    communities: workspace.communities,
+    conversations: workspace.conversations.map(
+      (conversation: ConversationDTO): ConversationDTO =>
+        conversation.id === updated.id ? updated : conversation,
+    ),
+  };
+}
+
 export default function MessageWorkspace(): JSX.Element {
   const auth = useAuth();
   const [workspace, setWorkspace] = createSignal<WorkspaceDTO | null>(null);
@@ -223,6 +243,7 @@ export default function MessageWorkspace(): JSX.Element {
   let infoTriggerElement: HTMLButtonElement | undefined;
   let searchTimer: number | undefined;
   let searchController: AbortController | undefined;
+  let workspaceRequest: number = 0;
 
   const accountActive = createMemo<boolean>(
     () => activeSource() === ACCOUNT_SOURCE,
@@ -311,10 +332,15 @@ export default function MessageWorkspace(): JSX.Element {
   });
 
   const loadWorkspace = async (): Promise<void> => {
+    workspaceRequest += 1;
+    const request: number = workspaceRequest;
     setLoading(true);
     setError(null);
     try {
       const next: WorkspaceDTO = await fetchWorkspace();
+      if (request !== workspaceRequest) {
+        return;
+      }
       setWorkspace(next);
       setActiveConversationId(
         (current: string | null): string | null => {
@@ -335,15 +361,42 @@ export default function MessageWorkspace(): JSX.Element {
         },
       );
     } catch (cause: unknown) {
+      if (request !== workspaceRequest) {
+        return;
+      }
       setError(errorMessage(cause));
     } finally {
-      setLoading(false);
+      if (request === workspaceRequest) {
+        setLoading(false);
+      }
     }
   };
 
-  onSettled(() => {
-    void loadWorkspace();
-  });
+  createEffect(
+    () => auth.loggedIn(),
+    (loggedIn: boolean | undefined) => {
+      if (loggedIn === undefined) {
+        return;
+      }
+      if (!loggedIn) {
+        workspaceRequest += 1;
+        setWorkspace(null);
+        setMessages([]);
+        setInfo(null);
+        setActiveConversationId(null);
+        setLoadedConversationId(null);
+        setLoading(false);
+        setError(null);
+        setPeople([]);
+        setPeopleError(null);
+        setPeopleLoading(false);
+        setPersonPending(null);
+        setInfoOpen(false);
+        return;
+      }
+      void loadWorkspace();
+    },
+  );
 
   createEffect(
     () => ({
@@ -409,6 +462,61 @@ export default function MessageWorkspace(): JSX.Element {
     }
   };
 
+  const lastMessageCreatedAt = createMemo<string | null>(() => {
+    const list: MessageDTO[] = messages();
+    return list.length > 0 ? list[list.length - 1].createdAt : null;
+  });
+
+  const handleIncomingMessage = (message: MessageDTO): void => {
+    const id: string | null = activeConversationId();
+    if (id === null) {
+      return;
+    }
+    setMessages((current: MessageDTO[]): MessageDTO[] =>
+      current.some(
+        (existing: MessageDTO): boolean => existing.id === message.id,
+      )
+        ? current
+        : [...current, message],
+    );
+    if (message.isOutgoing) {
+      void refreshWorkspace();
+      return;
+    }
+    setWorkspace(
+      (current: WorkspaceDTO | null): WorkspaceDTO | null =>
+        clearUnread(current, id),
+    );
+    void (async (): Promise<void> => {
+      await markRead(id).catch((): void => undefined);
+      await refreshWorkspace();
+    })();
+  };
+
+  const handleReceipt = (receipt: ReceiptUpdate): void => {
+    setMessages((current: MessageDTO[]): MessageDTO[] =>
+      current.map(
+        (message: MessageDTO): MessageDTO =>
+          message.id === receipt.messageId
+            ? { ...message, status: receipt.status }
+            : message,
+      ),
+    );
+  };
+
+  useConversationEvents({
+    conversationId: () => activeConversationId(),
+    enabled: () =>
+      auth.loggedIn() === true &&
+      threadVisible() &&
+      threadLoaded() &&
+      activeJoined() &&
+      !accountActive(),
+    after: () => lastMessageCreatedAt(),
+    onMessage: handleIncomingMessage,
+    onReceipt: handleReceipt,
+  });
+
   const handleSelectConversation = async (id: string): Promise<void> => {
     setError(null);
     const conversation: ConversationDTO | null = findConversation(
@@ -420,9 +528,12 @@ export default function MessageWorkspace(): JSX.Element {
     }
     if (conversation.type === "channel" && !conversation.joined) {
       try {
-        await joinConversation(id);
-        const next: WorkspaceDTO = await fetchWorkspace();
-        setWorkspace(next);
+        const updated: ConversationDTO = await joinConversation(id);
+        setWorkspace(
+          (current: WorkspaceDTO | null): WorkspaceDTO | null =>
+            applyConversation(current, updated),
+        );
+        await refreshWorkspace();
       } catch (cause: unknown) {
         setError(errorMessage(cause));
         return;
@@ -567,16 +678,21 @@ export default function MessageWorkspace(): JSX.Element {
       return;
     }
     const nextMuted: boolean = !conversation.isMuted;
-    try {
-      await setMute(conversation.id, nextMuted);
-    } catch (cause: unknown) {
-      setError(errorMessage(cause));
-      return;
-    }
     setWorkspace(
       (current: WorkspaceDTO | null): WorkspaceDTO | null =>
         applyMute(current, conversation.id, nextMuted),
     );
+    try {
+      await setMute(conversation.id, nextMuted);
+    } catch (cause: unknown) {
+      setWorkspace(
+        (current: WorkspaceDTO | null): WorkspaceDTO | null =>
+          applyMute(current, conversation.id, conversation.isMuted),
+      );
+      setError(errorMessage(cause));
+      return;
+    }
+    await refreshWorkspace();
   };
 
   const handleLeaveChannel = async (): Promise<void> => {
@@ -801,11 +917,19 @@ export default function MessageWorkspace(): JSX.Element {
   });
 
   return (
-    <main id={auth.loggedIn() ? style.messageLayout : style.sessionGate}>
+    <main
+      id={auth.loggedIn() === true ? style.messageLayout : style.sessionGate}
+    >
       <Title>Message</Title>
-      <Show
-        when={auth.loggedIn()}
-        fallback={
+      <Switch>
+        <Match when={auth.loggedIn() === undefined}>
+          <section id={style.sessionGatePanel} aria-busy="true">
+            <p id={style.sessionGateText} role="status">
+              Loading your session.
+            </p>
+          </section>
+        </Match>
+        <Match when={auth.loggedIn() === false}>
           <section id={style.sessionGatePanel}>
             <h1 id={style.sessionGateTitle}>You are signed out.</h1>
             <p id={style.sessionGateText}>
@@ -820,8 +944,8 @@ export default function MessageWorkspace(): JSX.Element {
               </a>
             </nav>
           </section>
-        }
-      >
+        </Match>
+        <Match when={true}>
         <p id={style.announcer} role="status">
           {openedStatus()}
         </p>
@@ -1044,7 +1168,8 @@ export default function MessageWorkspace(): JSX.Element {
           onSelectAccount={handleMobileAccount}
           onRegisterTab={registerTab}
         />
-      </Show>
+        </Match>
+      </Switch>
     </main>
   );
 }

@@ -60,6 +60,11 @@ export default defineConfig({
           // plugin automatically (server conditions, framework inlined).
           environment: "node",
           include: ["src/server/**/*.test.ts"],
+          // Every server test shares the disposable dvibd_message_test
+          // database; the setup file truncates it before each test, so test
+          // files must not run in parallel against it.
+          setupFiles: ["./src/server/test-setup.ts"],
+          fileParallelism: false,
           alias: [
             // Tests run outside the turnkey server: the plugin's env module
             // is stubbed with the same contract (live process.env reads).

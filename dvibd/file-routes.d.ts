@@ -41,6 +41,31 @@ declare module "virtual:file-routes" {
       $$route: FileRouteEagerRef<Pick<typeof import("./src/routes/[...404]"), Extract<"route", keyof typeof import("./src/routes/[...404]")>>>;
     },
     {
+      path: "/api/auth/login";
+      page: false;
+      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/api/auth/login"), Extract<"POST", keyof typeof import("./src/routes/api/auth/login")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/api/auth/logout";
+      page: false;
+      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/api/auth/logout"), Extract<"POST", keyof typeof import("./src/routes/api/auth/logout")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/api/auth/session";
+      page: false;
+      $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/api/auth/session"), Extract<"GET", keyof typeof import("./src/routes/api/auth/session")>>>;
+      $HEAD: FileRouteLazyRef<Pick<typeof import("./src/routes/api/auth/session"), Extract<"GET", keyof typeof import("./src/routes/api/auth/session")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/api/auth/signup";
+      page: false;
+      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/api/auth/signup"), Extract<"POST", keyof typeof import("./src/routes/api/auth/signup")>>>;
+      $$route?: undefined;
+    },
+    {
       path: "/api/health";
       page: false;
       $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/api/health"), Extract<"GET", keyof typeof import("./src/routes/api/health")>>>;

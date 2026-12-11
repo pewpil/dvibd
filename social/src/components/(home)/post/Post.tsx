@@ -23,6 +23,8 @@ interface PostProps {
   like: number;
   liked: boolean;
   save: number;
+  saved?: boolean;
+  reposted?: boolean;
   edited?: boolean;
   permalink?: boolean;
   onOpen?: () => boolean | void;
@@ -108,6 +110,8 @@ export default function Post(props: PostProps): JSX.Element {
         like={props.like}
         liked={props.liked}
         save={props.save}
+        saved={props.saved}
+        reposted={props.reposted}
       />
     </article>
   );

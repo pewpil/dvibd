@@ -1,6 +1,7 @@
-import { createSignal, Show } from "solid-js";
+import { createEffect, createSignal, Show } from "solid-js";
+import { useSubmissions } from "@solidjs/router";
 import type { JSX } from "@solidjs/web";
-import { setFollow } from "../../../lib/demo";
+import { setFollow } from "../../../server/follows";
 import type { FollowResult, ProfileView } from "../../../types/social";
 import Icon from "../../Icon";
 import style from "../../../styles/components/(home)/profile/ProfileCard.module.css";
@@ -22,38 +23,83 @@ const websiteHref = (value: string): string =>
 const websiteLabel = (value: string): string =>
   value.replace(/^https?:\/\//i, "");
 
-function pause(milliseconds: number): Promise<void> {
-  return new Promise<void>((resolve: () => void): void => {
-    window.setTimeout(resolve, milliseconds);
-  });
+function formField(input: unknown, name: string): string | undefined {
+  const candidate: unknown = Array.isArray(input) ? input[0] : input;
+  if (candidate instanceof FormData) {
+    const value: FormDataEntryValue | null = candidate.get(name);
+    return typeof value === "string" ? value : undefined;
+  }
+  if (candidate instanceof URLSearchParams) {
+    return candidate.get(name) ?? undefined;
+  }
+  return undefined;
 }
 
 export default function ProfileCard(props: ProfileCardProps): JSX.Element {
+  const submissions = useSubmissions(
+    setFollow,
+    (input) => formField(input, "handle") === props.user.handle,
+  );
+  let baseline: number = -1;
   const [pending, setPending] = createSignal<boolean>(false);
   const [error, setError] = createSignal<string | undefined>(undefined);
+  const [followingOverride, setFollowingOverride] = createSignal<
+    boolean | null
+  >(null);
+
+  const following = (): boolean =>
+    followingOverride() ?? props.user.isFollowing;
+
+  createEffect(
+    () => props.user.isFollowing,
+    () => {
+      setFollowingOverride(null);
+    },
+  );
 
   const followLabel = (): string => {
-    const action: string = props.user.isFollowing ? "Unfollow" : "Follow";
+    const action: string = following() ? "Unfollow" : "Follow";
     return `${action} @${props.user.handle}`;
   };
 
-  const handleFollow = async (event: SubmitEvent): Promise<void> => {
-    event.preventDefault();
+  const followError = (): string => {
+    const action: string = following() ? "unfollow" : "follow";
+    return `Could not ${action} @${props.user.handle}. Try again.`;
+  };
+
+  const handleSubmit = (): void => {
     if (pending() || props.own === true) {
       return;
     }
+    baseline = submissions.length;
     setPending(true);
     setError(undefined);
-    await pause(180);
-    const result: FollowResult = setFollow(
-      props.user.handle,
-      props.user.isFollowing ? "unfollow" : "follow",
-    );
-    if (!result.ok) {
-      setError(result.error);
-    }
-    setPending(false);
   };
+
+  createEffect(
+    () => submissions.length,
+    (length: number) => {
+      if (baseline < 0 || length <= baseline) {
+        return;
+      }
+      const record = submissions[length - 1];
+      if (record === undefined) {
+        return;
+      }
+      baseline = -1;
+      setPending(false);
+      const result: FollowResult | undefined = record.result;
+      if (record.error !== undefined || result === undefined) {
+        setError(followError());
+        return;
+      }
+      if (result.ok) {
+        setFollowingOverride(result.following);
+      } else {
+        setError(result.error);
+      }
+    },
+  );
 
   return (
     <div
@@ -65,7 +111,18 @@ export default function ProfileCard(props: ProfileCardProps): JSX.Element {
         <Show
           when={props.own === true}
           fallback={
-            <form id={style.followForm} onSubmit={handleFollow}>
+            <form
+              id={style.followForm}
+              action={setFollow}
+              method="post"
+              onSubmit={handleSubmit}
+            >
+              <input type="hidden" name="handle" value={props.user.handle} />
+              <input
+                type="hidden"
+                name="intent"
+                value={following() ? "unfollow" : "follow"}
+              />
               <button
                 type="submit"
                 id={style.followButton}
@@ -75,7 +132,7 @@ export default function ProfileCard(props: ProfileCardProps): JSX.Element {
               >
                 {pending()
                   ? "Saving..."
-                  : props.user.isFollowing
+                  : following()
                     ? "Unfollow"
                     : "Follow"}
               </button>

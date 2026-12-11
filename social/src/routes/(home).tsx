@@ -1,9 +1,9 @@
-import { createMemo, For, type ParentProps } from "solid-js";
+import { createMemo, Errored, For, Loading, Show, type ParentProps } from "solid-js";
 import {
   getCommunities,
   getSuggestedProfiles,
   getTrending,
-} from "../lib/demo";
+} from "../server/discover";
 import SideNav from "../components/SideNav";
 import ThemeToggle from "../components/ThemeToggle";
 import Section from "../components/(home)/explore-division/Section";
@@ -46,25 +46,79 @@ export default function HomeLayout(props: ParentProps) {
           <input type="search" placeholder="Search" aria-label="Search" />
         </form>
         <Section title="Trending">
-          <ol>
-            <For each={trending()}>
-              {(topic) => <Trend topic={topic} />}
-            </For>
-          </ol>
+          <Loading fallback={<p>Loading trends.</p>}>
+            <Errored
+              fallback={(_error, reset) => (
+                <p>
+                  Could not load trends.{" "}
+                  <button type="button" onClick={reset}>
+                    Try again
+                  </button>
+                </p>
+              )}
+            >
+              <Show
+                when={trending().length > 0}
+                fallback={<p>No trends yet.</p>}
+              >
+                <ol>
+                  <For each={trending()}>
+                    {(topic) => <Trend topic={topic} />}
+                  </For>
+                </ol>
+              </Show>
+            </Errored>
+          </Loading>
         </Section>
         <Section title="Users">
-          <ul>
-            <For each={suggested()}>
-              {(user) => <User user={user} />}
-            </For>
-          </ul>
+          <Loading fallback={<p>Loading suggested people.</p>}>
+            <Errored
+              fallback={(_error, reset) => (
+                <p>
+                  Could not load suggestions.{" "}
+                  <button type="button" onClick={reset}>
+                    Try again
+                  </button>
+                </p>
+              )}
+            >
+              <Show
+                when={suggested().length > 0}
+                fallback={<p>No suggestions yet.</p>}
+              >
+                <ul>
+                  <For each={suggested()}>
+                    {(user) => <User user={user} />}
+                  </For>
+                </ul>
+              </Show>
+            </Errored>
+          </Loading>
         </Section>
         <Section title="Community">
-          <ul>
-            <For each={communities()}>
-              {(community) => <Community community={community} />}
-            </For>
-          </ul>
+          <Loading fallback={<p>Loading communities.</p>}>
+            <Errored
+              fallback={(_error, reset) => (
+                <p>
+                  Could not load communities.{" "}
+                  <button type="button" onClick={reset}>
+                    Try again
+                  </button>
+                </p>
+              )}
+            >
+              <Show
+                when={communities().length > 0}
+                fallback={<p>No communities yet.</p>}
+              >
+                <ul>
+                  <For each={communities()}>
+                    {(community) => <Community community={community} />}
+                  </For>
+                </ul>
+              </Show>
+            </Errored>
+          </Loading>
         </Section>
         <ul id={style.legalList}>
           <li>

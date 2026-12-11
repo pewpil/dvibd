@@ -79,6 +79,7 @@ rollback notes, and blockers.
 - `netlify-config` for netlify.toml, functions bundling, and build settings.
 - `netlify-deploy` for deploy contexts, previews, and deploy troubleshooting.
 - `netlify-frameworks` for the Vite and Start mode deployment path.
+- `supabase` for Supabase CLI, Storage bucket configuration, and Netlify environment setup.
 - `docker-compose-patterns` for the local PostgreSQL service.
 - `docker-destructive-guardrails` before any destructive Docker command.
 - `typescript-strict` for compiler configuration.

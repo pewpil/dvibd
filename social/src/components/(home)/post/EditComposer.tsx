@@ -1,6 +1,7 @@
-import { createSignal, onSettled, Show } from "solid-js";
+import { createEffect, createSignal, onSettled, Show } from "solid-js";
+import { useSubmissions } from "@solidjs/router";
 import type { JSX } from "@solidjs/web";
-import { updatePostText } from "../../../lib/demo";
+import { updatePostText } from "../../../server/posts";
 import { MAX_STAT_LENGTH, type PostEditResult } from "../../../types/social";
 import style from "../../../styles/components/(home)/post/EditComposer.module.css";
 
@@ -10,14 +11,26 @@ interface EditComposerProps {
   onClose: () => void;
 }
 
-function pause(milliseconds: number): Promise<void> {
-  return new Promise<void>((resolve: () => void): void => {
-    window.setTimeout(resolve, milliseconds);
-  });
+function formField(input: unknown, name: string): string | undefined {
+  const candidate: unknown = Array.isArray(input) ? input[0] : input;
+  if (candidate instanceof FormData) {
+    const value: FormDataEntryValue | null = candidate.get(name);
+    return typeof value === "string" ? value : undefined;
+  }
+  if (candidate instanceof URLSearchParams) {
+    return candidate.get(name) ?? undefined;
+  }
+  return undefined;
 }
 
 export default function EditComposer(props: EditComposerProps): JSX.Element {
   let textarea: HTMLTextAreaElement | undefined;
+  const submissions = useSubmissions(
+    updatePostText,
+    (input) => formField(input, "postId") === props.postId,
+  );
+  let baseline: number = -1;
+  let lastRecord: { clear: () => void } | undefined;
   const [text, setText] = createSignal<string>(props.initialText);
   const [pending, setPending] = createSignal<boolean>(false);
   const [error, setError] = createSignal<string | undefined>(undefined);
@@ -34,34 +47,60 @@ export default function EditComposer(props: EditComposerProps): JSX.Element {
     return ids.join(" ");
   };
 
+  const clearSubmission = (): void => {
+    lastRecord?.clear();
+    lastRecord = undefined;
+  };
+
   const handleInput = (
     event: InputEvent & { currentTarget: HTMLTextAreaElement; target: Element },
   ): void => {
     setText(event.currentTarget.value);
     setError(undefined);
+    clearSubmission();
   };
 
-  const handleSubmit = async (
+  const handleSubmit = (
     event: SubmitEvent & { currentTarget: HTMLFormElement; target: Element },
-  ): Promise<void> => {
-    event.preventDefault();
+  ): void => {
     if (!canSubmit()) {
+      event.preventDefault();
       return;
     }
+    baseline = submissions.length;
     setPending(true);
     setError(undefined);
-    await pause(220);
-    const result: PostEditResult = updatePostText(props.postId, text());
-    if (result.ok) {
-      props.onClose();
-    } else {
-      setError(result.error);
-    }
-    setPending(false);
   };
+
+  createEffect(
+    () => submissions.length,
+    (length: number) => {
+      if (baseline < 0 || length <= baseline) {
+        return;
+      }
+      const record = submissions[length - 1];
+      if (record === undefined) {
+        return;
+      }
+      baseline = -1;
+      lastRecord = record;
+      setPending(false);
+      const result: PostEditResult | undefined = record.result;
+      if (record.error !== undefined || result === undefined) {
+        setError("Could not save your changes. Try again.");
+        return;
+      }
+      if (result.ok) {
+        props.onClose();
+      } else {
+        setError(result.error);
+      }
+    },
+  );
 
   const handleCancel = (): void => {
     setError(undefined);
+    clearSubmission();
     props.onClose();
   };
 
@@ -70,7 +109,13 @@ export default function EditComposer(props: EditComposerProps): JSX.Element {
   });
 
   return (
-    <form id={style.editComposer} onSubmit={handleSubmit}>
+    <form
+      id={style.editComposer}
+      action={updatePostText}
+      method="post"
+      onSubmit={handleSubmit}
+    >
+      <input type="hidden" name="postId" value={props.postId} />
       <textarea
         ref={textarea}
         id={textId()}

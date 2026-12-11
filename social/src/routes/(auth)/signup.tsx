@@ -1,4 +1,4 @@
-import { createSignal, Show } from "solid-js";
+import { createEffect, createSignal, Show } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 import ThemeToggle from "../../components/ThemeToggle";
 import { useAuth } from "../../contexts/AuthContext";
@@ -11,8 +11,24 @@ export default function Signup() {
   const [password, setPassword] = createSignal<string>("");
   const [error, setError] = createSignal<string | undefined>(undefined);
   const [pending, setPending] = createSignal<boolean>(false);
-  const { signup } = useAuth();
+  const {
+    signup,
+    loggedIn,
+    pending: authPending,
+  } = useAuth();
   const navigate = useNavigate();
+
+  const alreadySignedIn = (): boolean =>
+    authPending() === false && loggedIn() === true;
+
+  createEffect(
+    alreadySignedIn,
+    (signedIn: boolean): void => {
+      if (signedIn) {
+        navigate("/", { replace: true });
+      }
+    },
+  );
 
   const handleSubmit = async (event: SubmitEvent): Promise<void> => {
     event.preventDefault();

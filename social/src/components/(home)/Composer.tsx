@@ -1,9 +1,18 @@
-import { createSignal, Show } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  Show,
+} from "solid-js";
+import { useSubmissions } from "@solidjs/router";
 import type { JSX } from "@solidjs/web";
-import { createPost, createReply } from "../../lib/demo";
+import { createPost, createReply } from "../../server/posts";
 import { useAuth } from "../../contexts/AuthContext";
 import Icon from "../Icon";
-import { MAX_STAT_LENGTH, type CreatePostResult } from "../../types/social";
+import {
+  MAX_STAT_LENGTH,
+  type CreatePostResult,
+} from "../../types/social";
 import style from "../../styles/components/(home)/Composer.module.css";
 
 interface ComposerProps {
@@ -18,18 +27,23 @@ interface ComposerProps {
   onPosted?: () => void;
 }
 
-function pause(milliseconds: number): Promise<void> {
-  return new Promise<void>((resolve: () => void): void => {
-    window.setTimeout(resolve, milliseconds);
-  });
-}
-
 export default function Composer(props: ComposerProps): JSX.Element {
   const { user } = useAuth();
+  const parentId = createMemo<string | undefined>(() => props.parentId);
+  const submitAction = createMemo<typeof createPost>(() =>
+    parentId() === undefined ? createPost : createReply,
+  );
+  const rootSubmissions = useSubmissions(createPost);
+  const replySubmissions = useSubmissions(createReply);
+  let baseline: number = -1;
+  let lastRecord: { clear: () => void } | undefined;
   const [text, setText] = createSignal<string>("");
   const [posted, setPosted] = createSignal<boolean>(false);
   const [pending, setPending] = createSignal<boolean>(false);
   const [error, setError] = createSignal<string | undefined>(undefined);
+
+  const submissions = (): typeof rootSubmissions =>
+    parentId() === undefined ? rootSubmissions : replySubmissions;
 
   const avatar = (): string => user()?.avatarUrl ?? "/profile-picture.svg";
   const name = (): string => user()?.displayName ?? user()?.username ?? "You";
@@ -48,10 +62,11 @@ export default function Composer(props: ComposerProps): JSX.Element {
     if (props.successMessage !== undefined) {
       return props.successMessage;
     }
-    return props.parentId !== undefined ? "Reply posted." : "Post published.";
+    return parentId() !== undefined ? "Reply posted." : "Post published.";
   };
   const canSubmit = (): boolean => text().trim().length > 0 && !pending();
-  const idBase = (): string => `${style.composer}-${props.parentId ?? "composer"}`;
+  const idBase = (): string =>
+    `${style.composer}-${parentId() ?? "composer"}`;
   const textId = (): string => `${idBase()}-text`;
   const countId = (): string => `${idBase()}-count`;
   const errorId = (): string => `${idBase()}-error`;
@@ -65,12 +80,19 @@ export default function Composer(props: ComposerProps): JSX.Element {
   };
   const statusText = (): string => {
     if (pending()) {
-      return props.parentId !== undefined ? "Sending reply..." : "Publishing post...";
+      return parentId() !== undefined
+        ? "Sending reply..."
+        : "Posting your post.";
     }
     if (posted()) {
       return successText();
     }
     return "";
+  };
+
+  const clearSubmission = (): void => {
+    lastRecord?.clear();
+    lastRecord = undefined;
   };
 
   const handleInput = (
@@ -79,40 +101,59 @@ export default function Composer(props: ComposerProps): JSX.Element {
     setText(event.currentTarget.value);
     setPosted(false);
     setError(undefined);
+    clearSubmission();
   };
 
-  const handleSubmit = async (
+  const handleSubmit = (
     event: SubmitEvent & { currentTarget: HTMLFormElement; target: Element },
-  ): Promise<void> => {
-    event.preventDefault();
+  ): void => {
     if (!canSubmit()) {
+      event.preventDefault();
       return;
     }
-    const value: string = text().trim();
+    baseline = submissions().length;
     setPending(true);
     setError(undefined);
     setPosted(false);
-    await pause(220);
-    let result: CreatePostResult;
-    if (props.parentId !== undefined) {
-      result = createReply(props.parentId, value);
-    } else {
-      result = createPost(value);
-    }
-    if (result.ok) {
-      setText("");
-      setPosted(true);
-      props.onPosted?.();
-    } else {
-      setError(result.error || errorMessage());
-    }
-    setPending(false);
   };
 
+  createEffect(
+    () => submissions().length,
+    (length: number) => {
+      if (baseline < 0 || length <= baseline) {
+        return;
+      }
+      const record = submissions()[length - 1];
+      if (record === undefined) {
+        return;
+      }
+      baseline = -1;
+      lastRecord = record;
+      setPending(false);
+      const result: CreatePostResult | undefined = record.result;
+      if (record.error !== undefined || result === undefined) {
+        setError(errorMessage());
+        return;
+      }
+      if (result.ok) {
+        setText("");
+        setPosted(true);
+        props.onPosted?.();
+      } else {
+        setError(result.error || errorMessage());
+      }
+    },
+  );
+
   return (
-    <form id={style.composer} onSubmit={handleSubmit}>
-      <Show when={props.parentId !== undefined}>
-        <input type="hidden" name="parentId" value={props.parentId ?? ""} />
+    <form
+      id={style.composer}
+      action={submitAction()}
+      method="post"
+      onSubmit={handleSubmit}
+    >
+      <Show when={parentId() !== undefined}>
+        <input type="hidden" name="parentId" value={parentId() ?? ""} />
       </Show>
       <img
         id={style.composerAvatar}

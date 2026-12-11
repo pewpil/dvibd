@@ -1,7 +1,10 @@
-import { useNavigate } from "@solidjs/router";
+import { useNavigate, useSubmissions } from "@solidjs/router";
 import {
+  createEffect,
   createMemo,
   createSignal,
+  Errored,
+  Loading,
   Show,
   type Setter,
 } from "solid-js";
@@ -13,7 +16,7 @@ import {
   getSettingsPage,
   updateNotificationPreferences,
   updateProfile,
-} from "../../lib/demo";
+} from "../../server/settings";
 import {
   MAX_BIO_LENGTH,
   MAX_DISPLAY_NAME_LENGTH,
@@ -53,33 +56,53 @@ interface NotificationPreferencesFormProps {
   preferences: NotificationPreferences;
 }
 
-function pause(milliseconds: number): Promise<void> {
-  return new Promise<void>((resolve: () => void): void => {
-    window.setTimeout(resolve, milliseconds);
-  });
+function SettingsLoading(): JSX.Element {
+  return (
+    <section id={style.signedOut} aria-busy="true">
+      <h2 id={style.signedOutTitle}>Loading settings.</h2>
+    </section>
+  );
+}
+
+function SignedOutSettings(): JSX.Element {
+  return (
+    <section id={style.signedOut}>
+      <h2 id={style.signedOutTitle}>Sign in to edit your profile</h2>
+      <p id={style.signedOutText}>
+        Your settings are only available to a signed-in account.
+      </p>
+      <a id={style.signedOutLink} href="/login">
+        Go to login
+      </a>
+    </section>
+  );
 }
 
 export default function Settings(): JSX.Element {
+  const { loggedIn, pending } = useAuth();
   const settings = createMemo<SettingsProfile | null>(() => getSettingsPage());
+  const sessionReady = (): boolean =>
+    !pending() && loggedIn() !== undefined;
+  const signedIn = (): boolean => sessionReady() && loggedIn() === true;
+  const signedOut = (): boolean => sessionReady() && loggedIn() === false;
 
   return [
     <FeedHeader>
       <h1 id={style.headerTitle}>Settings</h1>
       <p id={style.headerSubtitle}>Manage your profile and notifications.</p>
     </FeedHeader>,
-    <Show when={settings()}>
-      {(profile) => <SettingsForm profile={profile()} />}
+    <Show when={!sessionReady()}>
+      <SettingsLoading />
     </Show>,
-    <Show when={settings() === null}>
-      <section id={style.signedOut}>
-        <h2 id={style.signedOutTitle}>Sign in to edit your profile</h2>
-        <p id={style.signedOutText}>
-          Your settings are only available to a signed-in account.
-        </p>
-        <a id={style.signedOutLink} href="/login">
-          Go to login
-        </a>
-      </section>
+    <Show when={signedOut()}>
+      <SignedOutSettings />
+    </Show>,
+    <Show when={signedIn()}>
+      <Loading fallback={<SettingsLoading />}>
+        <Show when={settings()} fallback={<SignedOutSettings />}>
+          {(profile) => <SettingsForm profile={profile()} />}
+        </Show>
+      </Loading>
     </Show>,
   ];
 }
@@ -87,6 +110,9 @@ export default function Settings(): JSX.Element {
 function SettingsForm(props: SettingsFormProps): JSX.Element {
   const { logout } = useAuth();
   const navigate = useNavigate();
+  const submissions = useSubmissions(updateProfile);
+  let baseline: number = -1;
+  let lastRecord: { clear: () => void } | undefined;
   const [displayName, setDisplayName] = createSignal<string>(() => props.profile.name);
   const [bio, setBio] = createSignal<string>(() => props.profile.bio);
   const [website, setWebsite] = createSignal<string>(() => props.profile.website);
@@ -114,53 +140,75 @@ function SettingsForm(props: SettingsFormProps): JSX.Element {
     setSaved(false);
   };
 
+  const clearSubmission = (): void => {
+    lastRecord?.clear();
+    lastRecord = undefined;
+  };
+
   const handleDisplayName = (event: FieldEvent): void => {
     setDisplayName(event.currentTarget.value);
     clearStatus();
+    clearSubmission();
   };
 
   const handleBio = (event: BioEvent): void => {
     setBio(event.currentTarget.value);
     clearStatus();
+    clearSubmission();
   };
 
   const handleWebsite = (event: FieldEvent): void => {
     setWebsite(event.currentTarget.value);
     clearStatus();
+    clearSubmission();
   };
 
   const handleAvatarUrl = (event: FieldEvent): void => {
     setAvatarUrl(event.currentTarget.value);
     clearStatus();
+    clearSubmission();
   };
 
   const handleCoverUrl = (event: FieldEvent): void => {
     setCoverUrl(event.currentTarget.value);
     clearStatus();
+    clearSubmission();
   };
 
-  const handleSave = async (event: SubmitEvent): Promise<void> => {
-    event.preventDefault();
+  const handleSubmit = (): void => {
     if (pending()) {
       return;
     }
+    baseline = submissions.length;
     setPending(true);
     clearStatus();
-    await pause(220);
-    const result: UpdateProfileResult = updateProfile({
-      displayName: displayName(),
-      bio: bio(),
-      website: website(),
-      avatarUrl: avatarUrl(),
-      coverUrl: coverUrl(),
-    });
-    if (result.ok) {
-      setSaved(true);
-    } else {
-      setError(result.error);
-    }
-    setPending(false);
   };
+
+  createEffect(
+    () => submissions.length,
+    (length: number) => {
+      if (baseline < 0 || length <= baseline) {
+        return;
+      }
+      const record = submissions[length - 1];
+      if (record === undefined) {
+        return;
+      }
+      baseline = -1;
+      lastRecord = record;
+      setPending(false);
+      const result: UpdateProfileResult | undefined = record.result;
+      if (record.error !== undefined || result === undefined) {
+        setError("Could not update your profile. Try again.");
+        return;
+      }
+      if (result.ok) {
+        setSaved(true);
+      } else {
+        setError(result.error);
+      }
+    },
+  );
 
   const handleSignOut = async (): Promise<void> => {
     setSignOutError(undefined);
@@ -174,7 +222,12 @@ function SettingsForm(props: SettingsFormProps): JSX.Element {
 
   return (
     <div id={style.settings}>
-      <form id={style.profilePanel} onSubmit={handleSave}>
+      <form
+        id={style.profilePanel}
+        action={updateProfile}
+        method="post"
+        onSubmit={handleSubmit}
+      >
         <header id={style.panelHeader}>
           <h2>Profile</h2>
           <p>Your name, bio, links and images on your public profile.</p>
@@ -306,17 +359,33 @@ function NotificationSettings(): JSX.Element {
   );
 
   return (
-    <Show when={preferences()}>
-      {(current) => (
-        <NotificationPreferencesForm preferences={current()} />
-      )}
-    </Show>
+    <Loading fallback={<p aria-busy="true">Loading notification settings.</p>}>
+      <Errored
+        fallback={(_error, reset) => (
+          <p role="alert">
+            Could not load notification settings.{" "}
+            <button type="button" onClick={reset}>
+              Retry
+            </button>
+          </p>
+        )}
+      >
+        <Show when={preferences()}>
+          {(current) => (
+            <NotificationPreferencesForm preferences={current()} />
+          )}
+        </Show>
+      </Errored>
+    </Loading>
   );
 }
 
 function NotificationPreferencesForm(
   props: NotificationPreferencesFormProps,
 ): JSX.Element {
+  const submissions = useSubmissions(updateNotificationPreferences);
+  let baseline: number = -1;
+  let lastRecord: { clear: () => void } | undefined;
   const [likes, setLikes] = createSignal<boolean>(() => props.preferences.likes);
   const [replies, setReplies] = createSignal<boolean>(() => props.preferences.replies);
   const [follows, setFollows] = createSignal<boolean>(() => props.preferences.follows);
@@ -331,38 +400,60 @@ function NotificationPreferencesForm(
     setSaved(false);
   };
 
+  const clearSubmission = (): void => {
+    lastRecord?.clear();
+    lastRecord = undefined;
+  };
+
   const handleToggle = (setter: Setter<boolean>, event: ToggleEvent): void => {
     setter(event.currentTarget.checked);
     clearStatus();
+    clearSubmission();
   };
 
-  const handleSave = async (event: SubmitEvent): Promise<void> => {
-    event.preventDefault();
+  const handleSubmit = (): void => {
     if (pending()) {
       return;
     }
+    baseline = submissions.length;
     setPending(true);
     clearStatus();
-    await pause(180);
-    const result: UpdateNotificationPreferencesResult =
-      updateNotificationPreferences({
-        likes: likes(),
-        replies: replies(),
-        follows: follows(),
-        reposts: reposts(),
-        mentions: mentions(),
-      });
-    if (result.ok) {
-      setSaved(true);
-    } else {
-      setError(result.error);
-    }
-    setPending(false);
   };
 
+  createEffect(
+    () => submissions.length,
+    (length: number) => {
+      if (baseline < 0 || length <= baseline) {
+        return;
+      }
+      const record = submissions[length - 1];
+      if (record === undefined) {
+        return;
+      }
+      baseline = -1;
+      lastRecord = record;
+      setPending(false);
+      const result: UpdateNotificationPreferencesResult | undefined =
+        record.result;
+      if (record.error !== undefined || result === undefined) {
+        setError("Could not save your notification settings. Try again.");
+        return;
+      }
+      if (result.ok) {
+        setSaved(true);
+      } else {
+        setError(result.error);
+      }
+    },
+  );
+
   return (
-    <form id={style.notificationPanel} onSubmit={handleSave}>
-      <input type="hidden" name="form" value="notifications" />
+    <form
+      id={style.notificationPanel}
+      action={updateNotificationPreferences}
+      method="post"
+      onSubmit={handleSubmit}
+    >
       <header id={style.notificationHeader}>
         <h2>Notifications</h2>
         <p>

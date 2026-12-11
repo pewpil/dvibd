@@ -8,7 +8,7 @@ import {
   Switch,
   type Accessor,
 } from "solid-js";
-import { uploadFile } from "../lib/demo";
+import { uploadFile } from "../lib/chatApi";
 import type {
   ConversationDTO,
   MessageAttachmentDTO,
@@ -167,6 +167,9 @@ export default function CurrentConversation(
   let backButtonElement: HTMLButtonElement | undefined;
   let composerMinHeight: number = 0;
   let handledFocusRequest: number | null = null;
+  let atBottom: boolean = true;
+  let previousConversationId: string | null = null;
+  let previousLoaded: boolean = false;
 
   const stuck = useStuckScroll(
     () => rootElement ?? null,
@@ -206,17 +209,36 @@ export default function CurrentConversation(
     },
   );
 
+  const updateAtBottom = (): void => {
+    const element: HTMLElement | undefined = rootElement;
+    if (element === undefined) {
+      atBottom = true;
+      return;
+    }
+    atBottom =
+      element.scrollHeight - element.scrollTop - element.clientHeight <= 32;
+  };
+
   createEffect(
     () => ({
+      conversationId: props.conversation.id,
       messages: props.messages,
       loaded: props.loaded,
       visible: props.visible,
     }),
     (state: {
+      conversationId: string;
       messages: MessageDTO[];
       loaded: boolean;
       visible: boolean;
     }) => {
+      const conversationChanged: boolean =
+        previousConversationId !== null &&
+        previousConversationId !== state.conversationId;
+      const justLoaded: boolean =
+        state.loaded && (!previousLoaded || conversationChanged);
+      previousConversationId = state.conversationId;
+      previousLoaded = state.loaded;
       if (!state.visible) {
         return;
       }
@@ -224,7 +246,10 @@ export default function CurrentConversation(
       if (element === undefined) {
         return;
       }
-      element.scrollTop = element.scrollHeight;
+      if (justLoaded || atBottom) {
+        element.scrollTop = element.scrollHeight;
+        atBottom = true;
+      }
     },
   );
 
@@ -382,6 +407,7 @@ export default function CurrentConversation(
       ref={(element: HTMLElement): void => {
         rootElement = element;
       }}
+      onScroll={updateAtBottom}
       inert={props.threadInert === true}
     >
       <header

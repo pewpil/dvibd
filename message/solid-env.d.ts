@@ -22,6 +22,11 @@ declare module 'virtual:solid-env/server' {
   const env: {
     readonly "SESSION_SECRET": __Out<__Schema["server"]["SESSION_SECRET"]>;
     readonly "DATABASE_URL": __Out<__Schema["server"]["DATABASE_URL"]>;
+    readonly "STORAGE_DRIVER": __Out<__Schema["server"]["STORAGE_DRIVER"]>;
+    readonly "UPLOAD_DIR": __Out<__Schema["server"]["UPLOAD_DIR"]>;
+    readonly "SUPABASE_URL": __Out<__Schema["server"]["SUPABASE_URL"]>;
+    readonly "SUPABASE_SERVICE_ROLE_KEY": __Out<__Schema["server"]["SUPABASE_SERVICE_ROLE_KEY"]>;
+    readonly "SUPABASE_STORAGE_BUCKET": __Out<__Schema["server"]["SUPABASE_STORAGE_BUCKET"]>;
     readonly "VITE_APP_NAME": __Out<__Schema["client"]["VITE_APP_NAME"]>;
   };
   export { env };

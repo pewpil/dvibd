@@ -1,16 +1,15 @@
 import { useNavigate } from "@solidjs/router";
-import { createSignal, onCleanup } from "solid-js";
+import { createEffect, createSignal, onCleanup } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import {
-  isPostLiked,
-  isPostReposted,
-  isPostSaved,
-  setLike,
-  toggleReposted,
-  toggleSaved,
-} from "../../../lib/demo";
+import { setBookmark } from "../../../server/bookmarks";
+import { setLike } from "../../../server/likes";
+import { setRepost } from "../../../server/reposts";
 import { useAuth } from "../../../contexts/AuthContext";
-import type { LikeResult } from "../../../types/social";
+import type {
+  BookmarkResult,
+  LikeResult,
+  RepostResult,
+} from "../../../types/social";
 import Icon from "../../Icon";
 import style from "../../../styles/components/(home)/post/Actions.module.css";
 
@@ -21,27 +20,70 @@ interface ActionsProps {
   like: number;
   liked: boolean;
   save: number;
+  saved?: boolean;
+  reposted?: boolean;
 }
 
-function pause(milliseconds: number): Promise<void> {
-  return new Promise<void>((resolve: () => void): void => {
-    window.setTimeout(resolve, milliseconds);
-  });
+interface LikeOverride {
+  liked: boolean;
+  likes: number;
+}
+
+interface SaveOverride {
+  saved: boolean;
+  saves: number;
+}
+
+interface RepostOverride {
+  reposted: boolean;
+  reposts: number;
 }
 
 export default function Actions(props: ActionsProps): JSX.Element {
   const [likeBusy, setLikeBusy] = createSignal<boolean>(false);
+  const [saveBusy, setSaveBusy] = createSignal<boolean>(false);
+  const [repostBusy, setRepostBusy] = createSignal<boolean>(false);
+  const [likeOverride, setLikeOverride] = createSignal<LikeOverride | null>(
+    null,
+  );
+  const [saveOverride, setSaveOverride] = createSignal<SaveOverride | null>(
+    null,
+  );
+  const [repostOverride, setRepostOverride] =
+    createSignal<RepostOverride | null>(null);
   const [status, setStatus] = createSignal<string>("");
   const navigate = useNavigate();
   const { loggedIn } = useAuth();
   let statusTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const liked = (): boolean => isPostLiked(props.id);
-  const saved = (): boolean => isPostSaved(props.id);
-  const reposted = (): boolean => isPostReposted(props.id);
-  const likeCount = (): number => props.like + (liked() ? 1 : 0);
-  const saveCount = (): number => props.save + (saved() ? 1 : 0);
-  const repostCount = (): number => props.repost + (reposted() ? 1 : 0);
+  const liked = (): boolean => likeOverride()?.liked ?? props.liked;
+  const saved = (): boolean => saveOverride()?.saved ?? props.saved === true;
+  const reposted = (): boolean =>
+    repostOverride()?.reposted ?? props.reposted === true;
+  const likeCount = (): number => likeOverride()?.likes ?? props.like;
+  const saveCount = (): number => saveOverride()?.saves ?? props.save;
+  const repostCount = (): number => repostOverride()?.reposts ?? props.repost;
+
+  createEffect(
+    () => `${props.like}:${String(props.liked)}`,
+    () => {
+      setLikeOverride(null);
+    },
+  );
+
+  createEffect(
+    () => `${props.save}:${String(props.saved)}`,
+    () => {
+      setSaveOverride(null);
+    },
+  );
+
+  createEffect(
+    () => `${props.repost}:${String(props.reposted)}`,
+    () => {
+      setRepostOverride(null);
+    },
+  );
 
   const announce = (value: string): void => {
     if (statusTimer !== undefined) {
@@ -64,7 +106,7 @@ export default function Actions(props: ActionsProps): JSX.Element {
 
   const likeLabel = (): string => {
     const action: string =
-      !loggedIn()
+      loggedIn() === false
         ? "Sign in to like posts"
         : liked()
           ? "Unlike post"
@@ -76,41 +118,114 @@ export default function Actions(props: ActionsProps): JSX.Element {
     if (likeBusy()) {
       return;
     }
-    if (!loggedIn()) {
-      navigate("/login");
+    if (loggedIn() !== true) {
+      if (loggedIn() === false) {
+        navigate("/login");
+      }
       return;
     }
+    const next: boolean = !liked();
+    setLikeOverride({
+      liked: next,
+      likes: Math.max(0, likeCount() + (next ? 1 : -1)),
+    });
     setLikeBusy(true);
-    announce("");
-    await pause(160);
-    const result: LikeResult = setLike(
-      props.id,
-      liked() ? "unlike" : "like",
-    );
-    if (result.ok) {
-      announce(result.liked ? "Post liked." : "Like removed.");
-    } else {
-      announce(result.error);
+    announce(next ? "Liking post." : "Removing like.");
+    try {
+      const result: LikeResult = await setLike(
+        props.id,
+        next ? "like" : "unlike",
+      );
+      if (result.ok) {
+        setLikeOverride({ liked: result.liked, likes: result.likes });
+        announce(result.liked ? "Post liked." : "Like removed.");
+      } else {
+        setLikeOverride(null);
+        announce(result.error);
+      }
+    } catch {
+      setLikeOverride(null);
+      announce("Could not update your like. Try again.");
+    } finally {
+      setLikeBusy(false);
     }
-    setLikeBusy(false);
   };
 
-  const handleSave = (): void => {
-    if (!loggedIn()) {
-      navigate("/login");
+  const toggleSave = async (): Promise<void> => {
+    if (saveBusy()) {
       return;
     }
-    const value: boolean = toggleSaved(props.id);
-    announce(value ? "Post saved." : "Bookmark removed.");
+    if (loggedIn() !== true) {
+      if (loggedIn() === false) {
+        navigate("/login");
+      }
+      return;
+    }
+    const next: boolean = !saved();
+    setSaveOverride({
+      saved: next,
+      saves: Math.max(0, saveCount() + (next ? 1 : -1)),
+    });
+    setSaveBusy(true);
+    announce(next ? "Saving post." : "Removing bookmark.");
+    try {
+      const result: BookmarkResult = await setBookmark(
+        props.id,
+        next ? "save" : "unsave",
+      );
+      if (result.ok) {
+        setSaveOverride({ saved: result.saved, saves: result.saves });
+        announce(result.saved ? "Post saved." : "Bookmark removed.");
+      } else {
+        setSaveOverride(null);
+        announce(result.error);
+      }
+    } catch {
+      setSaveOverride(null);
+      announce("Could not save this post. Try again.");
+    } finally {
+      setSaveBusy(false);
+    }
   };
 
-  const handleRepost = (): void => {
-    if (!loggedIn()) {
-      navigate("/login");
+  const toggleRepost = async (): Promise<void> => {
+    if (repostBusy()) {
       return;
     }
-    const value: boolean = toggleReposted(props.id);
-    announce(value ? "Post reposted." : "Repost removed.");
+    if (loggedIn() !== true) {
+      if (loggedIn() === false) {
+        navigate("/login");
+      }
+      return;
+    }
+    const next: boolean = !reposted();
+    setRepostOverride({
+      reposted: next,
+      reposts: Math.max(0, repostCount() + (next ? 1 : -1)),
+    });
+    setRepostBusy(true);
+    announce(next ? "Reposting post." : "Removing repost.");
+    try {
+      const result: RepostResult = await setRepost(
+        props.id,
+        next ? "repost" : "unrepost",
+      );
+      if (result.ok) {
+        setRepostOverride({
+          reposted: result.reposted,
+          reposts: result.reposts,
+        });
+        announce(result.reposted ? "Post reposted." : "Repost removed.");
+      } else {
+        setRepostOverride(null);
+        announce(result.error);
+      }
+    } catch {
+      setRepostOverride(null);
+      announce("Could not repost this post. Try again.");
+    } finally {
+      setRepostBusy(false);
+    }
   };
 
   return (
@@ -118,7 +233,7 @@ export default function Actions(props: ActionsProps): JSX.Element {
       <button
         type="button"
         aria-label={likeLabel()}
-        title={!loggedIn() ? "Sign in to like posts" : undefined}
+        title={loggedIn() === false ? "Sign in to like posts" : undefined}
         aria-pressed={liked() ? "true" : "false"}
         aria-busy={likeBusy() ? "true" : "false"}
         aria-disabled={likeBusy() ? "true" : undefined}
@@ -140,8 +255,10 @@ export default function Actions(props: ActionsProps): JSX.Element {
         type="button"
         aria-label="Repost"
         aria-pressed={reposted() ? "true" : "false"}
+        aria-busy={repostBusy() ? "true" : "false"}
+        aria-disabled={repostBusy() ? "true" : undefined}
         class={reposted() ? style.activeRepost : undefined}
-        onClick={handleRepost}
+        onClick={() => void toggleRepost()}
       >
         <span id={style.actionIcon}><Icon name="repost" /></span>
         <span>{repostCount()}</span>
@@ -150,8 +267,10 @@ export default function Actions(props: ActionsProps): JSX.Element {
         type="button"
         aria-label="Save"
         aria-pressed={saved() ? "true" : "false"}
+        aria-busy={saveBusy() ? "true" : "false"}
+        aria-disabled={saveBusy() ? "true" : undefined}
         class={saved() ? style.activeSave : undefined}
-        onClick={handleSave}
+        onClick={() => void toggleSave()}
       >
         <span id={style.actionIcon}><Icon name="save" /></span>
         <span>{saveCount()}</span>
