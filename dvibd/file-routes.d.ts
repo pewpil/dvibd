@@ -35,48 +35,48 @@ declare module "virtual:file-routes" {
   /** The flat route manifest, in scan order. */
   const routes: readonly [
     {
-      path: "/*404";
+      path: "/(api)/auth/login";
+      page: false;
+      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/(api)/auth/login"), Extract<"POST", keyof typeof import("./src/routes/(api)/auth/login")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/(api)/auth/logout";
+      page: false;
+      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/(api)/auth/logout"), Extract<"POST", keyof typeof import("./src/routes/(api)/auth/logout")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/(api)/auth/session";
+      page: false;
+      $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/(api)/auth/session"), Extract<"GET", keyof typeof import("./src/routes/(api)/auth/session")>>>;
+      $HEAD: FileRouteLazyRef<Pick<typeof import("./src/routes/(api)/auth/session"), Extract<"GET", keyof typeof import("./src/routes/(api)/auth/session")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/(api)/auth/signup";
+      page: false;
+      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/(api)/auth/signup"), Extract<"POST", keyof typeof import("./src/routes/(api)/auth/signup")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/(api)/health";
+      page: false;
+      $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/(api)/health"), Extract<"GET", keyof typeof import("./src/routes/(api)/health")>>>;
+      $HEAD: FileRouteLazyRef<Pick<typeof import("./src/routes/(api)/health"), Extract<"GET", keyof typeof import("./src/routes/(api)/health")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/(gui)/*404";
       page: true;
-      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/[...404]"), Extract<"default", keyof typeof import("./src/routes/[...404]")>>>;
-      $$route: FileRouteEagerRef<Pick<typeof import("./src/routes/[...404]"), Extract<"route", keyof typeof import("./src/routes/[...404]")>>>;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/(gui)/[...404]"), Extract<"default", keyof typeof import("./src/routes/(gui)/[...404]")>>>;
+      $$route: FileRouteEagerRef<Pick<typeof import("./src/routes/(gui)/[...404]"), Extract<"route", keyof typeof import("./src/routes/(gui)/[...404]")>>>;
     },
     {
-      path: "/api/auth/login";
-      page: false;
-      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/api/auth/login"), Extract<"POST", keyof typeof import("./src/routes/api/auth/login")>>>;
-      $$route?: undefined;
-    },
-    {
-      path: "/api/auth/logout";
-      page: false;
-      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/api/auth/logout"), Extract<"POST", keyof typeof import("./src/routes/api/auth/logout")>>>;
-      $$route?: undefined;
-    },
-    {
-      path: "/api/auth/session";
-      page: false;
-      $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/api/auth/session"), Extract<"GET", keyof typeof import("./src/routes/api/auth/session")>>>;
-      $HEAD: FileRouteLazyRef<Pick<typeof import("./src/routes/api/auth/session"), Extract<"GET", keyof typeof import("./src/routes/api/auth/session")>>>;
-      $$route?: undefined;
-    },
-    {
-      path: "/api/auth/signup";
-      page: false;
-      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/api/auth/signup"), Extract<"POST", keyof typeof import("./src/routes/api/auth/signup")>>>;
-      $$route?: undefined;
-    },
-    {
-      path: "/api/health";
-      page: false;
-      $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/api/health"), Extract<"GET", keyof typeof import("./src/routes/api/health")>>>;
-      $HEAD: FileRouteLazyRef<Pick<typeof import("./src/routes/api/health"), Extract<"GET", keyof typeof import("./src/routes/api/health")>>>;
-      $$route?: undefined;
-    },
-    {
-      path: "/";
+      path: "/(gui)/";
       page: true;
-      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/index"), Extract<"default", keyof typeof import("./src/routes/index")>>>;
-      $$route: FileRouteEagerRef<Pick<typeof import("./src/routes/index"), Extract<"route", keyof typeof import("./src/routes/index")>>>;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/(gui)/index"), Extract<"default", keyof typeof import("./src/routes/(gui)/index")>>>;
+      $$route: FileRouteEagerRef<Pick<typeof import("./src/routes/(gui)/index"), Extract<"route", keyof typeof import("./src/routes/(gui)/index")>>>;
     }
   ];
   export default routes;
@@ -85,18 +85,18 @@ declare module "virtual:file-routes" {
   export const pageRoutes: readonly [
     {
       path: "/";
-      id: "/";
+      id: "/(gui)/";
       page: true;
-      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/index"), Extract<"default", keyof typeof import("./src/routes/index")>>>;
-      $$route: FileRouteEagerRef<Pick<typeof import("./src/routes/index"), Extract<"route", keyof typeof import("./src/routes/index")>>>;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/(gui)/index"), Extract<"default", keyof typeof import("./src/routes/(gui)/index")>>>;
+      $$route: FileRouteEagerRef<Pick<typeof import("./src/routes/(gui)/index"), Extract<"route", keyof typeof import("./src/routes/(gui)/index")>>>;
       children?: undefined;
     },
     {
       path: "/*404";
-      id: "/*404";
+      id: "/(gui)/*404";
       page: true;
-      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/[...404]"), Extract<"default", keyof typeof import("./src/routes/[...404]")>>>;
-      $$route: FileRouteEagerRef<Pick<typeof import("./src/routes/[...404]"), Extract<"route", keyof typeof import("./src/routes/[...404]")>>>;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/(gui)/[...404]"), Extract<"default", keyof typeof import("./src/routes/(gui)/[...404]")>>>;
+      $$route: FileRouteEagerRef<Pick<typeof import("./src/routes/(gui)/[...404]"), Extract<"route", keyof typeof import("./src/routes/(gui)/[...404]")>>>;
       children?: undefined;
     }
   ];

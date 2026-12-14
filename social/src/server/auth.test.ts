@@ -9,10 +9,10 @@ import { describe, expect, it } from "vitest";
 import { authenticate } from "./auth";
 import { prisma } from "./db";
 import { hashPassword, needsRehash, verifyPassword } from "./password";
-import { GET as sessionRoute } from "../routes/api/auth/session";
-import { POST as loginRoute } from "../routes/api/auth/login";
-import { POST as logoutRoute } from "../routes/api/auth/logout";
-import { POST as signupRoute } from "../routes/api/auth/signup";
+import { GET as sessionRoute } from "../routes/(api)/auth/session";
+import { POST as loginRoute } from "../routes/(api)/auth/login";
+import { POST as logoutRoute } from "../routes/(api)/auth/logout";
+import { POST as signupRoute } from "../routes/(api)/auth/signup";
 import { callApi, createUserFixture, seedFallbackFixtures } from "./test-helpers";
 
 interface JsonUser {
@@ -45,7 +45,7 @@ function signupRequest(
   body: unknown,
   headers: Record<string, string> = {},
 ): Request {
-  return new Request(`${ORIGIN}/api/auth/signup`, {
+  return new Request(`${ORIGIN}/auth/signup`, {
     method: "POST",
     headers: { "content-type": "application/json", ...headers },
     body: JSON.stringify(body),
@@ -56,7 +56,7 @@ function loginRequest(
   body: unknown,
   headers: Record<string, string> = {},
 ): Request {
-  return new Request(`${ORIGIN}/api/auth/login`, {
+  return new Request(`${ORIGIN}/auth/login`, {
     method: "POST",
     headers: { "content-type": "application/json", ...headers },
     body: JSON.stringify(body),
@@ -64,13 +64,13 @@ function loginRequest(
 }
 
 function sessionRequest(cookie?: string): Request {
-  return new Request(`${ORIGIN}/api/auth/session`, {
+  return new Request(`${ORIGIN}/auth/session`, {
     headers: cookie === undefined ? {} : { cookie },
   });
 }
 
 function logoutRequest(cookie?: string): Request {
-  return new Request(`${ORIGIN}/api/auth/logout`, {
+  return new Request(`${ORIGIN}/auth/logout`, {
     method: "POST",
     headers: cookie === undefined ? {} : { cookie },
   });
@@ -305,7 +305,7 @@ describe("signup API", () => {
   it("rejects a non-JSON content type with 415", async () => {
     const response: Response = await callApi(
       signupRoute,
-      new Request(`${ORIGIN}/api/auth/signup`, {
+      new Request(`${ORIGIN}/auth/signup`, {
         method: "POST",
         headers: { "content-type": "text/plain" },
         body: JSON.stringify(validSignupBody()),
@@ -335,7 +335,7 @@ describe("signup API", () => {
 
     const logout: Response = await callApi(
       logoutRoute,
-      new Request(`${ORIGIN}/api/auth/logout`, {
+      new Request(`${ORIGIN}/auth/logout`, {
         method: "POST",
         headers: crossOrigin,
       }),

@@ -1,5 +1,5 @@
 /**
- * The JSON-safe user shape returned by `/api/auth/*` and by server functions
+ * The JSON-safe user shape returned by `/auth/*` and by server functions
  * that expose the signed-in user. Dates cross the wire as ISO 8601 strings.
  *
  * This module is safe to import from client code: it has no Prisma, server,

@@ -70,11 +70,11 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 function conversationPath(id: string): string {
-  return `/api/conversations/${encodeURIComponent(id)}`;
+  return `/conversations/${encodeURIComponent(id)}`;
 }
 
 export async function fetchWorkspace(): Promise<WorkspaceDTO> {
-  return await requestJson<WorkspaceDTO>("/api/conversations");
+  return await requestJson<WorkspaceDTO>("/conversations");
 }
 
 export async function fetchMessages(
@@ -140,7 +140,7 @@ export async function createDirectConversation(
   username: string,
 ): Promise<string> {
   const envelope: DirectEnvelope = await requestJson<DirectEnvelope>(
-    "/api/conversations/direct",
+    "/conversations/direct",
     {
       method: "POST",
       headers: JSON_HEADERS,
@@ -155,7 +155,7 @@ export async function searchUsers(
   signal?: AbortSignal,
 ): Promise<MessageUserDTO[]> {
   const envelope: UsersEnvelope = await requestJson<UsersEnvelope>(
-    `/api/users?query=${encodeURIComponent(query)}`,
+    `/users?query=${encodeURIComponent(query)}`,
     { signal: signal },
   );
   return envelope.users;
@@ -164,7 +164,7 @@ export async function searchUsers(
 export async function uploadFile(file: File): Promise<UploadDTO> {
   const form: FormData = new FormData();
   form.append("file", file);
-  return await requestJson<UploadDTO>("/api/uploads", {
+  return await requestJson<UploadDTO>("/uploads", {
     method: "POST",
     body: form,
   });
@@ -172,7 +172,7 @@ export async function uploadFile(file: File): Promise<UploadDTO> {
 
 export async function fetchSession(): Promise<AuthUser | null> {
   const envelope: UserEnvelope = await requestJson<UserEnvelope>(
-    "/api/auth/session",
+    "/auth/session",
   );
   return envelope.user;
 }
@@ -182,7 +182,7 @@ export async function loginUser(
   password: string,
 ): Promise<AuthUser> {
   const envelope: UserEnvelope = await requestJson<UserEnvelope>(
-    "/api/auth/login",
+    "/auth/login",
     {
       method: "POST",
       headers: JSON_HEADERS,
@@ -202,7 +202,7 @@ export async function signupUser(input: {
   password: string;
 }): Promise<AuthUser> {
   const envelope: UserEnvelope = await requestJson<UserEnvelope>(
-    "/api/auth/signup",
+    "/auth/signup",
     {
       method: "POST",
       headers: JSON_HEADERS,
@@ -216,5 +216,5 @@ export async function signupUser(input: {
 }
 
 export async function logoutUser(): Promise<void> {
-  await requestJson<OkEnvelope>("/api/auth/logout", { method: "POST" });
+  await requestJson<OkEnvelope>("/auth/logout", { method: "POST" });
 }

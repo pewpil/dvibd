@@ -102,7 +102,7 @@ function errorMessage(body: unknown, fallback: string): string {
 }
 
 async function requestSession(): Promise<AuthUser | null> {
-  const response: Response = await fetch("/api/auth/session", {
+  const response: Response = await fetch("/auth/session", {
     method: "GET",
     cache: "no-store",
     credentials: "same-origin",
@@ -179,7 +179,7 @@ function AuthProvider(props: ParentProps) {
   ): Promise<void> => {
     let response: Response;
     try {
-      response = await postJson("/api/auth/login", { identifier, password });
+      response = await postJson("/auth/login", { identifier, password });
     } catch {
       throw new Error(GENERIC_LOGIN_ERROR);
     }
@@ -200,7 +200,7 @@ function AuthProvider(props: ParentProps) {
   const signup = async (input: SignupInput): Promise<void> => {
     let response: Response;
     try {
-      response = await postJson("/api/auth/signup", {
+      response = await postJson("/auth/signup", {
         displayName: input.displayName,
         username: input.username,
         email: input.email,
@@ -226,7 +226,7 @@ function AuthProvider(props: ParentProps) {
   const logout = async (): Promise<void> => {
     let response: Response;
     try {
-      response = await postJson("/api/auth/logout", {});
+      response = await postJson("/auth/logout", {});
     } catch {
       throw new Error(GENERIC_LOGOUT_ERROR);
     }

@@ -124,11 +124,28 @@ Each app uses the same turnkey layout:
   `createRouter` and `fileRoutes(pageRoutes)`.
 - `src/server-config.ts` registers the router as the single-flight collector
   for `configureServerFunctionsServer`.
-- `src/middleware.ts` is the event-first middleware chain and mounts
-  `createAPIHandler(routes)`.
+- `src/middleware.ts` is the event-first middleware chain. It mounts
+  `createAPIHandler(routes)` without a base.
 - `src/routes/**` is file-system routing. A module's default export is a page;
   uppercase `GET`, `POST`, `PUT`, `PATCH`, or `DELETE` exports are API
   handlers. A module with handlers and no default export is an API-only route.
+- Route groups: page routes live under `src/routes/(gui)/**`; API routes
+  live under `src/routes/(api)/**`. Both groups are pathless: the parentheses
+  are organizational only and are stripped from the URL.
+- `(gui)` examples per app: `dvibd` serves `/` and the catch-all 404;
+  `social` serves `/`, `/login`, `/signup`, and its `(home)` pages such as
+  `/explore`, `/bookmarks`, `/notifications`, `/settings`, `/:handle`, and
+  `/:handle/:type/:id`; `message` serves `/`, `/login`, `/signup`, and the
+  catch-all 404.
+- `(api)` examples: all three apps expose `/health` and `/auth/...`.
+  `message` additionally exposes `/conversations/...`, `/uploads/...`, and
+  `/users/...`. Do not add a literal `api` directory inside `(api)` or a base
+  prefix unless the public API shape changes deliberately.
+- The style mirror keeps the group: `src/routes/(gui)/name.tsx` maps to
+  `src/styles/pages/(gui)/name.module.css`. API routes have no CSS module.
+- `file-routes.d.ts` is generated; do not edit it by hand.
+- All three apps now use this layout, and it must be kept when route files are
+  added or moved.
 - `env.ts` at the app root is the typed environment schema. Server variables
   come from `virtual:solid-env/server`; client variables must use the
   `VITE_` prefix and come from `virtual:solid-env/client`.

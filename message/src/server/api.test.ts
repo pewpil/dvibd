@@ -16,22 +16,24 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { commitEventResponse, createRequestEvent } from "@solidjs/web";
 import { provideRequestEvent } from "@solidjs/web/storage";
+import type { StartMiddleware } from "@solidjs/vite-plugin";
 import type { APIHandler } from "filesystem-routing/api";
 import type { Conversation, User } from "./generated/client.mts";
+import { apiHandler } from "../middleware";
 import { prisma } from "./db";
 import { hashPassword } from "./password";
 import { setSession } from "./session";
-import { GET as conversationsGet } from "../routes/api/conversations";
-import { POST as directPost } from "../routes/api/conversations/direct";
-import { GET as messagesGet, POST as messagesPost } from "../routes/api/conversations/[id]/messages";
-import { GET as infoGet } from "../routes/api/conversations/[id]/info";
-import { POST as readPost } from "../routes/api/conversations/[id]/read";
-import { GET as eventsGet } from "../routes/api/conversations/[id]/events";
-import { GET as sessionGet } from "../routes/api/auth/session";
-import { POST as signupPost } from "../routes/api/auth/signup";
-import { POST as loginPost } from "../routes/api/auth/login";
-import { POST as uploadsPost } from "../routes/api/uploads";
-import { GET as uploadGet } from "../routes/api/uploads/[id]";
+import { GET as conversationsGet } from "../routes/(api)/conversations";
+import { POST as directPost } from "../routes/(api)/conversations/direct";
+import { GET as messagesGet, POST as messagesPost } from "../routes/(api)/conversations/[id]/messages";
+import { GET as infoGet } from "../routes/(api)/conversations/[id]/info";
+import { POST as readPost } from "../routes/(api)/conversations/[id]/read";
+import { GET as eventsGet } from "../routes/(api)/conversations/[id]/events";
+import { GET as sessionGet } from "../routes/(api)/auth/session";
+import { POST as signupPost } from "../routes/(api)/auth/signup";
+import { POST as loginPost } from "../routes/(api)/auth/login";
+import { POST as uploadsPost } from "../routes/(api)/uploads";
+import { GET as uploadGet } from "../routes/(api)/uploads/[id]";
 
 interface UserJson {
   id: string;
@@ -217,6 +219,19 @@ async function callApi(
   });
 }
 
+/** Drive a start middleware inside a real request event. */
+async function callMiddleware(
+  middleware: StartMiddleware,
+  request: Request,
+  next: () => Promise<Response>,
+): Promise<Response> {
+  const event = createRequestEvent(request);
+  return provideRequestEvent(event, async (): Promise<Response> => {
+    const response: Response = await middleware(event, next);
+    return commitEventResponse(response, event);
+  });
+}
+
 function postJson(
   path: string,
   body: unknown,
@@ -247,7 +262,7 @@ function conversationUrl(
   conversationId: string,
   suffix: string = "",
 ): string {
-  return `${ORIGIN}/api/conversations/${conversationId}${suffix}`;
+  return `${ORIGIN}/conversations/${conversationId}${suffix}`;
 }
 
 function testUploadDir(): string {
@@ -268,7 +283,7 @@ async function uploadFile(
   form.append("file", new File([new Uint8Array(bytes)], name, { type: mimeType }));
   const response: Response = await callApi(
     uploadsPost,
-    new Request(`${ORIGIN}/api/uploads`, {
+    new Request(`${ORIGIN}/uploads`, {
       method: "POST",
       headers: { cookie: cookie, origin: ORIGIN },
       body: form,
@@ -278,11 +293,41 @@ async function uploadFile(
   return await responseJson<UploadBody>(response);
 }
 
+describe("API mount", () => {
+  it("serves GET /health at the root path", async () => {
+    const response: Response = await callMiddleware(
+      apiHandler,
+      new Request(`${ORIGIN}/health`),
+      async (): Promise<Response> =>
+        new Response("page fallback", { status: 404 }),
+    );
+    expect(response.status).toBe(200);
+    expect(
+      await responseJson<{ app: string; status: string }>(response),
+    ).toEqual({ app: "message", status: "ok" });
+  });
+
+  it("leaves GET /api/health to the chain", async () => {
+    let fallbackCalls: number = 0;
+    const response: Response = await callMiddleware(
+      apiHandler,
+      new Request(`${ORIGIN}/api/health`),
+      async (): Promise<Response> => {
+        fallbackCalls += 1;
+        return new Response("page fallback", { status: 404 });
+      },
+    );
+    expect(fallbackCalls).toBe(1);
+    expect(response.status).toBe(404);
+    expect(await response.text()).toBe("page fallback");
+  });
+});
+
 describe("request guards", () => {
   it("rejects an anonymous workspace read with 401", async () => {
     const response: Response = await callApi(
       conversationsGet,
-      new Request(`${ORIGIN}/api/conversations`),
+      new Request(`${ORIGIN}/conversations`),
     );
     expect(response.status).toBe(401);
     expect(await responseJson<ErrorBody>(response)).toEqual({
@@ -298,7 +343,7 @@ describe("request guards", () => {
     const crossOrigin: Response = await callApi(
       directPost,
       postJson(
-        "/api/conversations/direct",
+        "/conversations/direct",
         { username: "grace" },
         cookie,
         { origin: "https://attacker.example" },
@@ -311,7 +356,7 @@ describe("request guards", () => {
 
     const wrongType: Response = await callApi(
       directPost,
-      new Request(`${ORIGIN}/api/conversations/direct`, {
+      new Request(`${ORIGIN}/conversations/direct`, {
         method: "POST",
         headers: { cookie: cookie, origin: ORIGIN, "content-type": "text/plain" },
         body: '{"username":"grace"}',
@@ -328,7 +373,7 @@ describe("auth API", () => {
   it("signs a new user up with a session cookie that the session endpoint reads", async () => {
     const response: Response = await callApi(
       signupPost,
-      postJson("/api/auth/signup", {
+      postJson("/auth/signup", {
         displayName: "Ada Lovelace",
         username: "ada",
         email: "ada@example.test",
@@ -359,7 +404,7 @@ describe("auth API", () => {
 
     const sessionResponse: Response = await callApi(
       sessionGet,
-      new Request(`${ORIGIN}/api/auth/session`, { headers: { cookie: pair } }),
+      new Request(`${ORIGIN}/auth/session`, { headers: { cookie: pair } }),
     );
     expect(sessionResponse.status).toBe(200);
     const session: SessionBody = await responseJson<SessionBody>(sessionResponse);
@@ -372,7 +417,7 @@ describe("auth API", () => {
     await createUser("grace", "Grace Hopper");
     const response: Response = await callApi(
       loginPost,
-      postJson("/api/auth/login", {
+      postJson("/auth/login", {
         identifier: "grace",
         password: "not the password",
       }),
@@ -391,7 +436,7 @@ describe("workspace and conversation access", () => {
     const cookie: string = await sessionCookieFor(user.id);
     const response: Response = await callApi(
       conversationsGet,
-      new Request(`${ORIGIN}/api/conversations`, { headers: { cookie: cookie } }),
+      new Request(`${ORIGIN}/conversations`, { headers: { cookie: cookie } }),
     );
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
@@ -419,7 +464,7 @@ describe("workspace and conversation access", () => {
 
     const workspaceResponse: Response = await callApi(
       conversationsGet,
-      new Request(`${ORIGIN}/api/conversations`, { headers: { cookie: cookie } }),
+      new Request(`${ORIGIN}/conversations`, { headers: { cookie: cookie } }),
     );
     expect(workspaceResponse.status).toBe(200);
     const workspace: WorkspaceBody =
@@ -529,7 +574,7 @@ describe("messages and receipts", () => {
       const sendResponse: Response = await callApi(
         messagesPost,
         postJson(
-          `/api/conversations/${conversation.id}/messages`,
+          `/conversations/${conversation.id}/messages`,
           { text: "Hello Grace" },
           adaCookie,
         ),
@@ -706,7 +751,7 @@ describe("messages and receipts", () => {
 
     const workspaceResponse: Response = await callApi(
       conversationsGet,
-      new Request(`${ORIGIN}/api/conversations`, { headers: { cookie: cookie } }),
+      new Request(`${ORIGIN}/conversations`, { headers: { cookie: cookie } }),
     );
     const workspace: WorkspaceBody =
       await responseJson<WorkspaceBody>(workspaceResponse);
@@ -745,7 +790,7 @@ describe("uploads", () => {
     expect(png.name).toBe("pixel.png");
     expect(png.mimeType).toBe("image/png");
     expect(png.sizeBytes).toBe(pngBytes.byteLength);
-    expect(png.url).toBe(`/api/uploads/${png.id}`);
+    expect(png.url).toBe(`/uploads/${png.id}`);
     expect(svg.name).toBe("mark.svg");
     expect(svg.mimeType).toBe("image/svg+xml");
     expect(svg.sizeBytes).toBe(svgBytes.byteLength);
@@ -788,7 +833,7 @@ describe("uploads", () => {
     const attachResponse: Response = await callApi(
       messagesPost,
       postJson(
-        `/api/conversations/${conversation.id}/messages`,
+        `/conversations/${conversation.id}/messages`,
         { uploadIds: [png.id, svg.id] },
         adaCookie,
       ),
@@ -890,7 +935,7 @@ describe("upload edge paths", () => {
 
     const getResponse: Response = await callApi(
       uploadGet,
-      new Request(`${ORIGIN}/api/uploads/${upload.id}`, {
+      new Request(`${ORIGIN}/uploads/${upload.id}`, {
         headers: { cookie: cookie },
       }),
       { id: upload.id },
@@ -903,7 +948,7 @@ describe("upload edge paths", () => {
     const sendResponse: Response = await callApi(
       messagesPost,
       postJson(
-        `/api/conversations/${conversation.id}/messages`,
+        `/conversations/${conversation.id}/messages`,
         { uploadIds: [upload.id] },
         cookie,
       ),
@@ -950,7 +995,7 @@ describe("upload edge paths", () => {
 
     const response: Response = await callApi(
       uploadGet,
-      new Request(`${ORIGIN}/api/uploads/${upload.id}`, {
+      new Request(`${ORIGIN}/uploads/${upload.id}`, {
         headers: { cookie: cookie },
       }),
       { id: upload.id },
@@ -986,7 +1031,7 @@ describe("upload edge paths", () => {
 
     const response: Response = await callApi(
       uploadGet,
-      new Request(`${ORIGIN}/api/uploads/${upload.id}`, {
+      new Request(`${ORIGIN}/uploads/${upload.id}`, {
         headers: { cookie: cookie },
       }),
       { id: upload.id },
@@ -1030,7 +1075,7 @@ describe("upload edge paths", () => {
 
     const response: Response = await callApi(
       uploadGet,
-      new Request(`${ORIGIN}/api/uploads/${upload.id}`, {
+      new Request(`${ORIGIN}/uploads/${upload.id}`, {
         headers: { cookie: cookie },
       }),
       { id: upload.id },

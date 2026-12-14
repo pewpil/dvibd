@@ -35,138 +35,138 @@ declare module "virtual:file-routes" {
   /** The flat route manifest, in scan order. */
   const routes: readonly [
     {
-      path: "/*404";
+      path: "/(api)/auth/login";
+      page: false;
+      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/(api)/auth/login"), Extract<"POST", keyof typeof import("./src/routes/(api)/auth/login")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/(api)/auth/logout";
+      page: false;
+      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/(api)/auth/logout"), Extract<"POST", keyof typeof import("./src/routes/(api)/auth/logout")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/(api)/auth/session";
+      page: false;
+      $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/(api)/auth/session"), Extract<"GET", keyof typeof import("./src/routes/(api)/auth/session")>>>;
+      $HEAD: FileRouteLazyRef<Pick<typeof import("./src/routes/(api)/auth/session"), Extract<"GET", keyof typeof import("./src/routes/(api)/auth/session")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/(api)/auth/signup";
+      page: false;
+      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/(api)/auth/signup"), Extract<"POST", keyof typeof import("./src/routes/(api)/auth/signup")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/(api)/conversations/:id/events";
+      page: false;
+      $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/(api)/conversations/[id]/events"), Extract<"GET", keyof typeof import("./src/routes/(api)/conversations/[id]/events")>>>;
+      $HEAD: FileRouteLazyRef<Pick<typeof import("./src/routes/(api)/conversations/[id]/events"), Extract<"GET", keyof typeof import("./src/routes/(api)/conversations/[id]/events")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/(api)/conversations/:id/";
+      page: false;
+      $PATCH: FileRouteLazyRef<Pick<typeof import("./src/routes/(api)/conversations/[id]/index"), Extract<"PATCH", keyof typeof import("./src/routes/(api)/conversations/[id]/index")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/(api)/conversations/:id/info";
+      page: false;
+      $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/(api)/conversations/[id]/info"), Extract<"GET", keyof typeof import("./src/routes/(api)/conversations/[id]/info")>>>;
+      $HEAD: FileRouteLazyRef<Pick<typeof import("./src/routes/(api)/conversations/[id]/info"), Extract<"GET", keyof typeof import("./src/routes/(api)/conversations/[id]/info")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/(api)/conversations/:id/join";
+      page: false;
+      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/(api)/conversations/[id]/join"), Extract<"POST", keyof typeof import("./src/routes/(api)/conversations/[id]/join")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/(api)/conversations/:id/leave";
+      page: false;
+      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/(api)/conversations/[id]/leave"), Extract<"POST", keyof typeof import("./src/routes/(api)/conversations/[id]/leave")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/(api)/conversations/:id/messages";
+      page: false;
+      $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/(api)/conversations/[id]/messages"), Extract<"GET", keyof typeof import("./src/routes/(api)/conversations/[id]/messages")>>>;
+      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/(api)/conversations/[id]/messages"), Extract<"POST", keyof typeof import("./src/routes/(api)/conversations/[id]/messages")>>>;
+      $HEAD: FileRouteLazyRef<Pick<typeof import("./src/routes/(api)/conversations/[id]/messages"), Extract<"GET", keyof typeof import("./src/routes/(api)/conversations/[id]/messages")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/(api)/conversations/:id/read";
+      page: false;
+      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/(api)/conversations/[id]/read"), Extract<"POST", keyof typeof import("./src/routes/(api)/conversations/[id]/read")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/(api)/conversations/direct";
+      page: false;
+      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/(api)/conversations/direct"), Extract<"POST", keyof typeof import("./src/routes/(api)/conversations/direct")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/(api)/conversations/";
+      page: false;
+      $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/(api)/conversations/index"), Extract<"GET", keyof typeof import("./src/routes/(api)/conversations/index")>>>;
+      $HEAD: FileRouteLazyRef<Pick<typeof import("./src/routes/(api)/conversations/index"), Extract<"GET", keyof typeof import("./src/routes/(api)/conversations/index")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/(api)/health";
+      page: false;
+      $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/(api)/health"), Extract<"GET", keyof typeof import("./src/routes/(api)/health")>>>;
+      $HEAD: FileRouteLazyRef<Pick<typeof import("./src/routes/(api)/health"), Extract<"GET", keyof typeof import("./src/routes/(api)/health")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/(api)/uploads/:id";
+      page: false;
+      $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/(api)/uploads/[id]"), Extract<"GET", keyof typeof import("./src/routes/(api)/uploads/[id]")>>>;
+      $HEAD: FileRouteLazyRef<Pick<typeof import("./src/routes/(api)/uploads/[id]"), Extract<"GET", keyof typeof import("./src/routes/(api)/uploads/[id]")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/(api)/uploads/";
+      page: false;
+      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/(api)/uploads/index"), Extract<"POST", keyof typeof import("./src/routes/(api)/uploads/index")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/(api)/users/";
+      page: false;
+      $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/(api)/users/index"), Extract<"GET", keyof typeof import("./src/routes/(api)/users/index")>>>;
+      $HEAD: FileRouteLazyRef<Pick<typeof import("./src/routes/(api)/users/index"), Extract<"GET", keyof typeof import("./src/routes/(api)/users/index")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/(gui)/*404";
       page: true;
-      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/[...404]"), Extract<"default", keyof typeof import("./src/routes/[...404]")>>>;
-      $$route: FileRouteEagerRef<Pick<typeof import("./src/routes/[...404]"), Extract<"route", keyof typeof import("./src/routes/[...404]")>>>;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/(gui)/[...404]"), Extract<"default", keyof typeof import("./src/routes/(gui)/[...404]")>>>;
+      $$route: FileRouteEagerRef<Pick<typeof import("./src/routes/(gui)/[...404]"), Extract<"route", keyof typeof import("./src/routes/(gui)/[...404]")>>>;
     },
     {
-      path: "/api/auth/login";
-      page: false;
-      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/api/auth/login"), Extract<"POST", keyof typeof import("./src/routes/api/auth/login")>>>;
-      $$route?: undefined;
-    },
-    {
-      path: "/api/auth/logout";
-      page: false;
-      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/api/auth/logout"), Extract<"POST", keyof typeof import("./src/routes/api/auth/logout")>>>;
-      $$route?: undefined;
-    },
-    {
-      path: "/api/auth/session";
-      page: false;
-      $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/api/auth/session"), Extract<"GET", keyof typeof import("./src/routes/api/auth/session")>>>;
-      $HEAD: FileRouteLazyRef<Pick<typeof import("./src/routes/api/auth/session"), Extract<"GET", keyof typeof import("./src/routes/api/auth/session")>>>;
-      $$route?: undefined;
-    },
-    {
-      path: "/api/auth/signup";
-      page: false;
-      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/api/auth/signup"), Extract<"POST", keyof typeof import("./src/routes/api/auth/signup")>>>;
-      $$route?: undefined;
-    },
-    {
-      path: "/api/conversations/:id/events";
-      page: false;
-      $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/api/conversations/[id]/events"), Extract<"GET", keyof typeof import("./src/routes/api/conversations/[id]/events")>>>;
-      $HEAD: FileRouteLazyRef<Pick<typeof import("./src/routes/api/conversations/[id]/events"), Extract<"GET", keyof typeof import("./src/routes/api/conversations/[id]/events")>>>;
-      $$route?: undefined;
-    },
-    {
-      path: "/api/conversations/:id/";
-      page: false;
-      $PATCH: FileRouteLazyRef<Pick<typeof import("./src/routes/api/conversations/[id]/index"), Extract<"PATCH", keyof typeof import("./src/routes/api/conversations/[id]/index")>>>;
-      $$route?: undefined;
-    },
-    {
-      path: "/api/conversations/:id/info";
-      page: false;
-      $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/api/conversations/[id]/info"), Extract<"GET", keyof typeof import("./src/routes/api/conversations/[id]/info")>>>;
-      $HEAD: FileRouteLazyRef<Pick<typeof import("./src/routes/api/conversations/[id]/info"), Extract<"GET", keyof typeof import("./src/routes/api/conversations/[id]/info")>>>;
-      $$route?: undefined;
-    },
-    {
-      path: "/api/conversations/:id/join";
-      page: false;
-      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/api/conversations/[id]/join"), Extract<"POST", keyof typeof import("./src/routes/api/conversations/[id]/join")>>>;
-      $$route?: undefined;
-    },
-    {
-      path: "/api/conversations/:id/leave";
-      page: false;
-      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/api/conversations/[id]/leave"), Extract<"POST", keyof typeof import("./src/routes/api/conversations/[id]/leave")>>>;
-      $$route?: undefined;
-    },
-    {
-      path: "/api/conversations/:id/messages";
-      page: false;
-      $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/api/conversations/[id]/messages"), Extract<"GET", keyof typeof import("./src/routes/api/conversations/[id]/messages")>>>;
-      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/api/conversations/[id]/messages"), Extract<"POST", keyof typeof import("./src/routes/api/conversations/[id]/messages")>>>;
-      $HEAD: FileRouteLazyRef<Pick<typeof import("./src/routes/api/conversations/[id]/messages"), Extract<"GET", keyof typeof import("./src/routes/api/conversations/[id]/messages")>>>;
-      $$route?: undefined;
-    },
-    {
-      path: "/api/conversations/:id/read";
-      page: false;
-      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/api/conversations/[id]/read"), Extract<"POST", keyof typeof import("./src/routes/api/conversations/[id]/read")>>>;
-      $$route?: undefined;
-    },
-    {
-      path: "/api/conversations/direct";
-      page: false;
-      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/api/conversations/direct"), Extract<"POST", keyof typeof import("./src/routes/api/conversations/direct")>>>;
-      $$route?: undefined;
-    },
-    {
-      path: "/api/conversations/";
-      page: false;
-      $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/api/conversations/index"), Extract<"GET", keyof typeof import("./src/routes/api/conversations/index")>>>;
-      $HEAD: FileRouteLazyRef<Pick<typeof import("./src/routes/api/conversations/index"), Extract<"GET", keyof typeof import("./src/routes/api/conversations/index")>>>;
-      $$route?: undefined;
-    },
-    {
-      path: "/api/health";
-      page: false;
-      $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/api/health"), Extract<"GET", keyof typeof import("./src/routes/api/health")>>>;
-      $HEAD: FileRouteLazyRef<Pick<typeof import("./src/routes/api/health"), Extract<"GET", keyof typeof import("./src/routes/api/health")>>>;
-      $$route?: undefined;
-    },
-    {
-      path: "/api/uploads/:id";
-      page: false;
-      $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/api/uploads/[id]"), Extract<"GET", keyof typeof import("./src/routes/api/uploads/[id]")>>>;
-      $HEAD: FileRouteLazyRef<Pick<typeof import("./src/routes/api/uploads/[id]"), Extract<"GET", keyof typeof import("./src/routes/api/uploads/[id]")>>>;
-      $$route?: undefined;
-    },
-    {
-      path: "/api/uploads/";
-      page: false;
-      $POST: FileRouteLazyRef<Pick<typeof import("./src/routes/api/uploads/index"), Extract<"POST", keyof typeof import("./src/routes/api/uploads/index")>>>;
-      $$route?: undefined;
-    },
-    {
-      path: "/api/users/";
-      page: false;
-      $GET: FileRouteLazyRef<Pick<typeof import("./src/routes/api/users/index"), Extract<"GET", keyof typeof import("./src/routes/api/users/index")>>>;
-      $HEAD: FileRouteLazyRef<Pick<typeof import("./src/routes/api/users/index"), Extract<"GET", keyof typeof import("./src/routes/api/users/index")>>>;
-      $$route?: undefined;
-    },
-    {
-      path: "/";
+      path: "/(gui)/";
       page: true;
-      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/index"), Extract<"default", keyof typeof import("./src/routes/index")>>>;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/(gui)/index"), Extract<"default", keyof typeof import("./src/routes/(gui)/index")>>>;
       $$route?: undefined;
     },
     {
-      path: "/login";
+      path: "/(gui)/login";
       page: true;
-      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/login"), Extract<"default", keyof typeof import("./src/routes/login")>>>;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/(gui)/login"), Extract<"default", keyof typeof import("./src/routes/(gui)/login")>>>;
       $$route?: undefined;
     },
     {
-      path: "/signup";
+      path: "/(gui)/signup";
       page: true;
-      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/signup"), Extract<"default", keyof typeof import("./src/routes/signup")>>>;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/(gui)/signup"), Extract<"default", keyof typeof import("./src/routes/(gui)/signup")>>>;
       $$route?: undefined;
     }
   ];
@@ -176,33 +176,33 @@ declare module "virtual:file-routes" {
   export const pageRoutes: readonly [
     {
       path: "/";
-      id: "/";
+      id: "/(gui)/";
       page: true;
-      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/index"), Extract<"default", keyof typeof import("./src/routes/index")>>>;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/(gui)/index"), Extract<"default", keyof typeof import("./src/routes/(gui)/index")>>>;
       $$route?: undefined;
       children?: undefined;
     },
     {
       path: "/*404";
-      id: "/*404";
+      id: "/(gui)/*404";
       page: true;
-      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/[...404]"), Extract<"default", keyof typeof import("./src/routes/[...404]")>>>;
-      $$route: FileRouteEagerRef<Pick<typeof import("./src/routes/[...404]"), Extract<"route", keyof typeof import("./src/routes/[...404]")>>>;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/(gui)/[...404]"), Extract<"default", keyof typeof import("./src/routes/(gui)/[...404]")>>>;
+      $$route: FileRouteEagerRef<Pick<typeof import("./src/routes/(gui)/[...404]"), Extract<"route", keyof typeof import("./src/routes/(gui)/[...404]")>>>;
       children?: undefined;
     },
     {
       path: "/login";
-      id: "/login";
+      id: "/(gui)/login";
       page: true;
-      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/login"), Extract<"default", keyof typeof import("./src/routes/login")>>>;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/(gui)/login"), Extract<"default", keyof typeof import("./src/routes/(gui)/login")>>>;
       $$route?: undefined;
       children?: undefined;
     },
     {
       path: "/signup";
-      id: "/signup";
+      id: "/(gui)/signup";
       page: true;
-      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/signup"), Extract<"default", keyof typeof import("./src/routes/signup")>>>;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/(gui)/signup"), Extract<"default", keyof typeof import("./src/routes/(gui)/signup")>>>;
       $$route?: undefined;
       children?: undefined;
     }

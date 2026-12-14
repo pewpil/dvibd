@@ -254,7 +254,7 @@ export async function sendMessage(
   const attachments: AttachmentInput[] = uploads.map(
     (upload): AttachmentInput => ({
       kind: upload.mimeType.startsWith("image/") ? "IMAGE" : "FILE",
-      url: `/api/uploads/${upload.id}`,
+      url: `/uploads/${upload.id}`,
       storageKey: upload.storageKey,
       uploadId: upload.id,
       name: upload.name,

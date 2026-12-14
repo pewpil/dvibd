@@ -190,7 +190,7 @@ export function useConversationEvents(
         const query: string = `after=${encodeURIComponent(
           afterCursor,
         )}&receiptAfter=${encodeURIComponent(receiptCursor)}`;
-        const url: string = `/api/conversations/${encodeURIComponent(
+        const url: string = `/conversations/${encodeURIComponent(
           conversationId,
         )}/events?${query}`;
         const next: EventSource = new EventSource(url);
