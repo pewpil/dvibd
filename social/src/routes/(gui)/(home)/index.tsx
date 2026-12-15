@@ -1,4 +1,13 @@
-import { createMemo, createSignal, Errored, For, Loading, Show } from "solid-js";
+import {
+  createMemo,
+  createSignal,
+  Errored,
+  For,
+  Loading,
+  Match,
+  Show,
+  Switch,
+} from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { getFeed } from "../../../server/posts";
 import type { FeedMode, PostCard } from "../../../types/social";
@@ -32,12 +41,19 @@ function FeedError(props: { onRetry: () => void }): JSX.Element {
   );
 }
 
-function FeedEmpty(): JSX.Element {
+function FeedEmpty(props: { mode: FeedMode }): JSX.Element {
   return (
     <section id={style.feedEmpty}>
       <h2 id={style.feedEmptyTitle}>No posts yet</h2>
       <p id={style.feedEmptyText}>
-        Posts from the people you follow will show up here.
+        <Switch>
+          <Match when={props.mode === "discover"}>
+            The first posts will show up here.
+          </Match>
+          <Match when={props.mode === "following"}>
+            Posts from the people you follow will show up here.
+          </Match>
+        </Switch>
       </p>
     </section>
   );
@@ -46,13 +62,11 @@ function FeedEmpty(): JSX.Element {
 export default function Home(): JSX.Element {
   const { loggedIn, pending } = useAuth();
   const [tab, setTab] = createSignal<string>("Discover");
-  const mode = (): FeedMode =>
-    tab() === "Following" ? "following" : "discover";
-  const feed = createMemo<PostCard[]>(() => getFeed(mode()));
-  const sessionReady = (): boolean =>
-    !pending() && loggedIn() !== undefined;
+  const sessionReady = (): boolean => !pending() && loggedIn() !== undefined;
   const signedIn = (): boolean => sessionReady() && loggedIn() === true;
-  const signedOut = (): boolean => sessionReady() && loggedIn() === false;
+  const mode = (): FeedMode =>
+    signedIn() && tab() === "Following" ? "following" : "discover";
+  const feed = createMemo<PostCard[]>(() => getFeed(mode()));
 
   return (
     <div id={style.homePage}>
@@ -66,23 +80,19 @@ export default function Home(): JSX.Element {
         </FeedHeader>
         <Composer />
       </Show>
-      <Show when={signedOut()}>
+      <Show when={!signedIn()}>
         <Hero />
       </Show>
-      <Show when={!signedOut()}>
-        <Loading fallback={<FeedLoading />}>
-          <Errored
-            fallback={(_error, reset) => <FeedError onRetry={reset} />}
+      <Loading fallback={<FeedLoading />}>
+        <Errored fallback={(_error, reset) => <FeedError onRetry={reset} />}>
+          <Show
+            when={feed().length === 0}
+            fallback={<PostList posts={feed()} />}
           >
-            <Show
-              when={feed().length === 0}
-              fallback={<PostList posts={feed()} />}
-            >
-              <FeedEmpty />
-            </Show>
-          </Errored>
-        </Loading>
-      </Show>
+            <FeedEmpty mode={mode()} />
+          </Show>
+        </Errored>
+      </Loading>
     </div>
   );
 }

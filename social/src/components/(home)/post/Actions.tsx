@@ -228,6 +228,12 @@ export default function Actions(props: ActionsProps): JSX.Element {
     }
   };
 
+  const sharePost = (): void => {
+    if (loggedIn() === false) {
+      navigate("/login");
+    }
+  };
+
   return (
     <footer id={style.postActions}>
       <button
@@ -275,7 +281,7 @@ export default function Actions(props: ActionsProps): JSX.Element {
         <span id={style.actionIcon}><Icon name="save" /></span>
         <span>{saveCount()}</span>
       </button>
-      <button type="button" aria-label="Share">
+      <button type="button" aria-label="Share" onClick={sharePost}>
         <span id={style.actionIcon}><Icon name="share" /></span>
       </button>
       <span id={style.likeStatus} role="status">

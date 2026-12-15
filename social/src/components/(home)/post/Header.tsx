@@ -1,5 +1,7 @@
 import { createEffect, createSignal, Show } from "solid-js";
+import { useNavigate } from "@solidjs/router";
 import type { JSX } from "@solidjs/web";
+import { useAuth } from "../../../contexts/AuthContext";
 import Icon from "../../Icon";
 import style from "../../../styles/components/(home)/post/Header.module.css";
 
@@ -18,6 +20,8 @@ interface HeaderProps {
 export default function Header(props: HeaderProps): JSX.Element {
   let trigger: HTMLButtonElement | undefined;
   let menuElement: HTMLDivElement | undefined;
+  const navigate = useNavigate();
+  const { loggedIn } = useAuth();
   const [menuOpen, setMenuOpen] = createSignal<boolean>(false);
   const avatar = (): string => props.avatar ?? "/profile-picture.svg";
   const profileHref = (): string => `/@${encodeURIComponent(props.handle)}`;
@@ -30,6 +34,10 @@ export default function Header(props: HeaderProps): JSX.Element {
   };
 
   const toggleMenu = (): void => {
+    if (loggedIn() === false) {
+      navigate("/login");
+      return;
+    }
     setOpen(!menuOpen());
   };
 
@@ -149,8 +157,14 @@ export default function Header(props: HeaderProps): JSX.Element {
           type="button"
           id={style.postHeaderMore}
           aria-label="More options"
-          aria-haspopup="menu"
-          aria-expanded={menuOpen() ? "true" : "false"}
+          aria-haspopup={loggedIn() === false ? undefined : "menu"}
+          aria-expanded={
+            loggedIn() === false
+              ? undefined
+              : menuOpen()
+                ? "true"
+                : "false"
+          }
           onClick={toggleMenu}
         >
           <span id={style.moreIcon}><Icon name="more" /></span>
