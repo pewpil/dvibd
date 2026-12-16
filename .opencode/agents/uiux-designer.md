@@ -1,6 +1,7 @@
 ---
 description: Owns design direction, flows, states, and the retained design system
 mode: subagent
+model: opencode-go/subq-savant-1.4-free
 color: "#ec4899"
 permissions:
   - action: edit

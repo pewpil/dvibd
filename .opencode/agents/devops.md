@@ -1,6 +1,7 @@
 ---
 description: Owns build configuration, environment, Netlify deployment, and runtime health
 mode: subagent
+model: opencode-go/subq-savant-1.4-free
 color: "#14b8a6"
 permissions:
   - action: subagent

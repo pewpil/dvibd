@@ -1,6 +1,7 @@
 ---
 description: Manages OpenCode agents, skills, MCP integrations, and project configuration
 mode: subagent
+model: opencode-go/subq-savant-1.4-free
 color: "#64748b"
 permissions:
   - action: edit

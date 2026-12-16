@@ -1,6 +1,7 @@
 ---
 description: Diagnoses defects and fixes them at the root cause with the smallest safe change
 mode: subagent
+model: opencode-go/subq-savant-1.4-free
 color: "#ef4444"
 permissions:
   - action: subagent

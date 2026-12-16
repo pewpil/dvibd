@@ -1,6 +1,7 @@
 ---
 description: Researches the project and produces implementation plans without changing code
 mode: subagent
+model: opencode-go/subq-savant-1.4-free
 color: "#8b5cf6"
 permissions:
   - action: edit
