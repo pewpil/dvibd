@@ -8,6 +8,131 @@
       "effect": "allow"
     },
     {
+      "action": "skill",
+      "resource": "design-taste-frontend",
+      "effect": "ask"
+    },
+    {
+      "action": "skill",
+      "resource": "impeccable",
+      "effect": "ask"
+    },
+    {
+      "action": "skill",
+      "resource": "graphify",
+      "effect": "ask"
+    },
+    {
+      "action": "skill",
+      "resource": "animate",
+      "effect": "ask"
+    },
+    {
+      "action": "skill",
+      "resource": "animate-expo",
+      "effect": "ask"
+    },
+    {
+      "action": "skill",
+      "resource": "animation-performance",
+      "effect": "ask"
+    },
+    {
+      "action": "skill",
+      "resource": "animation-vocabulary",
+      "effect": "ask"
+    },
+    {
+      "action": "skill",
+      "resource": "apple-design",
+      "effect": "ask"
+    },
+    {
+      "action": "skill",
+      "resource": "ask-emil",
+      "effect": "ask"
+    },
+    {
+      "action": "skill",
+      "resource": "ask-sonner",
+      "effect": "ask"
+    },
+    {
+      "action": "skill",
+      "resource": "break-ui",
+      "effect": "ask"
+    },
+    {
+      "action": "skill",
+      "resource": "choreograph",
+      "effect": "ask"
+    },
+    {
+      "action": "skill",
+      "resource": "emil-design-eng",
+      "effect": "ask"
+    },
+    {
+      "action": "skill",
+      "resource": "find-animation-opportunities",
+      "effect": "ask"
+    },
+    {
+      "action": "skill",
+      "resource": "fix-layout-shift",
+      "effect": "ask"
+    },
+    {
+      "action": "skill",
+      "resource": "gestures",
+      "effect": "ask"
+    },
+    {
+      "action": "skill",
+      "resource": "improve-animations",
+      "effect": "ask"
+    },
+    {
+      "action": "skill",
+      "resource": "interrupt-ui",
+      "effect": "ask"
+    },
+    {
+      "action": "skill",
+      "resource": "learn-taste",
+      "effect": "ask"
+    },
+    {
+      "action": "skill",
+      "resource": "mobile-native",
+      "effect": "ask"
+    },
+    {
+      "action": "skill",
+      "resource": "pick-ui-library",
+      "effect": "ask"
+    },
+    {
+      "action": "skill",
+      "resource": "prototype",
+      "effect": "ask"
+    },
+    {
+      "action": "skill",
+      "resource": "remove-animations",
+      "effect": "ask"
+    },
+    {
+      "action": "skill",
+      "resource": "review-animations",
+      "effect": "ask"
+    },
+    {
+      "action": "skill",
+      "resource": "write-swift",
+      "effect": "ask"
+    },
+    {
       "action": "shell",
       "resource": "*docker-compose-patterns/scripts/*",
       "effect": "ask"

@@ -100,5 +100,29 @@ any follow-ups.
 - `security-best-practices` for TypeScript and framework security.
 - `typescript-strict` for strict TypeScript configuration and error fixes.
 - `archify` for architecture and flow diagrams that explain a page or feature. Keep UI design in `.superdesign/`.
+- `design-taste-frontend` for Taste Skill page systems and browser-checked design passes through the sandboxed workflow.
+- `impeccable` for design direction, critique, audit, polish, harden, and browser-checked page workflows; run approval-gated verbs only after explicit user approval.
+- `animate` for building web animations with explicit purpose, easing, duration, and exit.
+- `animate-expo` for React Native and Expo animations, gestures, sheets, screen transitions, and haptics.
+- `animation-performance` for keeping web animations in the frame budget and diagnosing dropped frames.
+- `animation-vocabulary` for naming motion effects and prompting precisely.
+- `apple-design` for Apple-style interface design and fluid motion principles.
+- `ask-emil` for routing a request to the right design or animation skill or sequence.
+- `ask-sonner` for Sonner toast setup, styling, and troubleshooting.
+- `break-ui` for stress-testing UI with worst-case data and reporting failures.
+- `choreograph` for coordinating multi-element motion timing, order, overlap, and stillness.
+- `emil-design-eng` for UI polish, component design, and animation decision guidance.
+- `find-animation-opportunities` for read-only proposals of motion worth adding and rejecting what should not.
+- `fix-layout-shift` for finding and fixing layout shifts with browser measurements and before/after evidence.
+- `gestures` for interruptible drag, swipe, and sheet interactions that track the finger.
+- `improve-animations` for auditing motion and writing prioritized implementation plans.
+- `interrupt-ui` for making animations interruptible and fixing jumps, restarts, and blocked clicks.
+- `learn-taste` for turning approved session design corrections into `DESIGN.md` or project rules.
+- `mobile-native` for native-feeling mobile web touch, viewport, input, and safe-area fixes.
+- `pick-ui-library` for selecting frontend libraries from a curated list.
+- `prototype` for building multiple UI variants behind a visual picker and promoting the chosen one.
+- `remove-animations` for removing unnecessary motion and orphaned animation code.
+- `review-animations` for strict review of animation and motion code against a high craft bar.
+- `write-swift` for modern Swift 6 concurrency, value types, protocols, and API design.
 - When a page, flow, or state machine changes, update its Archify diagram and `docs/diagrams/archify/manifest.json` in the same change.
 - Inspect FigCraft layers with the `figcraft` MCP (`inspect_document`, `get_node`) for exact style values. Do not derive styles from PNGs or screenshots; use images only for visual verification.

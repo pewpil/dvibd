@@ -34,8 +34,13 @@ separate from application code and operational work.
 ## Ownership
 
 - `.opencode/**`: active agent definitions and project configuration.
-- `.agents/**`: installed skills and their provenance records.
+- `.agents/**`: installed project stack skills under `.agents/skills/` and
+  their provenance records.
 - `AGENTS.md`, app-level `AGENTS.md` files, and `skills-lock.json`.
+- Scaffold-root skills inherited through ancestor discovery under the scaffold
+  root's `.opencode/skills/`: read-only from this project. Do not move, edit,
+  or reinstall skill contents here; assign them in agent definitions and mirror
+  their `ask` gates in `.opencode/opencode.json`.
 - MCP server configuration, connection verification, and authentication
   prerequisites.
 

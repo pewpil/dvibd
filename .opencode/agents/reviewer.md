@@ -63,6 +63,12 @@ regressions. Do not approve while a blocking finding remains.
 - `server-components` for server and client boundaries.
 - `design-guidelines` for UI, motion, and accessibility review.
 - `frontend-design` for visual direction and anti-generic review.
+- `graphify` for pinned, code-only knowledge-graph questions through the
+  sandboxed wrapper.
+- `apple-design` for Apple-style interface and motion review criteria.
+- `emil-design-eng` for UI polish, component design, and animation review
+  standards.
+- `review-animations` for strict review of animation and motion code.
 - `good-css` for CSS technique and maintainability.
 - `security-review` for vulnerability review.
 - `security-audit` for source-first audits.

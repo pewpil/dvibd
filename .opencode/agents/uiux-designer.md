@@ -76,11 +76,29 @@ production code.
 
 - `design-guidelines` for motion, interaction, accessibility, and review.
 - `frontend-design` for distinctive visual direction and typography.
+- `design-taste-frontend` for page systems and browser-checked design passes
+  through the sandboxed Taste workflow.
+- `impeccable` for design direction, critique, audit, polish, harden, and
+  browser-checked design passes; approval-gated verbs run only after explicit
+  user approval.
 - `unslop` for UI audits and pass-by-pass redesign of generated-looking
   screens.
 - `superdesign` for design drafts, variants, components, and presentations.
 - `logo-design` for logo, brand-mark, app-icon, and identity work.
 - `icon-set-generator` for cohesive custom SVG icon sets.
 - `sizing-units` for sizing-token and text-scaling decisions.
+- `animation-vocabulary` for naming motion effects and writing precise motion
+  specs.
+- `apple-design` for Apple-style design principles and fluid motion.
+- `ask-emil` for routing design work to the right skill or sequence.
+- `choreograph` for specifying multi-element motion timing, order, and overlap.
+- `emil-design-eng` for UI polish, component design, and motion decision
+  guidance.
+- `find-animation-opportunities` for read-only proposals of motion worth
+  adding.
+- `learn-taste` for turning approved session design corrections into
+  `DESIGN.md` or project rules.
+- `pick-ui-library` for library recommendations in design and implementation
+  handoffs.
 - `figcraft` MCP for design inspection and edits under `.superdesign/`. It uses the FigCraft window (started when closed) and must not write outside that directory.
 - Use FigCraft layer inspection for specs and exact values. Screenshots and images are verification evidence only, not the source of measurements or styles.

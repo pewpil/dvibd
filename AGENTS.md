@@ -470,11 +470,13 @@ Active agents live in `.opencode/agents/`:
 - Specialists: `planner`, `frontend`, `backend`, `database`, `debugger`,
   `devops`, `tester`, `reviewer`, `configurator`, and `uiux-designer`.
 
-Official skills and one local adaptation are installed under `.agents/skills/`.
-The Solid set ships with the installed packages; the Netlify, Prisma, Docker,
-and Microsoft TypeScript skills are fetched from their official repositories.
-`git-commit` is a local adaptation of the community-contributed
-`github/awesome-copilot` skill.
+Project stack skills and one local adaptation are installed under
+`.agents/skills/`. The Solid set ships with the installed packages; the
+Netlify, Prisma, Docker, and Microsoft TypeScript skills are fetched from
+their official repositories. `git-commit` is a local adaptation of the
+community-contributed `github/awesome-copilot` skill. New and changed
+scaffold-root skills are inherited from the scaffold root's `.opencode/skills/`
+directory; do not migrate or reinstall existing skills into `.agents/skills/`.
 
 | Skill | Source | Primary owners |
 | --- | --- | --- |
@@ -490,14 +492,27 @@ and Microsoft TypeScript skills are fetched from their official repositories.
 | `archify-pr` | `tt-a1i/archify` (Apache-2.0) | `devops` |
 | `supabase` | `supabase/agent-skills` (MIT) | `backend`, `database`, `devops` |
 | `supabase-postgres-best-practices` | `supabase/agent-skills` (MIT) | `database`, `backend`, `reviewer` |
+| `design-taste-frontend` | Leon Lin (MIT) | `frontend`, `uiux-designer` |
+| `impeccable` | Paul Bakaus (Apache-2.0) | `frontend`, `uiux-designer` |
+| `graphify` | Graphify Labs (Apache-2.0) | `reviewer` |
+| `animate`, `animate-expo`, `animation-performance`, `ask-sonner`, `break-ui`, `fix-layout-shift`, `gestures`, `improve-animations`, `interrupt-ui`, `mobile-native`, `prototype`, `remove-animations`, `write-swift` | `emilkowalski/skills` (MIT) | `frontend` |
+| `animation-vocabulary`, `ask-emil`, `choreograph`, `find-animation-opportunities`, `learn-taste`, `pick-ui-library` | `emilkowalski/skills` (MIT) | `frontend`, `uiux-designer` |
+| `apple-design`, `emil-design-eng` | `emilkowalski/skills` (MIT) | `frontend`, `uiux-designer`, `reviewer` |
+| `review-animations` | `emilkowalski/skills` (MIT) | `frontend`, `reviewer` |
 
 Both Supabase skills are official Supabase skills pinned at commit
-`c9be0e931b7930f7d02126d04774d904c381e7d7`.
+`c9be0e931b7930f7d02126d04774d904c381e7d7`. The 22 `emilkowalski/skills`
+entries are pinned at commit `8660acef2380863cd8a6f40febd208e4f396d0d2` in the
+scaffold-root `skills-lock.json`.
 
-Design and security skills from the scaffold root remain assigned through the
-role charters and are mirrored into the active agents. Every installed skill
-belongs to at least one active agent. Do not load a skill an agent does not
-own.
+Design, animation, security, and graphify skills from the scaffold root remain
+assigned through the role charters and are mirrored into the active agents.
+`design-taste-frontend`, `impeccable`, `graphify`, and the 22
+`emilkowalski/skills` entries are gated with `ask` in `.opencode/opencode.json`
+so the project wildcard skill allow cannot shadow their gates; follow the
+scaffold-root `AGENTS.md` sandbox and approval rules when using them. Every
+installed skill belongs to at least one active agent. Do not load a skill an
+agent does not own.
 
 Restore every installed skill from the lock with:
 
