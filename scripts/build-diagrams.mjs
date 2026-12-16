@@ -4,7 +4,7 @@ import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const manifestPath = join(root, "docs", "diagrams", "manifest.json");
+const manifestPath = join(root, "docs", "diagrams", "archify", "manifest.json");
 const archify = join(root, ".agents", "skills", "archify", "bin", "archify.mjs");
 const checkOnly = process.argv.includes("--check");
 const browserNames = [

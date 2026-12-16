@@ -79,4 +79,4 @@ blockers. Do not claim completion without evidence.
 - `git-commit` for structured commits after the user explicitly asks for one.
 - `archify` for repository maps and architecture diagrams.
 - `archify-pr` for PR change diagrams after the user explicitly asks.
-- When a use is created or materially changed, require its Archify diagram, source JSON, manifest entry, and registry row in the same task. Do not accept code and diagram disagreement.
+- For every change, require its Archify diagram, source JSON, manifest entry, and registry row in the same task. Do not accept code and diagram disagreement.

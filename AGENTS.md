@@ -14,7 +14,7 @@ wins only where it is more specific.
 | `message/` | The messaging product. Solid 2.0 Start mode app, port `3003`. |
 | `orm/` | Shared Prisma schema, migrations, and generation scripts. |
 | `db/` | Local PostgreSQL service managed by Docker Compose on port `3001`. |
-| `docs/diagrams/` | Local-only Archify diagrams, served on port `3004` by `scripts/serve-diagrams.mjs`. Gitignored. |
+| `docs/diagrams/` | Local-only diagrams: Archify under `docs/diagrams/archify/` and Mermaid under `docs/diagrams/mermaid/`, served on port `3004` by `scripts/serve-diagrams.mjs`. Gitignored. |
 | `.superdesign/` | Canonical design directory: written design system, records, and `.figcraft` files. Local only. |
 | `.agents/skills/` | Installed agent skills. Contents are local only; provenance lives in each `SOURCE.md`. |
 | `.opencode/` | Active OpenCode agents and project configuration. |
@@ -34,7 +34,9 @@ Do not scaffold another app at the project root. Each app owns its own
 
 The diagrams server binds to `127.0.0.1`. Override the port with
 `DIAGRAMS_PORT` and the host with `DIAGRAMS_HOST`. It serves the canonical
-HTML, manifest, and source JSON from `docs/diagrams/`.
+HTML, manifest, and source JSON from `docs/diagrams/` (Archify files under
+`docs/diagrams/archify/`; Mermaid sources and static gallery under
+`docs/diagrams/mermaid/`).
 
 Control the local services with `./exec`:
 
@@ -234,14 +236,14 @@ handler. The app runs on the configured port in `vite.config.ts`.
 
 ## Diagram lockstep
 
-A use is a feature, user flow, request path, data model, API contract, state
-machine, or deployment path that a reader needs to understand.
-
-- When a use is created or materially changed, update or create its Archify
-  diagram in the same change.
-- Canonical diagrams are local-only under `docs/diagrams/`: source JSON in
-  `src/`, the delivered HTML alongside, and an entry in `manifest.json` plus
-  the local README table. The directory is gitignored.
+- Create or update the affected Archify diagram for every change that touches
+  architecture, workflow, sequence, data model, schema, API contract, state
+  machine, timeline, or deployment path. Do not wait for a diagram to be
+  requested, and do not exempt a change because it is small or outside the
+  starter. If no diagram covers the changed surface, create one.
+- Canonical Archify diagrams are local-only under `docs/diagrams/archify/`:
+  source JSON in `src/`, the delivered HTML alongside, and an entry in
+  `manifest.json` plus the local README table. The directory is gitignored.
 - Never commit diagram source JSON, HTML, manifests, registry rows, receipts,
   or screenshots. They are local working artifacts.
 - Regenerate with `node scripts/build-diagrams.mjs <slug>`. The script runs
@@ -249,14 +251,56 @@ machine, or deployment path that a reader needs to understand.
   finalizes, verifies, and rejects absolute repository paths in the output.
 - The diagram and the code must agree. If they disagree, the change is
   incomplete.
-- A refactor that does not change a use does not need a new diagram, but it
-  must not leave a stale claim in an existing one.
+- Even a refactor that does not change behavior must not leave a stale claim
+  in an existing diagram. Regenerate or update it whenever the code and
+  diagram disagree.
 - `.archify/` is working state only. Do not treat it as the canonical artifact.
 - `archify-pr` change diagrams are supplementary. Store them under
-  `docs/diagrams/changes/` only when requested.
-- The starter `docs/diagrams/apps-architecture.html` is descriptive.
+  `docs/diagrams/archify/changes/` only when requested.
+- Mermaid.js is an independent diagramming option for current web development
+  uses. Keep Mermaid sources, rendered SVGs, manifest, and the static gallery
+  under `docs/diagrams/mermaid/`. Do not reference Archify diagrams from
+  Mermaid diagrams or their supporting material and do not add a separate
+  Mermaid README; the Mermaid diagram set below is the registry.
+- The starter `docs/diagrams/archify/apps-architecture.html` is descriptive.
   Regenerate it with `meta.repository` and `sources` for code-backed evidence.
 - Archify does not replace `.superdesign` for UI design.
+
+### Mermaid diagram set
+
+Mermaid diagrams cover every current web development use that Mermaid supports.
+They are independent of the Archify diagrams.
+
+- Sources: `docs/diagrams/mermaid/src/*.mmd`
+- Rendered SVGs: `docs/diagrams/mermaid/svg/*.svg`
+- Registry metadata: `docs/diagrams/mermaid/manifest.json`
+- Static gallery: `docs/diagrams/mermaid/index.html`, served at
+  `http://127.0.0.1:3004/mermaid/` by `node scripts/serve-diagrams.mjs`.
+- Use Mermaid `12.4.1` while v13 is in beta. When v13 leaves beta and reaches
+  a stable release, migrate the sources, rendered SVGs, manifest, and gallery
+  to v13.
+- Validate every `.mmd` source with Mermaid and re-render its SVG. When a
+  represented use changes, update its source, SVG, manifest, and gallery in
+  the same change.
+
+| Slug | Type | Use |
+| --- | --- | --- |
+| `system-topology` | Flowchart | Local and production topology, ports, shared ORM, clients, sessions, databases, delivery, and upload storage |
+| `request-lifecycle` | Sequence | Production Netlify and local Vite request path through static delivery, middleware, SSR, server functions, API routes, sessions, and Prisma |
+| `build-deploy-pipeline` | Flowchart | Per-app build, shared ORM generation, Vite outputs, streaming function wrapper, hosted migrations, runtime environment, and plugin deferral |
+| `local-development-services` | Flowchart | Local setup, Docker PostgreSQL, ORM generation and migrations, `./exec`, dev ports, `LOCAL_ENV` lock, and local production server |
+| `verification-workflow` | Flowchart | Typecheck, lint, Vitest client and server projects, build outputs, local probes, service checks, and artifact hygiene |
+| `shared-data-model` | ER | All 23 shared Prisma models, scalar attributes, keys, relationships, cardinalities, and enum value notes |
+| `database-migration-workflow` | Flowchart | Shared schema and generated clients, local Docker migrations, hosted Prisma Postgres deployment, environment lock, and seed separation |
+| `auth-session-security` | Sequence | Shared request-security guards, Zod validation, rate limits, password hashing, signed session cookies, expiry, logout, and security headers |
+| `dvibd-routes-api` | Flowchart | `dvibd` route groups, middleware, Home counter shell, 404 handling, auth and health APIs, typed environment, and runtime |
+| `social-api-flows` | Sequence | Social auth and session handling, reads, signed-out Discover, interaction and content writes, settings, notifications, revalidation, ownership, and rate limits |
+| `message-api-flows` | Sequence | Message auth, health, conversations, direct chats, join/leave/mute/read, messages, event setup, users, and uploads entry and exit |
+| `message-realtime-sse` | State | SSE stream auth, rate limit, access, cursors, headers, ready frame, message and receipt polling, presence, lifetime, cancellation, and errors |
+| `upload-storage-flow` | Sequence | Upload validation, metadata cleanup, local and Supabase Storage drivers, signed URLs, proxied reads, attachment linkage, and server-only environment rules |
+| `social-public-discover` | Flowchart | Signed-out Home session resolution, Hero and public Discover without feed chrome or composer, login-gated actions, and loading, error, and empty states |
+| `social-route-states` | Flowchart | Social route and surface-state map with canonical copy and transitions across Home, Explore, Notifications, Bookmarks, Profile, Post, Settings, auth, and 404 |
+| `message-route-states` | Flowchart | Message workspace routes, desktop and mobile screens, list, thread, info, and account states, auth, and canonical copy and actions |
 
 ## Data layer
 
@@ -338,10 +382,10 @@ The Vitest client project covers component tests in jsdom. The server project
 covers full request/response cycles against the real server runtime. A
 failing diagnostic or rendering warning is a defect, not noise.
 
-If a use changed, run `node scripts/build-diagrams.mjs <slug>` and
-`node scripts/build-diagrams.mjs --check`. Update the local source JSON, HTML,
-manifest entry, and registry row. They are gitignored and are not part of the
-commit.
+After any app change, run `node scripts/build-diagrams.mjs <slug>` for each
+affected diagram and `node scripts/build-diagrams.mjs --check`. Update the
+local source JSON, HTML, manifest entry, and registry row. They are gitignored
+and are not part of the commit.
 
 ## Version control
 

@@ -115,8 +115,8 @@ cd message && npm run typecheck && npm run lint && npm test && npm run build
 
 Architecture and flow diagrams are local-only under `docs/diagrams/` and are
 gitignored. The starter is
-[apps-architecture.html](docs/diagrams/apps-architecture.html) locally, with
-source in `docs/diagrams/src/apps-architecture.architecture.json`.
+[apps-architecture.html](docs/diagrams/archify/apps-architecture.html) locally,
+with source in `docs/diagrams/archify/src/apps-architecture.architecture.json`.
 
 Serve the diagrams on `http://127.0.0.1:3004/`:
 
@@ -138,7 +138,7 @@ node scripts/build-diagrams.mjs --check
 
 A change that creates or materially changes a use must update its local
 diagram files in the same change. They are not committed. See
-`docs/diagrams/README.md` and `AGENTS.md > Diagram lockstep`.
+`docs/diagrams/archify/README.md` and `AGENTS.md > Diagram lockstep`.
 
 ## Agents and skills
 
