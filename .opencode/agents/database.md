@@ -1,7 +1,7 @@
 ---
 description: Owns the shared Prisma schema, migrations, data access, and local PostgreSQL service
 mode: subagent
-model: opencode-go/subq-savant-1.4-free
+model: opencode-go/subq-savant-1.4-free#max
 color: "#f59e0b"
 permissions:
   - action: subagent

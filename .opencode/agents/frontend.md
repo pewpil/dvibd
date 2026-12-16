@@ -1,7 +1,7 @@
 ---
 description: Implements Solid 2.0 browser UI, CSS Modules, and the retained design system
 mode: subagent
-model: opencode-go/subq-savant-1.4-free
+model: opencode-go/subq-savant-1.4-free#max
 color: "#10b981"
 permissions:
   - action: subagent

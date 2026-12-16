@@ -1,7 +1,7 @@
 ---
 description: Implements Solid 2.0 server functions, API routes, sessions, and domain behavior
 mode: subagent
-model: opencode-go/subq-savant-1.4-free
+model: opencode-go/subq-savant-1.4-free#max
 color: "#0ea5e9"
 permissions:
   - action: subagent

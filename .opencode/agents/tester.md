@@ -1,7 +1,7 @@
 ---
 description: Designs and writes automated tests that prove behavior without changing production code
 mode: subagent
-model: opencode-go/subq-savant-1.4-free
+model: opencode-go/subq-savant-1.4-free#max
 color: "#a855f7"
 permissions:
   - action: subagent
