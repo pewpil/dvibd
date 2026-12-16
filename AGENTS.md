@@ -236,16 +236,19 @@ handler. The app runs on the configured port in `vite.config.ts`.
 
 ## Diagram lockstep
 
-- Create or update the affected Archify diagram for every change that touches
+- Create or update the affected diagrams for every change that touches
   architecture, workflow, sequence, data model, schema, API contract, state
-  machine, timeline, or deployment path. Do not wait for a diagram to be
-  requested, and do not exempt a change because it is small or outside the
-  starter. If no diagram covers the changed surface, create one.
+  machine, timeline, or deployment path: the Archify diagram and, for every
+  affected use Mermaid supports, the corresponding Mermaid diagram. Do not
+  wait for a diagram to be requested, and do not exempt a change because it
+  is small or outside the starter. If no diagram covers the changed surface,
+  create one in each set that supports it.
 - Canonical Archify diagrams are local-only under `docs/diagrams/archify/`:
   source JSON in `src/`, the delivered HTML alongside, and an entry in
   `manifest.json` plus the local README table. The directory is gitignored.
 - Never commit diagram source JSON, HTML, manifests, registry rows, receipts,
-  or screenshots. They are local working artifacts.
+  screenshots, Mermaid `.mmd` sources, or rendered SVG files. They are local
+  working artifacts.
 - Regenerate with `node scripts/build-diagrams.mjs <slug>`. The script runs
   Archify with update checks disabled, detects a Chromium browser from `PATH`,
   finalizes, verifies, and rejects absolute repository paths in the output.
@@ -262,6 +265,14 @@ handler. The app runs on the configured port in `vite.config.ts`.
   under `docs/diagrams/mermaid/`. Do not reference Archify diagrams from
   Mermaid diagrams or their supporting material and do not add a separate
   Mermaid README; the Mermaid diagram set below is the registry.
+- Mermaid lockstep: for a new use Mermaid supports, create a Mermaid source
+  under `docs/diagrams/mermaid/src/`. For a changed represented use, update
+  its `.mmd` source, re-render its SVG under `docs/diagrams/mermaid/svg/`, and
+  update `docs/diagrams/mermaid/manifest.json` and
+  `docs/diagrams/mermaid/index.html` in the same change. The Mermaid diagram
+  and the code must agree; a behavior-preserving refactor must not leave a
+  stale Mermaid claim. Mermaid diagram files are local and gitignored, and are
+  not committed.
 - The starter `docs/diagrams/archify/apps-architecture.html` is descriptive.
   Regenerate it with `meta.repository` and `sources` for code-backed evidence.
 - Archify does not replace `.superdesign` for UI design.
@@ -279,9 +290,13 @@ They are independent of the Archify diagrams.
 - Use Mermaid `12.4.1` while v13 is in beta. When v13 leaves beta and reaches
   a stable release, migrate the sources, rendered SVGs, manifest, and gallery
   to v13.
-- Validate every `.mmd` source with Mermaid and re-render its SVG. When a
-  represented use changes, update its source, SVG, manifest, and gallery in
-  the same change.
+- Lockstep: for a new use Mermaid supports, create a source under
+  `docs/diagrams/mermaid/src/`. When a represented use changes, update its
+  `.mmd` source, re-render its SVG under `docs/diagrams/mermaid/svg/`, and
+  update `manifest.json` and `index.html` in the same change. Validate every
+  `.mmd` source with Mermaid 12.4.1 before rendering. The diagram and the code
+  must agree; a behavior-preserving refactor must not leave a stale Mermaid
+  claim. These files are local and gitignored, and are not committed.
 
 | Slug | Type | Use |
 | --- | --- | --- |
@@ -382,10 +397,14 @@ The Vitest client project covers component tests in jsdom. The server project
 covers full request/response cycles against the real server runtime. A
 failing diagnostic or rendering warning is a defect, not noise.
 
-After any app change, run `node scripts/build-diagrams.mjs <slug>` for each
-affected diagram and `node scripts/build-diagrams.mjs --check`. Update the
-local source JSON, HTML, manifest entry, and registry row. They are gitignored
-and are not part of the commit.
+After any app change, verify both diagram sets. For Archify, run
+`node scripts/build-diagrams.mjs <slug>` for each affected diagram and
+`node scripts/build-diagrams.mjs --check`, and update the local source JSON,
+HTML, manifest entry, and registry row. For Mermaid, validate and re-render
+every affected `.mmd` source with Mermaid 12.4.1 and keep its SVG, manifest
+entry, and gallery link current; there is no committed Mermaid CLI wrapper, so
+use the pinned Mermaid toolchain directly. Both sets are gitignored and are not
+part of the commit.
 
 ## Version control
 

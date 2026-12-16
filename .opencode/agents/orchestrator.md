@@ -79,4 +79,4 @@ blockers. Do not claim completion without evidence.
 - `git-commit` for structured commits after the user explicitly asks for one.
 - `archify` for repository maps and architecture diagrams.
 - `archify-pr` for PR change diagrams after the user explicitly asks.
-- For every change, require its Archify diagram, source JSON, manifest entry, and registry row in the same task. Do not accept code and diagram disagreement.
+- For every change, require its Archify diagram, source JSON, manifest entry, and registry row in the same task, and, for every affected use Mermaid supports, the Mermaid source, re-rendered SVG, manifest entry, and gallery link. Do not accept code and diagram disagreement.

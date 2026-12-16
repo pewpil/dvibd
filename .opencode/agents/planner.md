@@ -69,4 +69,4 @@ not change files or project state.
 - `netlify-frameworks` for the hosting and framework path.
 - `prisma-orm-setup` for data-layer connection and provider decisions.
 - `archify` for architecture, workflow, sequence, data, schema, timeline, and waterfall diagrams.
-- `archify` plans must include the diagram update, source JSON, manifest entry, and registry row for every new or materially changed use.
+- Plan both diagram sets for every new or materially changed use: the Archify diagram update, source JSON, manifest entry, and registry row, plus the Mermaid `.mmd` source, re-rendered SVG, manifest entry, and gallery link where Mermaid supports the use.

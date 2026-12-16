@@ -81,4 +81,4 @@ regressions. Do not approve while a blocking finding remains.
 - `supabase-postgres-best-practices` for Postgres, RLS, index, and migration review.
 - `typescript-strict` for strictness and suppression review.
 - `typescript-update` for version and migration review.
-- Block a change when a created or materially changed use has no updated Archify diagram, or when the code and diagram disagree.
+- Block a change when a created or materially changed use has no updated Archify diagram or, where Mermaid supports it, no updated Mermaid diagram, or when the code and either diagram disagree.

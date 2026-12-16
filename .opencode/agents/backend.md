@@ -90,4 +90,4 @@ any follow-ups.
 - `supabase-postgres-best-practices` for Postgres schema, query, index, and RLS guidance behind Prisma access.
 - `typescript-strict` for strict TypeScript at server boundaries.
 - `archify` for request, workflow, sequence, and service architecture diagrams.
-- When a server function, API route, session path, or request flow changes, update its Archify diagram and registry entry in the same change.
+- When a server function, API route, session path, or request flow changes, update its Archify diagram and registry entry, plus its Mermaid source, SVG, manifest entry, and gallery link where Mermaid supports the use, in the same change.

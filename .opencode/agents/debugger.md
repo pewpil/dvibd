@@ -61,4 +61,4 @@ Report the symptom, reproduction, root cause, fix, evidence, and residual risk.
 - `reactivity-diagnostics` for every diagnostic code and its repair.
 - `agent-loops` for capture evidence and regression budgets.
 - `security-review` when the defect touches a boundary or authorization path.
-- When a fix changes a documented flow or state, update the matching Archify diagram and registry entry in the same change.
+- When a fix changes a documented flow or state, update the matching Archify diagram and registry entry, plus the matching Mermaid source, SVG, manifest entry, and gallery link where Mermaid supports the use, in the same change.

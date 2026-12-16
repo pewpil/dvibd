@@ -76,4 +76,4 @@ verification performed, and any follow-ups.
 - `docker-destructive-guardrails` before any destructive Docker command.
 - `typescript-strict` for typed schema and client consumers.
 - `archify` for ERD, data-flow, and schema diagrams.
-- When the schema or data flow changes, update its ERD or dataflow diagram and registry entry in the same change.
+- When the schema or data flow changes, update its Archify ERD or dataflow diagram and registry entry, plus its Mermaid source, SVG, manifest entry, and gallery link where Mermaid supports the use, in the same change.

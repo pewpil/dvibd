@@ -125,5 +125,5 @@ any follow-ups.
 - `remove-animations` for removing unnecessary motion and orphaned animation code.
 - `review-animations` for strict review of animation and motion code against a high craft bar.
 - `write-swift` for modern Swift 6 concurrency, value types, protocols, and API design.
-- When a page, flow, or state machine changes, update its Archify diagram and `docs/diagrams/archify/manifest.json` in the same change.
+- When a page, flow, or state machine changes, update its Archify diagram and `docs/diagrams/archify/manifest.json`, plus its Mermaid `.mmd` source, SVG, `docs/diagrams/mermaid/manifest.json`, and `index.html` where Mermaid supports the use, in the same change.
 - Inspect FigCraft layers with the `figcraft` MCP (`inspect_document`, `get_node`) for exact style values. Do not derive styles from PNGs or screenshots; use images only for visual verification.

@@ -71,4 +71,4 @@ coverage gaps.
 - `agent-loops` for capture artifacts and re-run budgets.
 - `security-review` for boundary and authorization test coverage.
 - `typescript-strict` for typed fixtures, test helpers, and assertions.
-- When a use changes, check that its diagram was regenerated and its registry entry is current.
+- When a use changes, check that both its Archify and its Mermaid diagram were regenerated and that both registry entries are current.

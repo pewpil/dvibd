@@ -88,4 +88,4 @@ rollback notes, and blockers.
 - `git-commit` for structured commits after the user explicitly asks for one.
 - `archify` for deployment, workflow, sequence, and repository architecture diagrams.
 - `archify-pr` for PR or MR change diagrams after the user explicitly asks.
-- When deployment, build, or runtime topology changes, update the architecture diagram and registry entry in the same change.
+- When deployment, build, or runtime topology changes, update the Archify architecture diagram and registry entry, plus the Mermaid source, SVG, manifest entry, and gallery link where Mermaid supports the use, in the same change.
