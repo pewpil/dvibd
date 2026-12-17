@@ -1,0 +1,79 @@
+div#menuLayer {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  visibility: hidden;
+  pointer-events: none;
+  transition: visibility 0s linear var(--duration-exit);
+
+  &.open {
+    visibility: visible;
+    pointer-events: auto;
+    transition: visibility 0s;
+  }
+
+  & > div#scrim {
+    position: absolute;
+    inset: 0;
+    background: var(--scrim);
+    opacity: 0;
+    transition: opacity var(--duration-exit) var(--ease-exit);
+  }
+
+  &.open > div#scrim {
+    opacity: 1;
+    transition: opacity var(--duration-settle) var(--ease-entrance);
+  }
+
+  & > div#drawer {
+    position: absolute;
+    top: 0.75rem;
+    right: var(--space-4);
+    bottom: 0.75rem;
+    left: var(--space-4);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    opacity: 0;
+    transform: translateX(-1rem);
+    transition:
+      opacity var(--duration-exit) var(--ease-exit),
+      transform var(--duration-exit) var(--ease-exit);
+  }
+
+  &.open > div#drawer {
+    opacity: 1;
+    transform: none;
+    transition:
+      opacity var(--duration-settle) var(--ease-entrance),
+      transform var(--duration-settle) var(--ease-entrance);
+  }
+}
+
+@media (min-width: 60em) {
+  div#menuLayer {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  div#menuLayer {
+    & > div#scrim {
+      transition: opacity var(--duration-quick) ease !important;
+    }
+
+    & > div#drawer {
+      transform: none !important;
+      transition: opacity var(--duration-quick) ease !important;
+    }
+
+    &.open > div#scrim {
+      transition: opacity var(--duration-quick) ease !important;
+    }
+
+    &.open > div#drawer {
+      transform: none !important;
+      transition: opacity var(--duration-quick) ease !important;
+    }
+  }
+}

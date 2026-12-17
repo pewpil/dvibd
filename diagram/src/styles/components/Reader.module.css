@@ -1,0 +1,18 @@
+main#reader {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-8);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--surface-strong);
+  overflow: auto;
+}
+
+@media (max-width: 59.99em) {
+  main#reader {
+    flex: 1;
+    padding: var(--space-6);
+  }
+}

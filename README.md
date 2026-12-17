@@ -1,12 +1,13 @@
 # dvibd apps
 
-Three fullstack apps built on Solid 2.0 Start mode:
+Four apps built on Solid 2.0 Start mode:
 
 | App | Role | Dev port | Directory |
 | --- | --- | --- | --- |
 | `dvibd` | Marketing and account surface | `3000` | `dvibd/` |
 | `social` | Social feed | `3002` | `social/` |
 | `message` | Messaging | `3003` | `message/` |
+| `diagram` | Diagram library and reader | `3005` | `diagram/` |
 
 ## Local services
 
@@ -16,7 +17,11 @@ Three fullstack apps built on Solid 2.0 Start mode:
 | PostgreSQL | `3001` | `cd db && docker compose up -d` |
 | `social` | `3002` | `cd social && npm run dev` |
 | `message` | `3003` | `cd message && npm run dev` |
-| Diagrams | `3004` | `node scripts/serve-diagrams.mjs` |
+| `diagrams` | `3004` | `node scripts/serve-diagrams.mjs` |
+| `diagram` | `3005` | `cd diagram && npm run dev` |
+
+`diagrams` on `3004` serves the generated docs; `diagram` on `3005` is the
+Solid app.
 
 Control all services with `./exec`:
 
@@ -25,6 +30,7 @@ Control all services with `./exec`:
 ./exec off
 ./exec check
 ./exec on --db --diagrams
+./exec on diagram
 ./exec off --message
 ./exec mcp check
 ./exec mcp on --figcraft
@@ -41,10 +47,12 @@ expanded command path (`ok`, `missing`, or `not executable`), the mode, the
 window, and whether it is accepting agents.
 
 Each app uses `@solidjs/vite-plugin` with `start: true` and `ssr: true`,
-TypeScript 7, file-system routing through `filesystem-routing`, Solid server
-functions, API routes, Zod validation, and signed cookie sessions. Netlify
-serves `dist/client` and runs one streaming function around
-`dist/server/server.js`.
+TypeScript 7, and file-system routing through `filesystem-routing`. The product
+apps add Solid server functions, API routes, Zod validation at their
+boundaries, signed cookie sessions, and Prisma access; `diagram` is menu-only,
+with Start SSR and a client-only typed env (`VITE_APP_NAME`), and no server
+functions, API routes, database, or session yet. Netlify serves `dist/client`
+and runs one streaming function around `dist/server/server.js`.
 
 ## Requirements
 
@@ -103,13 +111,19 @@ Production splits relational data from binary objects.
   Prisma Postgres URL. A `prisma+postgres://` Accelerate URL needs a deliberate
   adapter change; do not hand one to `PrismaPg`.
 
+The `diagram` app has no relational or object storage in this pass.
+
 ## Verification
 
 ```bash
 cd dvibd && npm run typecheck && npm run lint && npm test && npm run build
 cd social && npm run typecheck && npm run lint && npm test && npm run build
 cd message && npm run typecheck && npm run lint && npm test && npm run build
+cd diagram && npm run typecheck && npm run lint && npm test && npm run build
 ```
+
+`diagram` has a client Vitest project only in this pass; its server suite
+arrives with API routes.
 
 ## Diagrams
 
@@ -123,6 +137,8 @@ Serve the diagrams on `http://127.0.0.1:3004/`:
 ```bash
 node scripts/serve-diagrams.mjs
 ```
+
+The `diagrams` server on `3004` is separate from the `diagram` app on `3005`.
 
 Regenerate and verify one diagram:
 

@@ -1,0 +1,24 @@
+div#app {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+}
+
+div#app > div#shell {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+div#app > div#shell > main#loading {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  padding: var(--space-10) var(--space-4);
+  color: var(--ink-soft);
+  font-size: var(--type-small);
+}

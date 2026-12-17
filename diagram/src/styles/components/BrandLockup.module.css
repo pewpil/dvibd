@@ -1,0 +1,31 @@
+div#brandLockup {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-width: 0;
+
+  &.grow {
+    flex: 1 1 auto;
+  }
+
+  & > span#wordmark {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ink);
+    font-family: var(--font-heading);
+    font-size: 1.25rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 1;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 24em) {
+  div#brandLockup {
+    & > span#wordmark {
+      display: none;
+    }
+  }
+}

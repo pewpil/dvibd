@@ -1,0 +1,46 @@
+button#categoryHeader {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  width: 100%;
+  min-height: 2rem;
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: 0.375rem;
+  background: var(--surface-strong);
+  color: var(--ink-soft);
+  font-family: var(--font-body);
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: 1;
+  text-align: left;
+  cursor: pointer;
+  transition: color var(--duration-quick) ease;
+
+  &:hover {
+    color: var(--ink);
+  }
+
+  & > svg {
+    width: 0.75rem;
+    height: 0.75rem;
+    transition: transform var(--duration-quick) ease;
+  }
+
+  &[aria-expanded="true"] > svg {
+    transform: rotate(90deg);
+  }
+
+  & > span#name {
+    flex: 1;
+    min-width: 0;
+  }
+
+  & > span#count {
+    flex: none;
+    color: var(--ink-soft);
+    font-size: var(--type-meta);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+}

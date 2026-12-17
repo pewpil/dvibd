@@ -27,7 +27,7 @@ if [[ -z "$RUN_PATH" ]]; then
 fi
 SETPRIV_BIN="$(command -v setpriv 2>/dev/null || true)"
 
-APP_NAMES=(db diagrams dvibd social message)
+APP_NAMES=(db diagrams dvibd social message diagram)
 
 declare -A APP_DIR=(
   ["db"]="db"
@@ -35,6 +35,7 @@ declare -A APP_DIR=(
   ["dvibd"]="dvibd"
   ["social"]="social"
   ["message"]="message"
+  ["diagram"]="diagram"
 )
 
 declare -A APP_PORT=(
@@ -43,6 +44,7 @@ declare -A APP_PORT=(
   ["dvibd"]="3000"
   ["social"]="3002"
   ["message"]="3003"
+  ["diagram"]="3005"
 )
 
 declare -A APP_LABEL=(
@@ -51,6 +53,7 @@ declare -A APP_LABEL=(
   ["dvibd"]="dvibd"
   ["social"]="social"
   ["message"]="message"
+  ["diagram"]="diagram"
 )
 
 declare -A APP_CMD=(
@@ -59,6 +62,7 @@ declare -A APP_CMD=(
   ["dvibd"]="npm run dev"
   ["social"]="npm run dev"
   ["message"]="npm run dev"
+  ["diagram"]="npm run dev"
 )
 
 usage() {
@@ -74,13 +78,15 @@ subcommands
 
 projects
   --db        PostgreSQL via docker compose        port 3001
-  --diagrams  Archify diagram server               port 3004
+  --diagrams  static diagram docs server           port 3004
+  --diagram   diagram Solid app                    port 3005
   --dvibd     dvibd Solid app                      port 3000
   --social    social Solid app                     port 3002
   --message   message Solid app                    port 3003
   --all       every project above
 
 Positional names are also accepted: ./exec on dvibd social
+`diagrams` (3004) is the static docs server; `diagram` (3005) is the app.
 With no project flags, on and off apply to every project.
 
 mcp
@@ -103,6 +109,7 @@ examples
   ./exec on
   ./exec off
   ./exec on --db --diagrams
+  ./exec on diagram
   ./exec on dvibd social message
   ./exec off --message
   ./exec check
@@ -982,7 +989,8 @@ resolve_targets() {
     case "$arg" in
       all) all=1 ;;
       db | postgres | database | postgresql) wanted[db]=1 ;;
-      diagrams | diagram) wanted[diagrams]=1 ;;
+      diagrams) wanted[diagrams]=1 ;;
+      diagram) wanted[diagram]=1 ;;
       dvibd) wanted[dvibd]=1 ;;
       social) wanted[social]=1 ;;
       message) wanted[message]=1 ;;

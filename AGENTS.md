@@ -12,6 +12,7 @@ wins only where it is more specific.
 | `dvibd/` | The dvibd marketing and account surface. Solid 2.0 Start mode app, port `3000`. |
 | `social/` | The social feed product. Solid 2.0 Start mode app, port `3002`. |
 | `message/` | The messaging product. Solid 2.0 Start mode app, port `3003`. |
+| `diagram/` | The diagram library and reader. Solid 2.0 Start mode app, port `3005`; menu-only first, with no database or session yet. |
 | `orm/` | Shared Prisma schema, migrations, and generation scripts. |
 | `db/` | Local PostgreSQL service managed by Docker Compose on port `3001`. |
 | `docs/diagrams/` | Local-only diagrams: Archify under `docs/diagrams/archify/` and Mermaid under `docs/diagrams/mermaid/`, served on port `3004` by `scripts/serve-diagrams.mjs`. Gitignored. |
@@ -30,13 +31,15 @@ Do not scaffold another app at the project root. Each app owns its own
 | PostgreSQL | `3001` | `cd db && docker compose up -d` |
 | `social` | `3002` | `cd social && npm run dev` |
 | `message` | `3003` | `cd message && npm run dev` |
-| Diagrams | `3004` | `node scripts/serve-diagrams.mjs` |
+| `diagrams` | `3004` | `node scripts/serve-diagrams.mjs` |
+| `diagram` | `3005` | `cd diagram && npm run dev` |
 
 The diagrams server binds to `127.0.0.1`. Override the port with
 `DIAGRAMS_PORT` and the host with `DIAGRAMS_HOST`. It serves the canonical
 HTML, manifest, and source JSON from `docs/diagrams/` (Archify files under
 `docs/diagrams/archify/`; Mermaid sources and static gallery under
-`docs/diagrams/mermaid/`).
+`docs/diagrams/mermaid/`). The `diagrams` service on `3004` is the static docs
+server; `diagram` on `3005` is the Solid app.
 
 Control the local services with `./exec`:
 
@@ -45,6 +48,7 @@ Control the local services with `./exec`:
 ./exec off
 ./exec check
 ./exec on --db --diagrams
+./exec on diagram
 ./exec off --message
 ./exec on dvibd social message
 ./exec mcp check
@@ -77,6 +81,11 @@ MCP configuration and is separate from the service lifecycle commands.
 | Hosting and deployment | Netlify through a thin streaming function wrapper around `dist/server/server.js`; static `dist/client` plus a Netlify Function. The `@netlify/vite-plugin` integration is deferred because its toolchain requires TypeScript 5 AST APIs while this project uses TypeScript 7 |
 | Runtime | Node.js 26 LTS in every workspace, currently `26.14.0`, with `"engines": { "node": ">=26" }` and `@types/node` `26.x` |
 | Environment and secrets | Typed `env.ts` schemas, `.env` locally, Netlify environment settings in deployment; no secret in a build artifact or committed file |
+
+The `diagram` app is menu-only in this first pass: it inherits the UI, build,
+validation, styling, and hosting choices above but has no Prisma client,
+database, session, server test project, or storage yet. Its `package.json`
+omits the Prisma, `pg`, and cookie packages; add them with the persistence work.
 
 ## Solid 2.0 rules
 
@@ -139,15 +148,15 @@ Each app uses the same turnkey layout:
   `/explore`, `/bookmarks`, `/notifications`, `/settings`, `/:handle`, and
   `/:handle/:type/:id`; `message` serves `/`, `/login`, `/signup`, and the
   catch-all 404.
-- `(api)` examples: all three apps expose `/health` and `/auth/...`.
+- `(api)` examples: the three product apps expose `/health` and `/auth/...`.
   `message` additionally exposes `/conversations/...`, `/uploads/...`, and
   `/users/...`. Do not add a literal `api` directory inside `(api)` or a base
   prefix unless the public API shape changes deliberately.
 - The style mirror keeps the group: `src/routes/(gui)/name.tsx` maps to
   `src/styles/pages/(gui)/name.module.css`. API routes have no CSS module.
 - `file-routes.d.ts` is generated; do not edit it by hand.
-- All three apps now use this layout, and it must be kept when route files are
-  added or moved.
+- All four apps use this layout (`diagram` is menu-only in this pass); keep it
+  when route files are added or moved.
 - `env.ts` at the app root is the typed environment schema. Server variables
   come from `virtual:solid-env/server`; client variables must use the
   `VITE_` prefix and come from `virtual:solid-env/client`.
@@ -300,22 +309,24 @@ They are independent of the Archify diagrams.
 
 | Slug | Type | Use |
 | --- | --- | --- |
-| `system-topology` | Flowchart | Local and production topology, ports, shared ORM, clients, sessions, databases, delivery, and upload storage |
-| `request-lifecycle` | Sequence | Production Netlify and local Vite request path through static delivery, middleware, SSR, server functions, API routes, sessions, and Prisma |
-| `build-deploy-pipeline` | Flowchart | Per-app build, shared ORM generation, Vite outputs, streaming function wrapper, hosted migrations, runtime environment, and plugin deferral |
-| `local-development-services` | Flowchart | Local setup, Docker PostgreSQL, ORM generation and migrations, `./exec`, dev ports, `LOCAL_ENV` lock, and local production server |
-| `verification-workflow` | Flowchart | Typecheck, lint, Vitest client and server projects, build outputs, local probes, service checks, and artifact hygiene |
-| `shared-data-model` | ER | All 23 shared Prisma models, scalar attributes, keys, relationships, cardinalities, and enum value notes |
-| `database-migration-workflow` | Flowchart | Shared schema and generated clients, local Docker migrations, hosted Prisma Postgres deployment, environment lock, and seed separation |
-| `auth-session-security` | Sequence | Shared request-security guards, Zod validation, rate limits, password hashing, signed session cookies, expiry, logout, and security headers |
-| `dvibd-routes-api` | Flowchart | `dvibd` route groups, middleware, Home counter shell, 404 handling, auth and health APIs, typed environment, and runtime |
-| `social-api-flows` | Sequence | Social auth and session handling, reads, signed-out Discover, interaction and content writes, settings, notifications, revalidation, ownership, and rate limits |
-| `message-api-flows` | Sequence | Message auth, health, conversations, direct chats, join/leave/mute/read, messages, event setup, users, and uploads entry and exit |
-| `message-realtime-sse` | State | SSE stream auth, rate limit, access, cursors, headers, ready frame, message and receipt polling, presence, lifetime, cancellation, and errors |
-| `upload-storage-flow` | Sequence | Upload validation, metadata cleanup, local and Supabase Storage drivers, signed URLs, proxied reads, attachment linkage, and server-only environment rules |
-| `social-public-discover` | Flowchart | Signed-out Home session resolution, Hero and public Discover without feed chrome or composer, login-gated actions, and loading, error, and empty states |
-| `social-route-states` | Flowchart | Social route and surface-state map with canonical copy and transitions across Home, Explore, Notifications, Bookmarks, Profile, Post, Settings, auth, and 404 |
-| `message-route-states` | Flowchart | Message workspace routes, desktop and mobile screens, list, thread, info, and account states, auth, and canonical copy and actions |
+| `system-topology` | Flowchart | Local and production topology: four apps and ports, the static diagrams server on 3004, shared ORM, per-app clients and sessions, PostgreSQL, Netlify CDN and streaming function, upload storage, and diagram menu-only scope. |
+| `request-lifecycle` | Sequence | Request path through static delivery, streaming SSR, middleware, server functions, API routes, sessions, and Prisma for the product apps, with diagram reusing only the Start SSR path. |
+| `build-deploy-pipeline` | Flowchart | Per-app build for four apps, shared ORM generation for the data-bearing apps, Vite client and server outputs, streaming function wrapper, hosted migrations, runtime environment, and the deferred TypeScript 7 plugin integration. |
+| `local-development-services` | Flowchart | Local setup, Docker PostgreSQL, ORM generation and migrations, ./exec service control for four apps plus the static diagrams server, dev ports, LOCAL_ENV lock, and local production server. |
+| `verification-workflow` | Flowchart | Typecheck, lint, Vitest client and server projects, diagram client-only tests, build outputs, local SSR and API probes, ./exec check, and artifact hygiene. |
+| `shared-data-model` | ER | Full shared schema with all 23 models, scalar attributes, keys, relationships, cardinalities, and enum value notes. |
+| `database-migration-workflow` | Flowchart | Shared Prisma schema and generated clients for the data-bearing apps, local Docker PostgreSQL migrations, hosted Prisma Postgres deployment, environment locking, seed separation, and diagram's no-database scope. |
+| `auth-session-security` | Sequence | Request-security guards, Zod validation, rate limits, password hashing, signed session cookies, expiry, logout, and security headers across the three session-bearing apps; diagram has no session or API yet. |
+| `dvibd-routes-api` | Flowchart | dvibd route groups, middleware, marketing and account pages, header, footer and theme behavior, contact and auth form states, auth and health API routes, typed environment, and local vs built runtime. |
+| `social-api-flows` | Sequence | Social auth and session handling, feed and profile reads, signed-out Discover, interaction and content writes, settings, notifications, revalidation keys, ownership guards, and rate limits. |
+| `message-api-flows` | Sequence | Message auth, health, conversations, direct chats, join/leave/mute/read actions, messages, event setup, user search, and uploads entry and exit. |
+| `message-realtime-sse` | State | SSE stream auth, rate limit, access checks, cursor handling, headers, ready frame, message and receipt polling, presence touch, lifetime close, cancellation, and errors. |
+| `upload-storage-flow` | Sequence | Upload validation and metadata cleanup, local filesystem and private Supabase Storage drivers, signed URLs, proxied reads and headers, message attachment linkage, and server-only environment rules. |
+| `social-public-discover` | Flowchart | Session resolution, signed-out Hero and public Discover without feed chrome or composer, login-gated interactions, and loading, error, and empty states. |
+| `social-route-states` | Flowchart | Social routes and surface-state map with canonical copy and transitions across Home, Explore, Notifications, Bookmarks, Profile, Post, Settings, auth, and 404. |
+| `message-route-states` | Flowchart | Message workspace routes, desktop and mobile screens, conversation list and thread states, info and account states, auth, and canonical copy and actions. |
+| `dvibd-marketing-states` | Flowchart | dvibd routes and shell state map plus Contact, Login, and Signup form state machines, theme resolution, external app destinations, 404, and the missing /contact endpoint. |
+| `diagram-route-states` | Flowchart | Diagram menu routes and surface states: desktop sidebar and mobile drawer library, 24-diagram static catalog, search filter, no-matches and empty catalog, disclosure defaults, disabled planned create controls, theme toggle, and planned reader and create routes with no session, API, or database yet. |
 
 ## Data layer
 
@@ -453,8 +464,8 @@ explicit user request before it stages or commits anything.
 
 ## Deployment
 
-- Netlify builds each app from its own directory: `dvibd/`, `social/`, or
-  `message/`.
+- Netlify builds each app from its own directory: `dvibd/`, `social/`,
+  `message/`, or `diagram/`.
 - The deployment adapter is `netlify/functions/server.mjs`. It imports
   `handleRequest` from the emitted `dist/server/server.js` and runs as one
   streaming function at `path: "/*"` with `preferStatic: true`, so the CDN
