@@ -2,39 +2,133 @@ main#notFound {
   display: flex;
   flex: 1;
   flex-direction: column;
+  align-items: center;
   justify-content: center;
-  width: min(100% - 2rem, 30rem);
+  gap: var(--space-3);
+  width: min(100% - 3rem, 40rem);
   margin-inline: auto;
-  padding: var(--space-10) 0;
+  padding: clamp(3rem, 8vw, 6rem) 0;
+  text-align: center;
 
-  & > p#kicker {
-    margin: 0 0 var(--space-2);
+  & > div#markSlot {
+    margin-bottom: var(--space-2);
+  }
+
+  & > p#code {
+    margin: 0;
     color: var(--accent-strong);
-    font-size: var(--type-meta);
+    font-family: var(--font-heading);
+    font-size: 10rem;
     font-weight: 700;
-    letter-spacing: 0.04rem;
-    text-transform: uppercase;
+    letter-spacing: -0.02em;
+    line-height: 1;
   }
 
   & > h1 {
-    margin: 0 0 var(--space-3);
+    margin: 0;
     font-family: var(--font-heading);
-    font-size: var(--type-title);
-    font-weight: 700;
-  }
-
-  & > p#lead {
-    margin: 0 0 var(--space-4);
-    color: var(--ink-soft);
-    font-size: var(--type-body);
-  }
-
-  & > a {
-    align-self: flex-start;
-    min-height: 2.75rem;
-    display: inline-flex;
-    align-items: center;
-    color: var(--accent-strong);
+    font-size: 3.5rem;
     font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 1.05;
+  }
+
+  & > p#body {
+    max-width: 40ch;
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: 1.25rem;
+  }
+
+  & > div#buttonSlot {
+    width: 148px;
+    max-width: 100%;
+    margin-top: var(--space-3);
+
+    & > a,
+    & > button {
+      width: 100%;
+    }
+  }
+
+  & > div#markSlot,
+  & > p#code,
+  & > h1,
+  & > p#body,
+  & > div#buttonSlot {
+    animation: settle var(--duration-settle) var(--ease-entrance) both;
+  }
+
+  & > p#code {
+    animation-delay: var(--stagger-step);
+  }
+
+  & > h1 {
+    animation-delay: calc(var(--stagger-step) * 2);
+  }
+
+  & > p#body {
+    animation-delay: calc(var(--stagger-step) * 3);
+  }
+
+  & > div#buttonSlot {
+    animation-delay: calc(var(--stagger-step) * 4);
+  }
+
+  @media (max-width: 59.99em) {
+    & > div#markSlot > svg {
+      width: 2.5rem;
+      height: 2.5rem;
+    }
+
+    & > p#code {
+      font-size: 6rem;
+    }
+
+    & > h1 {
+      font-size: 2.125rem;
+    }
+
+    & > p#body {
+      font-size: 1rem;
+    }
+
+    & > div#buttonSlot {
+      width: 100%;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    & > div#markSlot,
+    & > p#code,
+    & > h1,
+    & > p#body,
+    & > div#buttonSlot {
+      animation: fadeIn 200ms ease both !important;
+      animation-delay: 0ms !important;
+      transform: none !important;
+    }
+  }
+}
+
+@keyframes settle {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
   }
 }

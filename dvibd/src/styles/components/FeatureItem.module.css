@@ -1,0 +1,49 @@
+li#featureItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
+
+  & > span#featureGlyph {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: var(--radius-control);
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+
+    & > svg {
+      width: 1rem;
+      height: 1rem;
+    }
+  }
+
+  & > div#featureText {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
+
+    & > h3 {
+      margin: 0;
+      font-family: var(--font-heading);
+      font-size: 1.0625rem;
+      font-weight: 600;
+      line-height: 1.25;
+    }
+
+    & > p {
+      margin: 0;
+      color: var(--ink-soft);
+      font-size: 0.9375rem;
+      line-height: 1.55;
+    }
+  }
+
+  &.compact {
+    max-width: 22.5rem;
+  }
+}

@@ -1,0 +1,210 @@
+article#messagePreview {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 45rem;
+  margin-inline: auto;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--surface-strong);
+  color: var(--ink);
+  font-size: var(--type-small);
+  line-height: 1.45;
+
+  & > header#chatHeader {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid var(--line);
+
+    & > span#chatAvatar {
+      display: inline-flex;
+      flex: none;
+      align-items: center;
+      justify-content: center;
+      width: 2.5rem;
+      height: 2.5rem;
+      border-radius: 50%;
+      background: var(--accent-soft);
+      color: var(--accent-strong);
+      font-weight: 600;
+    }
+
+    & > span#chatWho {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.25;
+
+      & > strong {
+        font-size: var(--type-body);
+        font-weight: 600;
+      }
+
+      & > span#chatMeta {
+        display: flex;
+        align-items: center;
+        gap: var(--space-1);
+        color: var(--ink-soft);
+        font-size: var(--type-meta);
+
+        & > span#presence {
+          color: var(--accent-strong);
+          font-weight: 600;
+        }
+      }
+    }
+
+    & > span#chatActions {
+      display: flex;
+      gap: var(--space-2);
+      margin-left: auto;
+      color: var(--ink-soft);
+
+      & > span {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 2.25rem;
+        height: 2.25rem;
+        border-radius: var(--radius-control);
+        background: var(--wash);
+
+        & > svg {
+          width: 1rem;
+          height: 1rem;
+        }
+      }
+    }
+  }
+
+  & > div#thread {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-4);
+
+    & > p#date {
+      margin: 0;
+      color: var(--ink-soft);
+      font-size: var(--type-meta);
+      text-align: center;
+    }
+
+    & > div {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: var(--space-1);
+
+      &.outgoing {
+        align-items: flex-end;
+      }
+
+      & > p {
+        max-width: min(88%, 34rem);
+        margin: 0;
+        padding: var(--space-2) var(--space-3);
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control);
+        background: var(--surface);
+        font-size: var(--type-small);
+        line-height: 1.5;
+      }
+
+      &.outgoing > p {
+        border-color: transparent;
+        background: var(--accent-soft);
+      }
+
+      & > span {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-1);
+        color: var(--ink-soft);
+        font-size: var(--type-meta);
+
+        & > svg {
+          width: 0.875rem;
+          height: 0.875rem;
+        }
+      }
+    }
+  }
+
+  & > div#composerRow {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-top: 1px solid var(--line);
+    color: var(--ink-soft);
+
+    & > span {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 1.75rem;
+      height: 1.75rem;
+
+      & > svg {
+        width: 1rem;
+        height: 1rem;
+      }
+    }
+
+    & > span#composerPlaceholder {
+      flex: 1;
+      justify-content: flex-start;
+      width: auto;
+      height: auto;
+    }
+
+    & > span#sendButton {
+      border-radius: 50%;
+      background: var(--accent);
+      color: var(--accent-ink);
+
+      & > svg {
+        width: 0.875rem;
+        height: 0.875rem;
+      }
+    }
+  }
+
+  @media (max-width: 39.99em) {
+    & > header#chatHeader {
+      padding: var(--space-2) var(--space-4);
+
+      & > span#chatAvatar {
+        width: 2rem;
+        height: 2rem;
+        font-size: var(--type-meta);
+      }
+
+      & > span#chatActions {
+        display: none;
+      }
+    }
+
+    & > div#thread {
+      gap: var(--space-2);
+      padding: var(--space-3);
+
+      & > div {
+        & > p {
+          max-width: 100%;
+        }
+
+        &:last-child {
+          display: none;
+        }
+      }
+    }
+
+    & > div#composerRow {
+      padding: var(--space-1) var(--space-3);
+    }
+  }
+}

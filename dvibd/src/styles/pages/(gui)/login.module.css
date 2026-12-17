@@ -1,0 +1,48 @@
+div#loginPage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  overflow: clip;
+
+  & > main#authMain {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    padding: var(--space-6);
+
+    & > section > form#authForm {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-4);
+      margin: 0;
+
+      & > div#authFields {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-4);
+      }
+
+      & > div#authActions {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-3);
+      }
+    }
+  }
+}
+
+@media (min-width: 60em) {
+  div#loginPage {
+    & > main#authMain {
+      padding: 3rem var(--space-6);
+
+      & > section > form#authForm {
+        gap: var(--space-5);
+      }
+    }
+  }
+}

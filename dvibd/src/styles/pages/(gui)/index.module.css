@@ -1,36 +1,165 @@
 main#home {
   flex: 1;
-  width: min(100% - 2rem, 40rem);
-  margin-inline: auto;
-  padding: var(--space-10) 0;
+  width: 100%;
 
-  & > p#kicker {
-    margin: 0 0 var(--space-2);
-    color: var(--accent-strong);
-    font-size: var(--type-meta);
-    font-weight: 700;
-    letter-spacing: 0.04rem;
-    text-transform: uppercase;
+  & > section#hero {
+    display: grid;
+    grid-template-columns: minmax(0, 560px) minmax(0, 520px);
+    gap: 64px;
+    align-items: center;
+    justify-content: center;
+    width: min(100% - 3rem, 75rem);
+    margin-inline: auto;
+    padding: clamp(2.5rem, 5vw, 4.5rem) 0 clamp(2rem, 4vw, 3.5rem);
+
+    & > div#heroCopy {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: var(--space-4);
+
+      & > div#pillSlot {
+        animation-delay: 0ms;
+      }
+
+      & > h1#heroHeadline {
+        margin: 0;
+        font-family: var(--font-heading);
+        font-size: clamp(2.75rem, 6vw, var(--type-display-xl));
+        font-weight: 600;
+        letter-spacing: -0.03em;
+        line-height: 1.02;
+        animation-delay: var(--stagger-step);
+      }
+
+      & > p#heroLead {
+        max-width: 46ch;
+        margin: 0;
+        color: var(--ink-soft);
+        font-size: var(--type-lead);
+        line-height: 1.5;
+        animation-delay: calc(var(--stagger-step) * 2);
+      }
+
+      & > div#heroActions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-3);
+        padding-top: var(--space-2);
+        animation-delay: calc(var(--stagger-step) * 3);
+      }
+    }
+
+    & > div#orbitSlot {
+      display: flex;
+      justify-content: center;
+      /* The record's last hero step is 260ms, 50ms after the actions. */
+      animation-delay: 260ms;
+    }
   }
 
-  & > h1 {
-    margin: 0 0 var(--space-3);
-    font-family: var(--font-heading);
-    font-size: var(--type-title-lg);
-    font-weight: 700;
-    line-height: 1.15;
+  & .enter {
+    opacity: 0;
+    animation: rise var(--duration-enter) var(--ease-entrance) both;
   }
 
-  & > p#lead {
-    margin: 0 0 var(--space-3);
-    color: var(--ink-soft);
-    font-size: var(--type-body);
+  & > section > div#products {
+    display: flex;
+    flex-direction: column;
+    gap: clamp(3rem, 7vw, 6rem);
+    padding: clamp(2rem, 4vw, 3.5rem) 0;
+
+    & > section {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3rem;
+      width: min(100% - 3rem, 75rem);
+      margin-inline: auto;
+
+      & > ul {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 60px;
+        width: 100%;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+    }
   }
 
-  & > p#status {
-    margin: 0 0 var(--space-6);
-    color: var(--ink);
-    font-size: var(--type-small);
-    font-variant-numeric: tabular-nums;
+  & > section#ctaSection {
+    width: min(100% - 3rem, 75rem);
+    margin-inline: auto;
+    padding: clamp(2rem, 4vw, 3.5rem) 0 clamp(3rem, 6vw, 5rem);
+  }
+
+  @media (max-width: 59.99em) {
+    & > section#hero {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-6);
+      padding-top: var(--space-8);
+    }
+
+    & > section > div#products > section > ul {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-5);
+    }
+  }
+
+  @media (max-width: 39.99em) {
+    & > section#hero {
+      & > div#heroCopy {
+        & > h1#heroHeadline {
+          font-size: 2.75rem;
+        }
+
+        & > p#heroLead {
+          font-size: 1.0625rem;
+        }
+
+        & > div#heroActions {
+          flex-direction: column;
+          align-items: stretch;
+          width: 100%;
+
+          & > a,
+          & > button {
+            width: 100%;
+          }
+        }
+      }
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    & .enter {
+      animation: fadeIn 200ms ease both !important;
+      animation-delay: 0ms !important;
+      transform: none !important;
+    }
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
   }
 }

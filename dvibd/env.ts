@@ -37,5 +37,7 @@ export default {
   },
   client: {
     VITE_APP_NAME: z.string().min(1).default("dvibd"),
+    VITE_SOCIAL_URL: z.url().default("http://localhost:3002"),
+    VITE_MESSAGE_URL: z.url().default("http://localhost:3003"),
   },
 };

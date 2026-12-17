@@ -1,0 +1,55 @@
+header#sectionHeading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: 40rem;
+
+  & > h2 {
+    margin: 0;
+    font-family: var(--font-heading);
+    font-size: clamp(2rem, 4vw, var(--type-display-sm));
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.05;
+  }
+
+  & > p {
+    max-width: 60ch;
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: 1.125rem;
+    line-height: 1.5;
+  }
+
+  &.center {
+    align-items: center;
+    margin-inline: auto;
+    text-align: center;
+
+    & > p {
+      margin-inline: auto;
+    }
+  }
+
+  &.inverse {
+    color: var(--accent-ink);
+
+    & > h2 {
+      color: inherit;
+    }
+
+    & > p {
+      color: color-mix(in srgb, var(--accent-ink) 78%, transparent);
+    }
+  }
+
+  @media (max-width: 59.99em) {
+    & > h2 {
+      font-size: 1.75rem;
+    }
+
+    & > p {
+      font-size: 0.9375rem;
+    }
+  }
+}

@@ -1,0 +1,55 @@
+section#ctaPanel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  padding: clamp(var(--space-6), 6vw, 3.5rem);
+  border-radius: var(--radius-panel);
+  text-align: center;
+
+  & > h2 {
+    max-width: 20ch;
+    margin: 0;
+    font-family: var(--font-heading);
+    font-size: clamp(2rem, 4.5vw, 2.75rem);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.05;
+  }
+
+  & > p {
+    max-width: 46ch;
+    margin: 0;
+    font-size: 1.125rem;
+    line-height: 1.5;
+  }
+
+  & > div#ctaActions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-3);
+    margin-top: var(--space-3);
+  }
+
+  &.accent {
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+
+  &.surface {
+    border: 1px solid var(--line);
+    background: var(--surface-strong);
+    color: var(--ink);
+  }
+
+  @media (max-width: 59.99em) {
+    & > h2 {
+      font-size: 1.6875rem;
+    }
+
+    & > p {
+      font-size: 0.9375rem;
+    }
+  }
+}

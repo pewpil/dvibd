@@ -1,0 +1,289 @@
+header#siteHeader {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  padding: var(--space-4) var(--space-4) 0;
+
+  & > div#headerBar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    width: min(100%, 88rem);
+    min-height: 4.5rem;
+    margin-inline: auto;
+    padding: var(--space-3) var(--space-5);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-panel);
+    background: var(--surface-strong);
+    -webkit-backdrop-filter: blur(var(--blur-strong));
+    backdrop-filter: blur(var(--blur-strong));
+    box-shadow: var(--glass-shadow), var(--glass-inset);
+    animation: headerIn var(--duration-settle) ease both;
+    transition:
+      border-radius var(--duration-quick) ease,
+      background-color var(--duration-settle) ease;
+
+    & > a#brand {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-2);
+      min-height: 2.75rem;
+      color: var(--ink);
+      font-family: var(--font-heading);
+      font-size: var(--type-title-sm);
+      font-weight: 600;
+      text-decoration: none;
+
+      & > span#brandName {
+        line-height: 1;
+      }
+    }
+
+    & > nav#desktopNav {
+      display: flex;
+      align-items: center;
+      gap: var(--space-1);
+      margin-left: var(--space-3);
+
+      & > a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 2.75rem;
+        padding: 0 var(--space-3);
+        border-radius: var(--radius-control);
+        color: var(--ink-soft);
+        font-size: var(--type-small);
+        font-weight: 600;
+        text-decoration: none;
+        transition:
+          background-color var(--duration-quick) ease,
+          color var(--duration-quick) ease;
+
+        &:hover {
+          background: var(--wash);
+          color: var(--ink);
+        }
+
+        &.active {
+          background: var(--accent-soft);
+          color: var(--accent-strong);
+        }
+      }
+    }
+
+    & > div#headerActions {
+      display: flex;
+      align-items: center;
+      gap: var(--space-3);
+      margin-left: auto;
+    }
+
+    & > div#mobileActions {
+      display: none;
+      align-items: center;
+      gap: var(--space-2);
+      margin-left: auto;
+
+      & > button#menuButton {
+        display: inline-flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        width: 2.75rem;
+        height: 2.75rem;
+        padding: 0;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control);
+        background: var(--surface);
+        color: var(--ink);
+        cursor: pointer;
+
+        & > span {
+          display: block;
+          width: 1.1rem;
+          height: 2px;
+          border-radius: 1px;
+          background: currentColor;
+          transition:
+            transform var(--duration-settle) var(--ease-entrance),
+            opacity var(--duration-exit) var(--ease-exit);
+        }
+
+        &.isOpen {
+          & > span:nth-child(1) {
+            transform: translateY(7px) rotate(45deg);
+          }
+
+          & > span:nth-child(2) {
+            opacity: 0;
+          }
+
+          & > span:nth-child(3) {
+            transform: translateY(-7px) rotate(-45deg);
+          }
+        }
+      }
+    }
+  }
+
+  &.stuck > div#headerBar {
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+    background: var(--surface-strong);
+  }
+
+  & > div#menuSheet {
+    position: absolute;
+    top: calc(100% - var(--space-1));
+    right: var(--space-4);
+    left: var(--space-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-panel);
+    background: var(--surface-strong);
+    -webkit-backdrop-filter: blur(var(--blur-strong));
+    backdrop-filter: blur(var(--blur-strong));
+    box-shadow: var(--shadow-float), var(--glass-inset);
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(-8px);
+    transition:
+      opacity var(--duration-exit) var(--ease-exit),
+      transform var(--duration-exit) var(--ease-exit),
+      visibility 0s linear var(--duration-exit);
+
+    &.menuOpen {
+      opacity: 1;
+      visibility: visible;
+      transform: none;
+      transition:
+        opacity var(--duration-settle) var(--ease-entrance),
+        transform var(--duration-settle) var(--ease-entrance),
+        visibility 0s;
+    }
+
+    & > div#menuDivider {
+      height: 1px;
+      background: var(--line);
+    }
+
+    & > nav#mobileNav {
+      display: flex;
+      flex-direction: column;
+
+      & > a {
+        display: flex;
+        align-items: center;
+        min-height: 2.75rem;
+        padding: 0 var(--space-2);
+        border-radius: var(--radius-control);
+        color: var(--ink);
+        font-weight: 600;
+        text-decoration: none;
+
+        &:hover {
+          background: var(--wash);
+        }
+
+        &.active {
+          background: var(--accent-soft);
+          color: var(--accent-strong);
+        }
+      }
+    }
+
+    & > div#menuAccount {
+      display: flex;
+      gap: var(--space-3);
+      padding-top: var(--space-1);
+
+      & > a,
+      & > button {
+        flex: 1;
+      }
+    }
+  }
+
+  @media (max-width: 59.99em) {
+    padding: 0.75rem var(--space-4) 0;
+
+    & > div#headerBar {
+      flex-wrap: wrap;
+      min-height: 4rem;
+      padding: var(--space-2) var(--space-4);
+
+      & > a#brand {
+        min-width: 0;
+
+        & > span#brandName {
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+      }
+
+      & > nav#desktopNav {
+        display: none;
+      }
+
+      & > div#headerActions {
+        display: none;
+      }
+
+      & > div#mobileActions {
+        display: flex;
+      }
+    }
+  }
+
+  @media (min-width: 60em) {
+    & > div#menuSheet {
+      display: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    & > div#headerBar {
+      animation: fadeIn 200ms ease both !important;
+    }
+
+    & > div#menuSheet {
+      transform: none !important;
+      transition:
+        opacity 200ms ease,
+        visibility 0s linear 200ms !important;
+
+      &.menuOpen {
+        transition:
+          opacity 200ms ease,
+          visibility 0s !important;
+      }
+    }
+
+    & > div#headerBar > div#mobileActions > button#menuButton > span {
+      transition: none !important;
+    }
+  }
+}
+
+@keyframes headerIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

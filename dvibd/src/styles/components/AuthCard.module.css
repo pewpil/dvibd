@@ -1,0 +1,81 @@
+section#authCard {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: 30rem;
+  padding: var(--space-6);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--surface-strong);
+  box-shadow: var(--glass-shadow), var(--glass-inset);
+  -webkit-backdrop-filter: blur(var(--blur));
+  backdrop-filter: blur(var(--blur));
+  animation: authCardEnter var(--duration-enter) var(--ease-entrance)
+    var(--stagger-step) both;
+
+  & > header#authIntro {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+
+    & > h1#authTitle {
+      margin: 0;
+      color: var(--ink);
+      font-family: var(--font-heading);
+      font-size: 1.75rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      line-height: 1.1;
+    }
+
+    & > p#authLead {
+      margin: 0;
+      color: var(--ink-soft);
+      font-size: 0.9375rem;
+      line-height: 1.5;
+    }
+  }
+}
+
+@media (min-width: 60em) {
+  section#authCard {
+    gap: var(--space-5);
+    padding: var(--space-8);
+
+    & > header#authIntro > h1#authTitle {
+      font-size: 2rem;
+    }
+  }
+}
+
+@keyframes authCardEnter {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes authCardFade {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  section#authCard {
+    animation: authCardFade 200ms var(--ease-standard) 0ms both;
+    animation-duration: 200ms !important;
+  }
+}

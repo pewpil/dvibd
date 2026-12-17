@@ -1,0 +1,31 @@
+div#formNotice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  font-size: var(--type-small);
+  line-height: 1.5;
+
+  & > p {
+    margin: 0;
+  }
+
+  &.error {
+    border-color: var(--danger);
+    background: color-mix(in srgb, var(--danger) 10%, transparent);
+    color: var(--danger-ink);
+  }
+
+  &.success {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+  }
+
+  &.info {
+    background: var(--wash);
+    color: var(--ink);
+  }
+}

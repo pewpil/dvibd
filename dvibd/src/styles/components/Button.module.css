@@ -1,0 +1,85 @@
+a#button,
+button#button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 2.75rem;
+  max-width: 100%;
+  padding: 0.875rem 1.5rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  font-family: var(--font-body);
+  font-size: var(--type-body);
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-quick) ease,
+    border-color var(--duration-quick) ease,
+    color var(--duration-quick) ease,
+    box-shadow var(--duration-quick) ease,
+    transform var(--duration-quick) ease;
+
+  &:hover {
+    transform: translateY(-2px);
+  }
+
+  &:active {
+    transform: scale(0.97);
+  }
+
+  &.primary {
+    background: var(--accent);
+    color: var(--accent-ink);
+    border-color: transparent;
+
+    &:hover {
+      background: var(--accent-strong);
+    }
+  }
+
+  &.secondary {
+    background: var(--surface-strong);
+    color: var(--ink);
+    border-color: var(--line);
+
+    &:hover {
+      background: var(--wash);
+    }
+  }
+
+  &.ghost {
+    background: transparent;
+    color: var(--accent-strong);
+
+    &:hover {
+      background: var(--accent-soft);
+    }
+  }
+
+  &.inverse {
+    background: var(--accent-ink);
+    color: var(--accent-strong);
+    border-color: transparent;
+  }
+
+  &.pending,
+  &.disabled,
+  &:disabled,
+  &[aria-disabled="true"] {
+    opacity: 0.6;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    &:hover,
+    &:active {
+      transform: none;
+    }
+  }
+}

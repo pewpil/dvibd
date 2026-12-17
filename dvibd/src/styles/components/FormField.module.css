@@ -1,0 +1,65 @@
+div#formField {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+
+  /* One 0.6 opacity for the whole field: label, control and error. */
+  &.disabled {
+    opacity: 0.6;
+  }
+
+  & > label.fieldLabel {
+    color: var(--ink);
+    font-size: var(--type-small);
+    font-weight: 600;
+  }
+
+  & > input.fieldInput,
+  & > textarea.fieldInput {
+    width: 100%;
+    min-height: 2.75rem;
+    padding: 0.65rem 1rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-control);
+    background: var(--surface-strong);
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: var(--type-body);
+    line-height: 1.4;
+    transition:
+      border-color var(--duration-quick) ease,
+      background-color var(--duration-quick) ease,
+      opacity var(--duration-quick) ease;
+
+    &::placeholder {
+      color: var(--ink-soft);
+    }
+
+    &:hover {
+      border-color: var(--line-strong);
+    }
+
+    &:focus-visible {
+      border-color: var(--accent);
+    }
+
+    &:disabled {
+      cursor: not-allowed;
+    }
+
+    &[aria-invalid="true"] {
+      border-color: var(--danger);
+    }
+  }
+
+  & > textarea.fieldInput {
+    min-height: 6.5rem;
+    resize: vertical;
+  }
+
+  & > p.fieldError {
+    margin: 0;
+    color: var(--danger-ink);
+    font-size: var(--type-small);
+  }
+}

@@ -1,0 +1,123 @@
+div#brandOrbit {
+  position: relative;
+  width: 100%;
+  color: var(--ink-soft);
+
+  & > div#orbit {
+    position: relative;
+    display: block;
+    width: 520px;
+    height: 520px;
+    max-width: 100%;
+    margin-inline: auto;
+
+    & > span#glow {
+      position: absolute;
+      top: 50px;
+      left: 50px;
+      width: 420px;
+      height: 420px;
+      border-radius: 50%;
+      background: var(--accent-soft);
+      filter: blur(90px);
+      opacity: 0.7;
+      pointer-events: none;
+    }
+
+    & > span#ringOuter {
+      position: absolute;
+      top: 80px;
+      left: 80px;
+      width: 360px;
+      height: 360px;
+      border: 1px solid var(--accent-soft);
+      border-radius: 50%;
+    }
+
+    & > span#ringInner {
+      position: absolute;
+      top: 140px;
+      left: 140px;
+      width: 240px;
+      height: 240px;
+      border: 1px solid var(--accent-soft);
+      border-radius: 50%;
+    }
+
+    & > span#orbitCenter,
+    & > span#orbitSocial,
+    & > span#orbitMessage {
+      position: absolute;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: var(--space-1);
+      line-height: 1.2;
+    }
+
+    & > span#orbitCenter {
+      top: 228px;
+      left: 228px;
+    }
+
+    & > span#orbitSocial {
+      top: 118px;
+      left: 98px;
+    }
+
+    & > span#orbitMessage {
+      top: 338px;
+      left: 358px;
+    }
+
+    & > span {
+      font-family: var(--font-heading);
+      font-size: var(--type-meta);
+      font-weight: 600;
+      color: var(--ink-soft);
+      text-align: center;
+    }
+  }
+
+  & > ul#markStrip {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    gap: 28px;
+    min-height: 140px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    & > li {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: var(--space-2);
+      font-family: var(--font-heading);
+      font-size: var(--type-meta);
+      font-weight: 600;
+      line-height: 1.2;
+    }
+  }
+
+  &.compact {
+    & > div#orbit {
+      display: none;
+    }
+
+    & > ul#markStrip {
+      display: flex;
+    }
+  }
+
+  @media (max-width: 59.99em) {
+    & > div#orbit {
+      display: none;
+    }
+
+    & > ul#markStrip {
+      display: flex;
+    }
+  }
+}

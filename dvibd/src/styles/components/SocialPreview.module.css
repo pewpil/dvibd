@@ -1,0 +1,272 @@
+article#socialPreview {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 45rem;
+  margin-inline: auto;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--surface-strong);
+  color: var(--ink);
+  font-size: var(--type-small);
+  line-height: 1.45;
+
+  & > header#feedHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid var(--line);
+
+    & > span#appName {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-2);
+      font-family: var(--font-heading);
+      font-size: var(--type-title-sm);
+      font-weight: 600;
+    }
+
+    & > div#tabs {
+      display: inline-flex;
+      gap: var(--space-1);
+
+      & > span {
+        padding: var(--space-1) var(--space-3);
+        border-radius: var(--radius-pill);
+        color: var(--ink-soft);
+        font-weight: 600;
+
+        &.tabActive {
+          background: var(--accent-soft);
+          color: var(--accent-strong);
+        }
+      }
+    }
+  }
+
+  & > div#composerRow {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid var(--line);
+
+    & > span#avatarInitial {
+      display: inline-flex;
+      flex: none;
+      align-items: center;
+      justify-content: center;
+      width: 2.25rem;
+      height: 2.25rem;
+      border-radius: 50%;
+      background: var(--accent-soft);
+      color: var(--accent-strong);
+      font-weight: 600;
+    }
+
+    & > span#composerPrompt {
+      flex: 1;
+      color: var(--ink-soft);
+      font-size: var(--type-body);
+    }
+
+    & > span#postPill {
+      padding: var(--space-1) var(--space-3);
+      border-radius: var(--radius-pill);
+      background: var(--accent);
+      color: var(--accent-ink);
+      font-size: var(--type-meta);
+      font-weight: 600;
+    }
+  }
+
+  & > div#postArea {
+    padding: var(--space-4);
+
+    & > article#postCard {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+      padding: var(--space-4);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-panel);
+      background: var(--bg);
+
+      & > header#postHeader {
+        display: flex;
+        align-items: center;
+        gap: var(--space-3);
+
+        & > span#postAvatar {
+          display: inline-flex;
+          flex: none;
+          align-items: center;
+          justify-content: center;
+          width: 2.5rem;
+          height: 2.5rem;
+          border-radius: 50%;
+          background: var(--accent-soft);
+          color: var(--accent-strong);
+          font-weight: 600;
+        }
+
+        & > span#postWho {
+          display: flex;
+          flex-direction: column;
+          line-height: 1.25;
+
+          & > strong {
+            font-size: var(--type-body);
+            font-weight: 600;
+          }
+
+          & > span {
+            color: var(--ink-soft);
+            font-size: var(--type-meta);
+          }
+        }
+
+        & > span#postTime {
+          margin-left: auto;
+          color: var(--ink-soft);
+          font-size: var(--type-meta);
+        }
+      }
+
+      & > p#postBody {
+        margin: 0;
+        font-size: var(--type-body);
+        line-height: 1.6;
+      }
+
+      & > ul#postActions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-4);
+        margin: 0;
+        padding: 0;
+        color: var(--ink-soft);
+        font-size: var(--type-meta);
+        list-style: none;
+
+        & > li {
+          display: inline-flex;
+          align-items: center;
+          gap: var(--space-1);
+
+          & > svg {
+            width: 1rem;
+            height: 1rem;
+          }
+        }
+      }
+
+      & > div#mediaPlaceholder {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: var(--space-2);
+        width: 100%;
+        aspect-ratio: 552 / 310;
+        border: 1px dashed var(--line-strong);
+        border-radius: var(--radius-control);
+        background: var(--wash);
+        color: var(--ink-soft);
+
+        & > svg {
+          width: 2rem;
+          height: 2rem;
+        }
+
+        & > span#mediaDots {
+          display: flex;
+          gap: var(--space-1);
+
+          & > i {
+            width: 0.4rem;
+            height: 0.4rem;
+            border-radius: 50%;
+            background: var(--line-strong);
+          }
+        }
+      }
+    }
+  }
+
+  @media (max-width: 39.99em) {
+    & > header#feedHeader {
+      padding: var(--space-2) var(--space-4);
+
+      & > span#appName {
+        font-size: var(--type-body);
+
+        & > svg {
+          display: none;
+        }
+      }
+
+      & > div#tabs {
+        display: none;
+      }
+    }
+
+    & > div#composerRow {
+      padding: var(--space-2) var(--space-4);
+
+      & > span#avatarInitial {
+        width: 2rem;
+        height: 2rem;
+        font-size: var(--type-meta);
+      }
+
+      & > span#composerPrompt {
+        font-size: var(--type-small);
+      }
+
+      & > span#postPill {
+        display: none;
+      }
+    }
+
+    & > div#postArea {
+      padding: var(--space-4);
+
+      & > article#postCard {
+        padding: 0;
+        border: none;
+        background: transparent;
+
+        & > header#postHeader > span#postAvatar {
+          width: 2rem;
+          height: 2rem;
+          font-size: var(--type-meta);
+        }
+
+        & > p#postBody {
+          display: -webkit-box;
+          overflow: hidden;
+          font-size: var(--type-small);
+          -webkit-box-orient: vertical;
+          -webkit-line-clamp: 3;
+        }
+
+        & > ul#postActions {
+          & > li {
+            &:nth-child(2),
+            &:nth-child(5) {
+              display: none;
+            }
+          }
+        }
+
+        & > div#mediaPlaceholder {
+          display: none;
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,172 @@
+footer#siteFooter {
+  margin-top: auto;
+  border-top: 1px solid var(--line);
+
+  & > div#footerTop {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-6);
+    width: min(100% - 3rem, 75rem);
+    margin-inline: auto;
+    /* Tightened so four 44px Explore targets still fit a ~288px footer. */
+    padding: 1.25rem 0;
+
+    & > div#brandColumn {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+      width: 20rem;
+      max-width: 100%;
+
+      & > a#brandRow {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-3);
+        min-height: 2.75rem;
+        color: var(--ink);
+        font-family: var(--font-heading);
+        font-size: var(--type-title-sm);
+        font-weight: 600;
+        text-decoration: none;
+      }
+
+      & > p#tagline {
+        margin: 0;
+        color: var(--ink-soft);
+        font-size: var(--type-small);
+      }
+    }
+
+    & > nav#linkColumns {
+      display: flex;
+      flex: none;
+      gap: 4rem;
+
+      & > div {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-1);
+
+        & > h2 {
+          margin: 0;
+          color: var(--ink);
+          font-family: var(--font-heading);
+          font-size: var(--type-meta);
+          font-weight: 600;
+        }
+
+        & > ul {
+          display: flex;
+          flex-direction: column;
+          gap: var(--space-1);
+          margin: 0;
+          padding: 0;
+          list-style: none;
+
+          & > li > a {
+            display: inline-flex;
+            align-items: center;
+            min-height: 2.75rem;
+            color: var(--ink-soft);
+            font-size: var(--type-small);
+            text-decoration: none;
+            transition: color var(--duration-quick) ease;
+
+            &:hover {
+              color: var(--accent-strong);
+            }
+          }
+        }
+      }
+    }
+
+    & > div#themeSlot {
+      display: flex;
+      flex: none;
+      justify-content: flex-end;
+    }
+  }
+
+  & > div#footerBottom {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-4);
+    width: min(100% - 3rem, 75rem);
+    margin-inline: auto;
+    padding: var(--space-2) 0;
+    border-top: 1px solid var(--line);
+    color: var(--ink-soft);
+    font-size: var(--type-meta);
+  }
+
+  @media (max-width: 59.99em) {
+    & > div#footerTop {
+      display: grid;
+      grid-template-areas:
+        "brand theme"
+        "tagline tagline"
+        "links links";
+      grid-template-columns: 1fr auto;
+      gap: var(--space-4);
+      padding: var(--space-6) 0;
+
+      & > div#brandColumn {
+        display: contents;
+
+        & > a#brandRow {
+          grid-area: brand;
+        }
+
+        & > p#tagline {
+          grid-area: tagline;
+        }
+      }
+
+      & > nav#linkColumns {
+        grid-area: links;
+        flex-wrap: wrap;
+        gap: var(--space-3);
+
+        & > div {
+          & > h2 {
+            display: none;
+          }
+
+          & > ul {
+            flex-direction: row;
+            flex-wrap: wrap;
+            gap: var(--space-3);
+
+            & > li {
+              & > a {
+                min-height: 2.75rem;
+              }
+
+              &.productsItem {
+                display: none;
+              }
+            }
+          }
+        }
+
+        & > div#appsColumn,
+        & > div#exploreColumn {
+          display: contents;
+
+          & > ul {
+            display: contents;
+          }
+        }
+
+        & > div#accountColumn {
+          flex-basis: 100%;
+        }
+      }
+
+      & > div#themeSlot {
+        grid-area: theme;
+      }
+    }
+  }
+}
