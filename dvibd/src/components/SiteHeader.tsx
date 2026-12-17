@@ -9,12 +9,15 @@ import ThemeToggle from "./ThemeToggle";
 import style from "../styles/components/SiteHeader.module.css";
 
 /**
- * Floating glass header: 1408 x 72 on desktop, 64 high bar with a menu sheet
- * below 60em. Links to the product apps come from the typed client env.
+ * Floating glass pill header: 1408 x 72 on desktop and 358 x 64 on mobile,
+ * narrowing to 800 x 64 and 250 x 52 after 24px of scroll (returning below 8px,
+ * with hysteresis in between). The outer band keeps its height so content
+ * below never reflows; below 60em the nav collapses into a menu sheet.
+ * Links to the product apps come from the typed client env.
  */
 export default function SiteHeader(): JSX.Element {
   const [menuOpen, setMenuOpen] = createSignal<boolean>(false);
-  const [stuck, setStuck] = createSignal<boolean>(false);
+  const [narrow, setNarrow] = createSignal<boolean>(false);
   const location = useLocation();
   let menuButton: HTMLButtonElement | undefined;
 
@@ -23,7 +26,16 @@ export default function SiteHeader(): JSX.Element {
       return;
     }
     const update = (): void => {
-      setStuck(window.scrollY > 8);
+      const offset: number = window.scrollY;
+      setNarrow((current: boolean): boolean => {
+        if (!current && offset > 24) {
+          return true;
+        }
+        if (current && offset < 8) {
+          return false;
+        }
+        return current;
+      });
     };
     update();
     window.addEventListener("scroll", update, { passive: true });
@@ -43,14 +55,14 @@ export default function SiteHeader(): JSX.Element {
   const handleKeyDown = (event: KeyboardEvent): void => {
     if (event.key === "Escape" && menuOpen()) {
       setMenuOpen(false);
-      menuButton?.focus();
+      menuButton?.focus({ preventScroll: true });
     }
   };
 
   return (
     <header
       id={style.siteHeader}
-      class={stuck() ? style.stuck : undefined}
+      data-narrow={narrow() && !menuOpen() ? "true" : undefined}
       onKeyDown={handleKeyDown}
     >
       <div id={style.headerBar}>

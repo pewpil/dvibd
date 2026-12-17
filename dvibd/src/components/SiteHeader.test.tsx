@@ -23,6 +23,16 @@ function stubMatchMedia(): void {
   });
 }
 
+function setScrollY(offset: number): void {
+  vi.stubGlobal("scrollY", offset);
+}
+
+function scrollWindowTo(offset: number): void {
+  setScrollY(offset);
+  fireEvent.scroll(window);
+  flush();
+}
+
 function renderHeader(path: string): ReturnType<typeof render> {
   const Router = createRouter({
     routes: [
@@ -45,6 +55,13 @@ function renderHeader(path: string): ReturnType<typeof render> {
     history: memoryHistory(path),
   });
   return render(() => <Router>{(props) => props.children}</Router>);
+}
+
+function renderHeaderAt(offset: number): ReturnType<typeof render> {
+  setScrollY(offset);
+  const result: ReturnType<typeof render> = renderHeader("/");
+  flush();
+  return result;
 }
 
 beforeEach(() => {
@@ -176,15 +193,49 @@ describe("SiteHeader", () => {
     flush();
     expect(queryByRole("navigation", { name: "Mobile" })).toBeInTheDocument();
 
+    const focusSpy = vi.spyOn(menuButton, "focus");
     fireEvent.keyDown(menuButton, { key: "Escape" });
     flush();
 
+    expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
     expect(getByRole("button", { name: "Open menu" })).toHaveAttribute(
       "aria-expanded",
       "false",
     );
     expect(document.activeElement).toBe(menuButton);
     expect(queryByRole("navigation", { name: "Mobile" })).not.toBeInTheDocument();
+  });
+
+  test("Escape while scrolled closes the menu, focuses without scrolling, and restores the narrow pill", () => {
+    const { getByRole, queryByRole } = renderHeaderAt(0);
+    const header: HTMLElement = getByRole("banner");
+    scrollWindowTo(25);
+    expect(header).toHaveAttribute("data-narrow", "true");
+
+    fireEvent.click(getByRole("button", { name: "Open menu" }));
+    flush();
+    expect(header).not.toHaveAttribute("data-narrow");
+
+    const aboutLink: HTMLElement = within(
+      getByRole("navigation", { name: "Mobile" }),
+    ).getByRole("link", { name: "About" });
+    aboutLink.focus();
+    expect(document.activeElement).toBe(aboutLink);
+
+    const menuButton: HTMLElement = getByRole("button", { name: "Close menu" });
+    const focusSpy = vi.spyOn(menuButton, "focus");
+    fireEvent.keyDown(aboutLink, { key: "Escape" });
+    flush();
+
+    expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
+    expect(document.activeElement).toBe(menuButton);
+    expect(getByRole("button", { name: "Open menu" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    expect(queryByRole("navigation", { name: "Mobile" })).not.toBeInTheDocument();
+    expect(window.scrollY).toBe(25);
+    expect(header).toHaveAttribute("data-narrow", "true");
   });
 
   test("choosing a link in the mobile menu closes it and navigates", async () => {
@@ -206,5 +257,133 @@ describe("SiteHeader", () => {
     expect(getByText("About content")).toBeInTheDocument();
     // Let the router's post-navigation scroll settle while scrollTo is stubbed.
     await new Promise((resolve) => setTimeout(resolve, 10));
+  });
+});
+
+describe("SiteHeader narrow pill", () => {
+  test("renders at rest width at the top of the page", () => {
+    const { getByRole } = renderHeaderAt(0);
+
+    expect(getByRole("banner")).not.toHaveAttribute("data-narrow");
+  });
+
+  test("mounts narrow when the page is already scrolled past 24px", () => {
+    const { getByRole } = renderHeaderAt(25);
+
+    expect(getByRole("banner")).toHaveAttribute("data-narrow", "true");
+  });
+
+  test("enters the narrow state after scrolling past 24px from rest", () => {
+    const { getByRole } = renderHeaderAt(0);
+    const header: HTMLElement = getByRole("banner");
+    expect(header).not.toHaveAttribute("data-narrow");
+
+    scrollWindowTo(25);
+
+    expect(header).toHaveAttribute("data-narrow", "true");
+  });
+
+  test("stays at rest at exactly 24px when starting from rest", () => {
+    const { getByRole } = renderHeaderAt(0);
+    const header: HTMLElement = getByRole("banner");
+
+    scrollWindowTo(24);
+
+    expect(header).not.toHaveAttribute("data-narrow");
+  });
+
+  test("keeps the narrow state through the hysteresis band and returns below 8px", () => {
+    const { getByRole } = renderHeaderAt(25);
+    const header: HTMLElement = getByRole("banner");
+    expect(header).toHaveAttribute("data-narrow", "true");
+
+    scrollWindowTo(20);
+    expect(header).toHaveAttribute("data-narrow", "true");
+
+    scrollWindowTo(8);
+    expect(header).toHaveAttribute("data-narrow", "true");
+
+    scrollWindowTo(7);
+    expect(header).not.toHaveAttribute("data-narrow");
+  });
+
+  test("stays at rest inside the hysteresis band when starting from rest", () => {
+    const { getByRole } = renderHeaderAt(0);
+    const header: HTMLElement = getByRole("banner");
+
+    scrollWindowTo(8);
+    expect(header).not.toHaveAttribute("data-narrow");
+
+    scrollWindowTo(20);
+    expect(header).not.toHaveAttribute("data-narrow");
+  });
+
+  test("opening the mobile menu from the narrow pill returns it to rest width", () => {
+    const { getByRole } = renderHeaderAt(25);
+    const header: HTMLElement = getByRole("banner");
+    expect(header).toHaveAttribute("data-narrow", "true");
+
+    fireEvent.click(getByRole("button", { name: "Open menu" }));
+    flush();
+
+    expect(header).not.toHaveAttribute("data-narrow");
+    expect(getByRole("button", { name: "Close menu" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    expect(getByRole("navigation", { name: "Mobile" })).toBeInTheDocument();
+  });
+
+  test("closing the mobile menu restores the narrow pill while still scrolled", () => {
+    const { getByRole, queryByRole } = renderHeaderAt(25);
+    const header: HTMLElement = getByRole("banner");
+    fireEvent.click(getByRole("button", { name: "Open menu" }));
+    flush();
+    expect(header).not.toHaveAttribute("data-narrow");
+
+    fireEvent.click(getByRole("button", { name: "Close menu" }));
+    flush();
+
+    expect(header).toHaveAttribute("data-narrow", "true");
+    expect(getByRole("button", { name: "Open menu" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    expect(queryByRole("navigation", { name: "Mobile" })).not.toBeInTheDocument();
+  });
+
+  test("closing the mobile menu after scrolling back to the top leaves the pill at rest", () => {
+    const { getByRole } = renderHeaderAt(25);
+    const header: HTMLElement = getByRole("banner");
+    fireEvent.click(getByRole("button", { name: "Open menu" }));
+    flush();
+
+    scrollWindowTo(0);
+
+    fireEvent.click(getByRole("button", { name: "Close menu" }));
+    flush();
+
+    expect(header).not.toHaveAttribute("data-narrow");
+  });
+
+  test("registers a passive scroll listener and removes it with the same handler on unmount", () => {
+    const addSpy = vi.spyOn(window, "addEventListener");
+    const removeSpy = vi.spyOn(window, "removeEventListener");
+
+    renderHeaderAt(0);
+
+    const scrollRegistration = addSpy.mock.calls.find(
+      (call): boolean => call[0] === "scroll",
+    );
+    expect(scrollRegistration).toBeDefined();
+    if (scrollRegistration === undefined) {
+      throw new Error("Expected the header to register a scroll listener");
+    }
+    const [, handler, options] = scrollRegistration;
+    expect(options).toEqual({ passive: true });
+
+    cleanup();
+
+    expect(removeSpy).toHaveBeenCalledWith("scroll", handler);
   });
 });
