@@ -13,6 +13,11 @@ figure#architecture {
       & > path#arrowStart {
         fill: var(--ink-soft);
       }
+
+      & > path#arrowEndAccent,
+      & > path#arrowStartAccent {
+        fill: var(--accent);
+      }
     }
 
     & > g#groups > g#group {
@@ -23,12 +28,31 @@ figure#architecture {
       }
     }
 
-    & > g#edges > path#edge {
-      fill: none;
-      stroke: var(--ink-soft);
-      stroke-width: 1.5;
-      stroke-linejoin: round;
-      stroke-linecap: round;
+    & > g#edges > g#edgeGroup {
+      & > path#edge {
+        fill: none;
+        stroke: var(--ink-soft);
+        stroke-width: 1.5;
+        stroke-linejoin: round;
+        stroke-linecap: round;
+
+        &.edgeSelected {
+          stroke: var(--accent);
+          stroke-width: 2;
+        }
+      }
+
+      & > path#edgeHit {
+        fill: none;
+        stroke: transparent;
+        stroke-width: 12;
+        pointer-events: stroke;
+        vector-effect: non-scaling-stroke;
+      }
+
+      &:hover > path#edge:not(.edgeSelected) {
+        stroke: var(--ink);
+      }
     }
 
     /* Titles sit above the edges so a crossing connector never wins over text. */
@@ -42,6 +66,8 @@ figure#architecture {
     }
 
     & > g#services > g#service {
+      pointer-events: auto;
+
       /*
        * Opaque underlay so the translucent paper fill does not let group
        * washes, edges or titles show through a service card.
@@ -57,6 +83,15 @@ figure#architecture {
         stroke-width: 1.5;
       }
 
+      &:hover:not(.serviceSelected) > rect#serviceCard {
+        stroke: var(--ink);
+      }
+
+      &.serviceSelected > rect#serviceCard {
+        stroke: var(--accent);
+        stroke-width: 2;
+      }
+
       & > text#serviceLabel {
         fill: var(--ink);
         font-family: var(--font-body);
@@ -65,9 +100,35 @@ figure#architecture {
       }
     }
 
-    & > g#junctions > circle#junction {
-      fill: var(--ink-soft);
-      stroke: none;
+    & > g#junctions > g#junctionGroup {
+      pointer-events: auto;
+
+      & > circle#junction {
+        fill: var(--ink-soft);
+        stroke: none;
+      }
+
+      & > circle#junctionHit {
+        fill: transparent;
+        stroke: none;
+        pointer-events: all;
+      }
+
+      &:hover:not(.junctionSelected) > circle#junction {
+        stroke: var(--ink);
+        stroke-width: 1.5;
+      }
+
+      &.junctionSelected > circle#junction {
+        stroke: var(--accent);
+        stroke-width: 2;
+      }
     }
+  }
+}
+
+@media (pointer: coarse) {
+  figure#architecture > svg#svg > g#edges > g#edgeGroup > path#edgeHit {
+    stroke-width: 24;
   }
 }

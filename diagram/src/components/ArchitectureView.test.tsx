@@ -11,6 +11,7 @@ import type {
   ArchitectureParseResult,
   ArchitecturePositionedEdge,
 } from "../lib/architecture/types";
+import type { GraphSelection } from "../lib/navigation/types";
 import style from "../styles/components/ArchitectureView.module.css";
 
 const SOURCE: string = [
@@ -44,9 +45,15 @@ function renderView(
   layout: ArchitectureLayout = layoutOf(SOURCE),
   slug: string = "test-slug",
   title: string = "Test architecture",
+  selection?: GraphSelection,
 ): ReturnType<typeof render> {
   return render(() => (
-    <ArchitectureView layout={layout} title={title} slug={slug} />
+    <ArchitectureView
+      layout={layout}
+      title={title}
+      slug={slug}
+      selection={selection}
+    />
   ));
 }
 
@@ -216,17 +223,10 @@ describe("ArchitectureView", () => {
     const { container } = renderView(layout);
     const svg: SVGSVGElement = svgOf(container);
     const paths: ArchitecturePositionedEdge[] = [...layout.edges];
-    const rendered: Element[] = Array.from(svg.querySelectorAll("path"));
-    const edgeElements: Element[] = rendered.filter(
-      (element: Element): boolean =>
-        element.getAttribute("marker-start") !== null ||
-        element.getAttribute("marker-end") !== null ||
-        paths.some(
-          (edge: ArchitecturePositionedEdge): boolean =>
-            edge.path === element.getAttribute("d"),
-        ),
+    const rendered: Element[] = Array.from(
+      svg.querySelectorAll(`path[id="${style.edge}"]`),
     );
-    expect(edgeElements.length).toBe(paths.length);
+    expect(rendered.length).toBe(paths.length);
 
     const withEnd: number = paths.filter(
       (edge: ArchitecturePositionedEdge): boolean => edge.endArrow,
@@ -235,19 +235,102 @@ describe("ArchitectureView", () => {
       (edge: ArchitecturePositionedEdge): boolean => edge.startArrow,
     ).length;
     expect(
-      svg.querySelectorAll('path[marker-end]').length,
+      svg.querySelectorAll(`path[id="${style.edge}"][marker-end]`).length,
     ).toBe(withEnd);
     expect(
-      svg.querySelectorAll('path[marker-start]').length,
+      svg.querySelectorAll(`path[id="${style.edge}"][marker-start]`).length,
     ).toBe(withStart);
     expect(withEnd).toBeGreaterThan(0);
     expect(withStart).toBeGreaterThan(0);
   });
 
-  test("draws the junction as a dot", () => {
+  test("draws the junction as a dot with a wide hit target", () => {
     const { container } = renderView();
     const svg: SVGSVGElement = svgOf(container);
-    expect(svg.querySelectorAll("circle").length).toBe(1);
+    expect(
+      svg.querySelectorAll(`circle[id="${style.junction}"]`).length,
+    ).toBe(1);
+    expect(
+      svg.querySelectorAll(`circle[id="${style.junctionHit}"]`).length,
+    ).toBe(1);
+  });
+
+  test("addresses services, junctions, and edges with data ids and hit paths", () => {
+    const layout: ArchitectureLayout = layoutOf(SOURCE);
+    const { container } = renderView(layout);
+    const svg: SVGSVGElement = svgOf(container);
+    for (const service of layout.services) {
+      expect(svg.querySelector(`[data-node-id="${service.id}"]`)).not.toBeNull();
+    }
+    for (const junction of layout.junctions) {
+      expect(svg.querySelector(`[data-node-id="${junction.id}"]`)).not.toBeNull();
+    }
+    for (const edge of layout.edges) {
+      const group: Element | null = svg.querySelector(
+        `[data-edge-id="${edge.id}"]`,
+      );
+      expect(group).not.toBeNull();
+      expect(group?.querySelector(`path[id="${style.edgeHit}"]`)).not.toBeNull();
+    }
+  });
+
+  test("marks a selected service, junction, and edge", () => {
+    const layout: ArchitectureLayout = layoutOf(SOURCE);
+    const service = layout.services[0];
+    const serviceRender = renderView(layout, "sel", "Selected", {
+      kind: "node",
+      id: service.id,
+    });
+    const serviceGroup: Element | null = serviceRender.container.querySelector(
+      `[data-node-id="${service.id}"]`,
+    );
+    expect(serviceGroup?.getAttribute("data-selected")).toBe("true");
+    expect(
+      serviceGroup?.classList.contains(style.serviceSelected),
+    ).toBe(true);
+
+    const junction = layout.junctions[0];
+    const junctionRender = renderView(layout, "sel", "Selected", {
+      kind: "node",
+      id: junction.id,
+    });
+    const junctionGroup: Element | null =
+      junctionRender.container.querySelector(`[data-node-id="${junction.id}"]`);
+    expect(junctionGroup?.getAttribute("data-selected")).toBe("true");
+    expect(
+      junctionGroup?.classList.contains(style.junctionSelected),
+    ).toBe(true);
+
+    const edge = layout.edges.find(
+      (candidate): boolean => candidate.startArrow || candidate.endArrow,
+    );
+    if (edge === undefined) {
+      throw new Error("Expected an arrowed architecture edge");
+    }
+    const edgeRender = renderView(layout, "sel", "Selected", {
+      kind: "edge",
+      id: edge.id,
+    });
+    const edgeGroup: Element | null = edgeRender.container.querySelector(
+      `[data-edge-id="${edge.id}"]`,
+    );
+    expect(edgeGroup?.getAttribute("data-selected")).toBe("true");
+    const path: Element | null | undefined = edgeGroup?.querySelector(
+      `path[id="${style.edge}"]`,
+    );
+    expect(path?.classList.contains(style.edgeSelected)).toBe(true);
+    expect(
+      `${path?.getAttribute("marker-start") ?? ""}${path?.getAttribute("marker-end") ?? ""}`,
+    ).toContain("accent");
+  });
+
+  test("keeps the SVG non-focusable", () => {
+    const { container } = renderView();
+    const svg: SVGSVGElement = svgOf(container);
+    for (const element of Array.from(svg.querySelectorAll("*"))) {
+      expect(element.hasAttribute("tabindex")).toBe(false);
+      expect(element.tagName.toLowerCase()).not.toBe("a");
+    }
   });
 
   test("renders a safe empty canvas for an empty layout", () => {

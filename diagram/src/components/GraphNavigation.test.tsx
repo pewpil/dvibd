@@ -8,6 +8,7 @@ import {
 } from "solid-js";
 import { afterEach, describe, expect, test } from "vitest";
 import GraphNavigation from "./GraphNavigation";
+import { fromArchitectureDocument } from "../lib/navigation/architecture";
 import { fromErDocument } from "../lib/navigation/er";
 import { fromFlowDocument } from "../lib/navigation/flow";
 import { fromStateDocument } from "../lib/navigation/state";
@@ -15,6 +16,7 @@ import type {
   GraphSelection,
   GraphViewModel,
 } from "../lib/navigation/types";
+import { parseMermaidArchitecture } from "../lib/architecture/parse-mermaid";
 import { parseMermaidEr } from "../lib/er/parse-mermaid";
 import type { ErDocument } from "../lib/er/types";
 import type { FlowDocument } from "../lib/flowchart/types";
@@ -155,6 +157,25 @@ function stateModel(): GraphViewModel {
     throw new Error("Expected a parsed state diagram");
   }
   return fromStateDocument(parsed.document);
+}
+
+const ARCHITECTURE_SOURCE: string = [
+  "architecture-beta",
+  "  group dev(server)[Development]",
+  "  service web(internet)[Web app] in dev",
+  "  service api(server)[API] in dev",
+  "  service lone(cloud)[Lone service]",
+  "  junction hub in dev",
+  "  web:R -- L:api",
+  "  api:B --> T:hub",
+].join("\n");
+
+function architectureModel(): GraphViewModel {
+  const parsed = parseMermaidArchitecture(ARCHITECTURE_SOURCE);
+  if (parsed.document === null) {
+    throw new Error("Expected a parsed architecture diagram");
+  }
+  return fromArchitectureDocument(parsed.document);
 }
 
 function connectionIds(container: HTMLElement): readonly (string | null)[] {
@@ -315,6 +336,45 @@ describe("GraphNavigation default state", () => {
     expect(edgeEnds.getAttribute("style")).toBeNull();
     expect(edgeEnds.getAttribute("title")).toBeNull();
     expect(edgeEnds.textContent).toContain("→");
+  });
+
+  test("outlines architecture services and connections and previews them", () => {
+    const { result, setSelection } = renderPanel(architectureModel());
+    expect(
+      result.container
+        .querySelector(`div[id="${style.outline}"]`)
+        ?.getAttribute("data-model-kind"),
+    ).toBe("architecture");
+    expect(result.getByText("Services")).toBeInTheDocument();
+    expect(result.getByText("Connections")).toBeInTheDocument();
+    // The stacked flow layout stays flowchart-only.
+    expect(result.container.querySelector(`.${style.flowRow}`)).toBeNull();
+
+    fireEvent.click(result.getByRole("button", { name: "Web app" }));
+    flush();
+    const card: HTMLElement = previewCardOf(result.container);
+    expect(within(card).getByText("Service")).toBeInTheDocument();
+    expect(within(card).getByText("Group: Development")).toBeInTheDocument();
+
+    setSelection({ kind: "node", id: "lone" });
+    flush();
+    expect(
+      within(previewOf(result.container)).getByText(
+        "This node has no connections.",
+      ),
+    ).toBeInTheDocument();
+
+    setSelection({ kind: "edge", id: "e0" });
+    flush();
+    expect(
+      within(previewOf(result.container)).getByText("Endpoints"),
+    ).toBeInTheDocument();
+    expect(
+      result.getByRole("button", { name: "From Web app" }),
+    ).toBeInTheDocument();
+    expect(
+      result.getByRole("button", { name: "To API" }),
+    ).toBeInTheDocument();
   });
 
   test("shows the empty-graph copy instead of the outline", () => {
@@ -546,6 +606,105 @@ describe("GraphNavigation ER specifics", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toHaveAccessibleName(
       "Self-relation at Post Post.parentId to Post.id",
+    );
+  });
+});
+
+describe("GraphNavigation stacked rows", () => {
+  test("stacks a flow connection row as chip, direction, line, arrow, badge, label", () => {
+    const { result, setSelection } = renderPanel(flowModel());
+    setSelection({ kind: "node", id: "A" });
+    flush();
+    const row: HTMLElement = result.container.querySelector(
+      '[data-edge-id="e0"]',
+    ) as HTMLElement;
+    const content: HTMLElement = row.querySelector(
+      `span[id="${style.rowContent}"]`,
+    ) as HTMLElement;
+    expect(
+      Array.from(content.children).map((child: Element): string => child.id),
+    ).toEqual([
+      style.rowChip,
+      style.directionWord,
+      style.rowLine,
+      style.rowArrow,
+      style.rowNeighborBadge,
+      style.rowNeighborLabel,
+    ]);
+    expect(
+      content.querySelector(`span[id="${style.rowNeighborLabel}"]`)?.textContent,
+    ).toBe("Decide");
+  });
+
+  test("renders a long neighbor label entirely with no truncation wrapper", () => {
+    const longLabel: string =
+      "A very long node label that must be shown entirely without any truncation or clamping, even when it wraps across several lines in the narrow navigation panel";
+    const model = fromFlowDocument({
+      direction: "TB",
+      title: null,
+      nodes: [
+        { id: "A", label: "Start", lines: ["Start"], shape: "rectangle", groupId: null },
+        { id: "L", label: longLabel, lines: [longLabel], shape: "rectangle", groupId: null },
+      ],
+      edges: [
+        {
+          id: "e0",
+          from: { kind: "node", id: "A" },
+          to: { kind: "node", id: "L" },
+          label: null,
+          lines: [],
+          line: "solid",
+          arrow: true,
+        },
+      ],
+      groups: [],
+    });
+    const { result, setSelection } = renderPanel(model);
+    setSelection({ kind: "node", id: "A" });
+    flush();
+    const label: HTMLElement = result.container.querySelector(
+      `span[id="${style.rowNeighborLabel}"]`,
+    ) as HTMLElement;
+    expect(label.textContent).toBe(longLabel);
+    expect(label.getAttribute("style")).toBeNull();
+    expect(label.querySelector("*")).toBeNull();
+  });
+
+  test("stacks an ER connection row as label, from field, glyph, to field", () => {
+    const { result, setSelection } = renderPanel(erModel());
+    setSelection({ kind: "node", id: "User" });
+    flush();
+    const row: HTMLElement = result.container.querySelector(
+      '[data-edge-id="r0"]',
+    ) as HTMLElement;
+    expect(
+      Array.from(row.children).map((child: Element): string => child.id),
+    ).toEqual([style.rowChip, style.erField, style.erGlyph, style.erField]);
+    expect(row.querySelector(`span[id="${style.erGlyph}"] svg`)).not.toBeNull();
+  });
+
+  test("stacks endpoint rows as role, badge, full label", () => {
+    const flow = renderPanel(flowModel());
+    flow.setSelection({ kind: "edge", id: "e0" });
+    flush();
+    const from: HTMLElement = flow.result.getByRole("button", {
+      name: "From Start",
+    });
+    expect(
+      Array.from(from.children).map((child: Element): string => child.id),
+    ).toEqual([style.endpointRole, style.endpointBadge, style.endpointLabel]);
+
+    const er = renderPanel(erModel());
+    er.setSelection({ kind: "edge", id: "r0" });
+    flush();
+    const erFrom: HTMLElement = er.result.getByRole("button", {
+      name: "From User.id",
+    });
+    expect(
+      Array.from(erFrom.children).map((child: Element): string => child.id),
+    ).toEqual([style.endpointRole, style.endpointBadge, style.endpointLabel]);
+    expect(erFrom.querySelector(`span[id="${style.endpointLabel}"]`)).toHaveTextContent(
+      "User.id",
     );
   });
 });

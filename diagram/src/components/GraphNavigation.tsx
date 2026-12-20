@@ -83,21 +83,20 @@ interface RowContentProps {
 function RowContent(props: RowContentProps): JSX.Element {
   return (
     <span id={style.rowContent}>
-      <span id={style.rowTop}>
-        <Show when={props.edge.label}>
-          {(label) => <span id={style.rowChip}>{label()}</span>}
-        </Show>
-        <DirectionWord direction={props.direction} />
-        <span id={style.rowMeta}>
-          {props.edge.line === "solid" ? "Solid" : "Dashed"}
-          <span aria-hidden="true"> · </span>
-          {props.edge.arrow ? "Arrow" : "No arrow"}
-        </span>
+      <Show when={props.edge.label}>
+        {(label) => <span id={style.rowChip}>{label()}</span>}
+      </Show>
+      <DirectionWord direction={props.direction} />
+      <span id={style.rowLine}>
+        {props.edge.line === "solid" ? "Solid" : "Dashed"}
       </span>
-      <span id={style.rowNeighbor}>
+      <span id={style.rowArrow}>
+        {props.edge.arrow ? "Arrow" : "No arrow"}
+      </span>
+      <span id={style.rowNeighborBadge}>
         <ShapeBadge kind={props.neighbor.badge} />
-        <span id={style.rowNeighborLabel}>{props.neighbor.label}</span>
       </span>
+      <span id={style.rowNeighborLabel}>{props.neighbor.label}</span>
     </span>
   );
 }
@@ -239,16 +238,16 @@ function ErConnectionRow(props: {
       <Show when={props.edge.label}>
         {(label) => <span id={style.rowChip}>{label()}</span>}
       </Show>
-      <span id={style.erFields}>
-        <span id={style.erField}>{leftField()}</span>
+      <span id={style.erField}>{leftField()}</span>
+      <span id={style.erGlyph}>
         <ErEdgeGlyph
           from={props.edge.cardinalityFrom}
           to={props.edge.cardinalityTo}
           line={props.edge.line}
           reversed={reversed()}
         />
-        <span id={style.erField}>{rightField()}</span>
       </span>
+      <span id={style.erField}>{rightField()}</span>
     </button>
   );
 }
@@ -278,7 +277,9 @@ function EndpointRow(props: {
           aria-disabled="true"
         >
           <span id={style.endpointRole}>{role()}</span>
-          <ShapeBadge kind={descriptor().badge} />
+          <span id={style.endpointBadge}>
+            <ShapeBadge kind={descriptor().badge} />
+          </span>
           <span id={style.endpointLabel}>{descriptor().label}</span>
         </div>
       </Match>
@@ -296,7 +297,9 @@ function EndpointRow(props: {
           onClick={() => props.onActivateNode(id())}
         >
           <span id={style.endpointRole}>{role()}</span>
-          <ShapeBadge kind={descriptor().badge} />
+          <span id={style.endpointBadge}>
+            <ShapeBadge kind={descriptor().badge} />
+          </span>
           <span id={style.endpointLabel}>{descriptor().label}</span>
         </button>
       </Match>
@@ -349,6 +352,9 @@ function ErEndpointRows(props: {
           onClick={() => props.onActivateNode(entry.entityId)}
         >
           <span id={style.endpointRole}>{entry.role}</span>
+          <span id={style.endpointBadge}>
+            <ShapeBadge kind="table" />
+          </span>
           <span id={style.endpointLabel}>{entry.field}</span>
         </button>
       )}
@@ -366,11 +372,11 @@ function outlineEdge(edge: GraphViewEdge, model: GraphViewModel): OutlineEdgeEnt
   const from: string =
     model.kind === "er"
       ? (edge.fieldFrom ?? nodeLabel(model, edge.from))
-      : nodeLabel(model, edge.from);
+      : endpointDescriptor(model, edge.from, edge.fromKind).label;
   const to: string =
     model.kind === "er"
       ? (edge.fieldTo ?? nodeLabel(model, edge.to))
-      : nodeLabel(model, edge.to);
+      : endpointDescriptor(model, edge.to, edge.toKind).label;
   return {
     id: edge.id,
     label: edge.label ?? "No label",
@@ -587,7 +593,8 @@ export default function GraphNavigation(
                   <div id={style.noConnections}>
                     <p id={style.noConnectionsTitle}>No connections</p>
                     <p id={style.noConnectionsBody}>
-                      {`This ${props.model.copy.entityNoun} is not connected to any ${props.model.copy.connectionNoun}.`}
+                      {props.model.copy.noConnectionsBody ??
+                        `This ${props.model.copy.entityNoun} is not connected to any ${props.model.copy.connectionNoun}.`}
                     </p>
                   </div>
                 }

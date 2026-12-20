@@ -22,6 +22,12 @@ import type {
   ErPositionedEntity,
   ErPositionedRelationship,
 } from "../er/types";
+import type {
+  ArchitectureLayout,
+  ArchitecturePositionedEdge,
+  ArchitecturePositionedJunction,
+  ArchitecturePositionedService,
+} from "../architecture/types";
 import type { GraphBox, GraphSelection } from "./types";
 import { markerNodeId, stateNodeId } from "./state";
 
@@ -150,6 +156,43 @@ export function stateSelectionBox(
             transition.label.height,
           );
     return pointsAndLabelBox(transition.points, label);
+  }
+  return null;
+}
+
+/**
+ * Bounding box of an architecture service, junction, or connection selection.
+ * Architecture edges are drawn in the layout's own coordinate space; their
+ * label is not positioned by the layout, so only the routed points count.
+ */
+export function architectureSelectionBox(
+  layout: ArchitectureLayout,
+  selection: GraphSelection,
+): GraphBox | null {
+  if (selection.kind === "node") {
+    const service: ArchitecturePositionedService | undefined =
+      layout.services.find(
+        (candidate: ArchitecturePositionedService): boolean =>
+          candidate.id === selection.id,
+      );
+    if (service !== undefined) {
+      return rectBox(service.x, service.y, service.width, service.height);
+    }
+    const junction: ArchitecturePositionedJunction | undefined =
+      layout.junctions.find(
+        (candidate: ArchitecturePositionedJunction): boolean =>
+          candidate.id === selection.id,
+      );
+    return junction === undefined
+      ? null
+      : rectBox(junction.x, junction.y, junction.width, junction.height);
+  }
+  if (selection.kind === "edge") {
+    const edge: ArchitecturePositionedEdge | undefined = layout.edges.find(
+      (candidate: ArchitecturePositionedEdge): boolean =>
+        candidate.id === selection.id,
+    );
+    return edge === undefined ? null : unionBoxes(edge.points.map(pointBox));
   }
   return null;
 }

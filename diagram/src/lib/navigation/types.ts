@@ -20,7 +20,9 @@ export type GraphNodeKind =
   | "start"
   | "end"
   | "fork-join"
-  | "table";
+  | "table"
+  | "service"
+  | "junction";
 
 export type GraphLineStyle = "solid" | "dashed";
 
@@ -66,7 +68,7 @@ export type GraphSelection =
 export const NO_SELECTION: GraphSelection = { kind: "none" };
 
 /** Which renderer family an adapted model came from. */
-export type GraphKind = "flow" | "state" | "er";
+export type GraphKind = "flow" | "state" | "er" | "architecture";
 
 /** Copy the panel renders verbatim, supplied by each adapter. */
 export interface NavigationCopy {
@@ -78,7 +80,13 @@ export interface NavigationCopy {
   /** "node", "state", or "entity" for the empty-connections sentence. */
   readonly entityNoun: "node" | "state" | "entity";
   /** "edge", "transition", or "relationship" for the same sentence. */
-  readonly connectionNoun: "edge" | "transition" | "relationship";
+  readonly connectionNoun:
+    | "edge"
+    | "transition"
+    | "relationship"
+    | "connection";
+  /** Overrides the composed empty-connections sentence when it reads badly. */
+  readonly noConnectionsBody?: string;
 }
 
 /** One adapted document plus the copy its panel states use. */
@@ -224,6 +232,10 @@ export function shapeLabel(kind: GraphNodeKind): string {
       return "Fork/join";
     case "table":
       return "Table";
+    case "service":
+      return "Service";
+    case "junction":
+      return "Junction";
   }
 }
 

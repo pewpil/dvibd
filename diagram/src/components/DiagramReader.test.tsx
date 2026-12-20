@@ -3,11 +3,16 @@ import { cleanup, fireEvent, render, within } from "@solidjs/testing-library";
 import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { DiagramSourceView } from "../server/diagramSource";
+import { layoutArchitecture } from "../lib/architecture/layout";
+import { parseMermaidArchitecture } from "../lib/architecture/parse-mermaid";
 import { layoutFlowchart } from "../lib/flowchart/layout";
 import { DEFAULT_FLOW_METRICS } from "../lib/flowchart/metrics";
 import { parseMermaidFlowchart } from "../lib/flowchart/parse-mermaid";
 import type { FlowLayout } from "../lib/flowchart/types";
-import { flowSelectionBox } from "../lib/navigation/boxes";
+import {
+  architectureSelectionBox,
+  flowSelectionBox,
+} from "../lib/navigation/boxes";
 import { centeredScroll } from "../lib/navigation/center";
 import type { GraphBox } from "../lib/navigation/types";
 import { route } from "../routes/(gui)/d/[slug]";
@@ -1297,10 +1302,11 @@ describe("DiagramReader navigation panel", () => {
     return result.getByRole("complementary", { name: "Navigation" });
   }
 
-  function viewportOf(result: ReturnType<typeof render>): HTMLElement {
-    const viewport: HTMLElement = result.getByLabelText(
-      `Flowchart canvas for ${CATALOG_TITLE}`,
-    );
+  function viewportOf(
+    result: ReturnType<typeof render>,
+    canvasLabel: string = `Flowchart canvas for ${CATALOG_TITLE}`,
+  ): HTMLElement {
+    const viewport: HTMLElement = result.getByLabelText(canvasLabel);
     Object.defineProperty(viewport, "setPointerCapture", {
       configurable: true,
       value: vi.fn(),
@@ -1311,9 +1317,9 @@ describe("DiagramReader navigation panel", () => {
   function clickOn(
     result: ReturnType<typeof render>,
     target: Element,
-    options: { dx?: number; dy?: number } = {},
+    options: { dx?: number; dy?: number; canvasLabel?: string } = {},
   ): void {
-    const viewport: HTMLElement = viewportOf(result);
+    const viewport: HTMLElement = viewportOf(result, options.canvasLabel);
     const startX: number = 100;
     const startY: number = 100;
     fireEvent.pointerDown(target, {
@@ -1336,7 +1342,7 @@ describe("DiagramReader navigation panel", () => {
     flush();
   }
 
-  test("renders the Navigation panel for flowchart, state, and ER readers", async () => {
+  test("renders the Navigation panel for flowchart, state, ER, and architecture readers", async () => {
     const flow: ReturnType<typeof render> = renderedReader();
     await vi.waitFor(() =>
       expect(flow.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
@@ -1369,9 +1375,8 @@ describe("DiagramReader navigation panel", () => {
         "Select a table or relationship to preview it here.",
       ),
     ).toBeInTheDocument();
-  });
+    cleanup();
 
-  test("has no Navigation panel or toggle for architecture and sequence readers", async () => {
     const architecture: ReturnType<typeof render> = renderedArchitectureReader();
     await vi.waitFor(() =>
       expect(
@@ -1379,13 +1384,13 @@ describe("DiagramReader navigation panel", () => {
       ).toBeInTheDocument(),
     );
     expect(
-      architecture.queryByRole("button", { name: /navigation/i }),
-    ).toBeNull();
-    expect(
-      architecture.queryByRole("complementary", { name: "Navigation" }),
-    ).toBeNull();
-    cleanup();
+      within(asideOf(architecture)).getByText(
+        "Select a service or connection to preview it here.",
+      ),
+    ).toBeInTheDocument();
+  });
 
+  test("has no Navigation panel or toggle for the sequence reader", async () => {
     const sequence: ReturnType<typeof render> = renderedSequenceReader();
     await vi.waitFor(() =>
       expect(
@@ -1436,6 +1441,73 @@ describe("DiagramReader navigation panel", () => {
     expect(
       within(asideOf(result)).getByRole("button", { name: "From Start" }),
     ).toBeInTheDocument();
+  });
+
+  test("selects architecture services, junctions, and connections and re-roots from a row", async () => {
+    const result: ReturnType<typeof render> = renderedArchitectureReader();
+    await vi.waitFor(() =>
+      expect(
+        result.getByRole("img", { name: ARCH_TITLE }),
+      ).toBeInTheDocument(),
+    );
+    const canvasLabel: string = `Architecture diagram canvas for ${ARCH_TITLE}`;
+    const viewport: HTMLElement = viewportOf(result, canvasLabel);
+    stubViewport(viewport, 300, 200, 2000, 1000);
+
+    const service: Element = result.container.querySelector(
+      '[data-node-id="web"]',
+    ) as Element;
+    clickOn(result, service, { canvasLabel });
+    expect(service.getAttribute("data-selected")).toBe("true");
+    expect(
+      within(asideOf(result)).getAllByText("Service").length,
+    ).toBeGreaterThan(0);
+
+    const junction: Element = result.container.querySelector(
+      '[data-node-id="hub"]',
+    ) as Element;
+    clickOn(result, junction, { canvasLabel });
+    expect(junction.getAttribute("data-selected")).toBe("true");
+    expect(
+      within(asideOf(result)).getAllByText("Junction").length,
+    ).toBeGreaterThan(0);
+
+    const edge: Element = result.container.querySelector(
+      "svg [data-edge-id]",
+    ) as Element;
+    clickOn(result, edge, { canvasLabel });
+    expect(edge.getAttribute("data-selected")).toBe("true");
+    expect(within(asideOf(result)).getByText("Endpoints")).toBeInTheDocument();
+
+    clickOn(result, service, { canvasLabel });
+    fireEvent.click(
+      within(asideOf(result)).getByRole("button", {
+        name: /^Outgoing, API/,
+      }),
+    );
+    flush();
+
+    expect(
+      result.container
+        .querySelector('[data-node-id="api"]')
+        ?.getAttribute("data-selected"),
+    ).toBe("true");
+    expect(document.activeElement).toBe(
+      within(asideOf(result)).getByRole("heading", { name: "Navigation" }),
+    );
+
+    const parsed = parseMermaidArchitecture(ARCH_SOURCE);
+    if (parsed.document === null) {
+      throw new Error("Expected a parsed architecture diagram");
+    }
+    const layout = layoutArchitecture(parsed.document);
+    const box = architectureSelectionBox(layout, { kind: "node", id: "api" });
+    if (box === null) {
+      throw new Error("Expected a box for the API service");
+    }
+    const expected = centeredScroll(box, 1, viewport);
+    expect(viewport.scrollLeft).toBeCloseTo(expected.left, 6);
+    expect(viewport.scrollTop).toBeCloseTo(expected.top, 6);
   });
 
   test("clicking a connection row re-roots the selection and centres it", async () => {

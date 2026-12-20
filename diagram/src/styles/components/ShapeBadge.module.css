@@ -23,4 +23,15 @@ span#shapeBadge {
     background: var(--accent-soft);
     color: var(--accent-strong);
   }
+
+  &[data-kind="service"] {
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+  }
+
+  &[data-kind="junction"] {
+    border: 1px solid var(--line-strong);
+    background: transparent;
+    color: var(--ink-soft);
+  }
 }

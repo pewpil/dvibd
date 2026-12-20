@@ -60,10 +60,12 @@ import type {
   StateParseResult,
 } from "../lib/state/types";
 import {
+  architectureSelectionBox,
   erSelectionBox,
   flowSelectionBox,
   stateSelectionBox,
 } from "../lib/navigation/boxes";
+import { fromArchitectureDocument } from "../lib/navigation/architecture";
 import { fromErDocument } from "../lib/navigation/er";
 import { fromFlowDocument } from "../lib/navigation/flow";
 import { fromStateDocument } from "../lib/navigation/state";
@@ -237,10 +239,16 @@ function parseGraph(entry: DiagramEntry, source: string): GraphRender | null {
               body: "This architecture diagram has no groups or services yet.",
             }
           : null,
-        navigation: null,
-        boxOf: (): GraphBox | null => null,
-        renderContent: (): JSX.Element => (
-          <ArchitectureView layout={layout} title={title} slug={entry.slug} />
+        navigation: fromArchitectureDocument(result.document),
+        boxOf: (selection: GraphSelection): GraphBox | null =>
+          architectureSelectionBox(layout, selection),
+        renderContent: (selection: () => GraphSelection): JSX.Element => (
+          <ArchitectureView
+            layout={layout}
+            title={title}
+            slug={entry.slug}
+            selection={selection()}
+          />
         ),
       };
     }

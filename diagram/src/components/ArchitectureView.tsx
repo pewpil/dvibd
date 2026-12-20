@@ -12,6 +12,7 @@ import type {
   ArchitecturePositionedJunction,
   ArchitecturePositionedService,
 } from "../lib/architecture/types";
+import type { GraphSelection } from "../lib/navigation/types";
 import style from "../styles/components/ArchitectureView.module.css";
 
 export interface ArchitectureViewProps {
@@ -21,6 +22,26 @@ export interface ArchitectureViewProps {
   /** Stable per-diagram key for marker ids. */
   slug: string;
   metrics?: ArchitectureMetrics;
+  /** Shared Navigation selection; services/junctions are nodes, edges edges. */
+  selection?: GraphSelection;
+}
+
+function nodeSelected(
+  selection: GraphSelection | undefined,
+  id: string,
+): boolean {
+  return (
+    selection !== undefined && selection.kind === "node" && selection.id === id
+  );
+}
+
+function edgeSelected(
+  selection: GraphSelection | undefined,
+  id: string,
+): boolean {
+  return (
+    selection !== undefined && selection.kind === "edge" && selection.id === id
+  );
 }
 
 function GroupFrame(props: {
@@ -90,6 +111,7 @@ function GroupTitle(props: {
 function ServiceCard(props: {
   service: ArchitecturePositionedService;
   metrics: ArchitectureMetrics;
+  selected: boolean;
 }): JSX.Element {
   const hasIcon = (): boolean => props.service.icon !== null;
   const iconSpace = (): number =>
@@ -102,7 +124,12 @@ function ServiceCard(props: {
     ((props.service.lines.length - 1) * props.metrics.serviceLineHeight) / 2;
 
   return (
-    <g id={style.service}>
+    <g
+      id={style.service}
+      data-node-id={props.service.id}
+      data-selected={props.selected ? "true" : undefined}
+      class={{ [style.serviceSelected]: props.selected }}
+    >
       <rect
         id={style.serviceUnderlay}
         data-underlay="true"
@@ -151,15 +178,35 @@ function ServiceCard(props: {
 
 function JunctionDot(props: {
   junction: ArchitecturePositionedJunction;
+  selected: boolean;
 }): JSX.Element {
+  const cx = (): number => props.junction.x + props.junction.width / 2;
+  const cy = (): number => props.junction.y + props.junction.height / 2;
+  const hitRadius = (): number =>
+    Math.max(22, props.junction.width / 2 + 8);
+
   return (
-    <circle
-      id={style.junction}
-      aria-hidden="true"
-      cx={props.junction.x + props.junction.width / 2}
-      cy={props.junction.y + props.junction.height / 2}
-      r={props.junction.width / 2}
-    />
+    <g
+      id={style.junctionGroup}
+      data-node-id={props.junction.id}
+      data-selected={props.selected ? "true" : undefined}
+      class={{ [style.junctionSelected]: props.selected }}
+    >
+      <circle
+        id={style.junction}
+        aria-hidden="true"
+        cx={cx()}
+        cy={cy()}
+        r={props.junction.width / 2}
+      />
+      <circle
+        id={style.junctionHit}
+        aria-hidden="true"
+        cx={cx()}
+        cy={cy()}
+        r={hitRadius()}
+      />
+    </g>
   );
 }
 
@@ -167,27 +214,42 @@ function EdgePath(props: {
   edge: ArchitecturePositionedEdge;
   markerStartId: string;
   markerEndId: string;
+  accentMarkerStartId: string;
+  accentMarkerEndId: string;
+  selected: boolean;
 }): JSX.Element {
   return (
-    <path
-      id={style.edge}
-      aria-hidden="true"
-      d={props.edge.path}
-      marker-start={
-        props.edge.startArrow ? `url(#${props.markerStartId})` : undefined
-      }
-      marker-end={
-        props.edge.endArrow ? `url(#${props.markerEndId})` : undefined
-      }
-    />
+    <g
+      id={style.edgeGroup}
+      data-edge-id={props.edge.id}
+      data-selected={props.selected ? "true" : undefined}
+    >
+      <path
+        id={style.edge}
+        class={{ [style.edgeSelected]: props.selected }}
+        aria-hidden="true"
+        d={props.edge.path}
+        marker-start={
+          props.edge.startArrow
+            ? `url(#${props.selected ? props.accentMarkerStartId : props.markerStartId})`
+            : undefined
+        }
+        marker-end={
+          props.edge.endArrow
+            ? `url(#${props.selected ? props.accentMarkerEndId : props.markerEndId})`
+            : undefined
+        }
+      />
+      <path id={style.edgeHit} aria-hidden="true" d={props.edge.path} />
+    </g>
   );
 }
 
 /**
  * The rendered architecture diagram: group frames, then edges, group titles,
- * service cards, and junctions. Purely presentational; it has no handlers and
- * does not intercept pointer events, so the reader canvas owns panning and
- * zooming.
+ * service cards, and junctions. It has no handlers of its own; selectable
+ * shapes carry data ids and wide hit strokes so the reader canvas can resolve a
+ * press target, while the canvas still owns panning and zooming.
  */
 export default function ArchitectureView(
   props: ArchitectureViewProps,
@@ -198,6 +260,10 @@ export default function ArchitectureView(
   const descriptionId = (): string => `architecture-desc-${props.slug}`;
   const markerStartId = (): string => `architecture-arrow-start-${props.slug}`;
   const markerEndId = (): string => `architecture-arrow-end-${props.slug}`;
+  const accentMarkerStartId = (): string =>
+    `architecture-arrow-start-accent-${props.slug}`;
+  const accentMarkerEndId = (): string =>
+    `architecture-arrow-end-accent-${props.slug}`;
   const isEmpty = (): boolean => isArchitectureEmpty(props.layout);
 
   return (
@@ -242,6 +308,30 @@ export default function ArchitectureView(
           >
             <path id={style.arrowStart} d="M8,0 L0,3 L8,6 Z" />
           </marker>
+          <marker
+            id={accentMarkerEndId()}
+            viewBox="0 0 8 6"
+            refX="8"
+            refY="3"
+            markerWidth={metrics().arrowLength}
+            markerHeight={metrics().arrowWidth}
+            markerUnits="userSpaceOnUse"
+            orient="auto"
+          >
+            <path id={style.arrowEndAccent} d="M0,0 L8,3 L0,6 Z" />
+          </marker>
+          <marker
+            id={accentMarkerStartId()}
+            viewBox="0 0 8 6"
+            refX="0"
+            refY="3"
+            markerWidth={metrics().arrowLength}
+            markerHeight={metrics().arrowWidth}
+            markerUnits="userSpaceOnUse"
+            orient="auto"
+          >
+            <path id={style.arrowStartAccent} d="M8,0 L0,3 L8,6 Z" />
+          </marker>
         </defs>
         <g id={style.groups}>
           <For each={props.layout.groups}>
@@ -255,6 +345,9 @@ export default function ArchitectureView(
                 edge={edge}
                 markerStartId={markerStartId()}
                 markerEndId={markerEndId()}
+                accentMarkerStartId={accentMarkerStartId()}
+                accentMarkerEndId={accentMarkerEndId()}
+                selected={edgeSelected(props.selection, edge.id)}
               />
             )}
           </For>
@@ -266,12 +359,23 @@ export default function ArchitectureView(
         </g>
         <g id={style.services}>
           <For each={props.layout.services}>
-            {(service) => <ServiceCard service={service} metrics={metrics()} />}
+            {(service) => (
+              <ServiceCard
+                service={service}
+                metrics={metrics()}
+                selected={nodeSelected(props.selection, service.id)}
+              />
+            )}
           </For>
         </g>
         <g id={style.junctions}>
           <For each={props.layout.junctions}>
-            {(junction) => <JunctionDot junction={junction} />}
+            {(junction) => (
+              <JunctionDot
+                junction={junction}
+                selected={nodeSelected(props.selection, junction.id)}
+              />
+            )}
           </For>
         </g>
       </svg>

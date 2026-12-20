@@ -1,4 +1,10 @@
 import { describe, expect, test } from "vitest";
+import { layoutArchitecture } from "../architecture/layout";
+import { parseMermaidArchitecture } from "../architecture/parse-mermaid";
+import type {
+  ArchitectureDocument,
+  ArchitectureLayout,
+} from "../architecture/types";
 import { layoutEr } from "../er/layout";
 import { DEFAULT_ER_METRICS } from "../er/metrics";
 import { parseMermaidEr } from "../er/parse-mermaid";
@@ -17,12 +23,14 @@ import type { StateLayout } from "../state/layout";
 import { parseMermaidState } from "../state/parse-mermaid";
 import type { StateDocument } from "../state/types";
 import {
+  architectureSelectionBox,
   erSelectionBox,
   flowSelectionBox,
   stateSelectionBox,
   unionBoxes,
 } from "./boxes";
 import { centeredScroll } from "./center";
+import { fromArchitectureDocument } from "./architecture";
 import { fromErDocument } from "./er";
 import { fromFlowDocument } from "./flow";
 import { fromStateDocument, markerNodeId, stateNodeId } from "./state";
@@ -96,6 +104,25 @@ function erDocument(): ErDocument {
   return result.document;
 }
 
+const ARCHITECTURE_SOURCE: string = [
+  "architecture-beta",
+  "  group dev(server)[Development]",
+  "  service web(internet)[Web app] in dev",
+  "  service api(server)[API] in dev",
+  "  junction hub in dev",
+  "  web:R -- L:api",
+  "  api:B --> T:hub",
+  "  web:B <-- R:hub",
+].join("\n");
+
+function architectureDocument(): ArchitectureDocument {
+  const result = parseMermaidArchitecture(ARCHITECTURE_SOURCE);
+  if (result.document === null) {
+    throw new Error("Expected a parsed architecture diagram");
+  }
+  return result.document;
+}
+
 describe("graph view adapters", () => {
   test("maps flowchart nodes, groups, shapes, and line styles", () => {
     const model = fromFlowDocument(flowDocument());
@@ -150,6 +177,33 @@ describe("graph view adapters", () => {
     expect(author.cardinalityTo).toBe("zero-or-more");
     expect(model.copy.nodeSection).toBe("Tables");
     expect(model.copy.edgeSection).toBe("Relationships");
+  });
+
+  test("maps architecture services, junctions, groups, and connections", () => {
+    const model = fromArchitectureDocument(architectureDocument());
+    expect(model.kind).toBe("architecture");
+    expect(model.nodes).toHaveLength(3);
+    const web = model.nodes.find((node) => node.id === "web");
+    const hub = model.nodes.find((node) => node.id === "hub");
+    expect(web?.kind).toBe("service");
+    expect(web?.group).toBe("Development");
+    expect(hub?.kind).toBe("junction");
+    expect(model.groups.get("dev")).toBe("Development");
+    expect(model.copy.hint).toBe(
+      "Select a service or connection to preview it here.",
+    );
+    expect(model.copy.nodeSection).toBe("Services");
+    expect(model.copy.edgeSection).toBe("Connections");
+    expect(model.copy.emptyBody).toBe(
+      "This diagram has no services or connections.",
+    );
+    expect(model.edges).toHaveLength(3);
+    const first = model.edges[0];
+    expect(first.from).toBe("web");
+    expect(first.to).toBe("api");
+    expect(first.line).toBe("solid");
+    expect(first.arrow).toBe(false);
+    expect(model.edges.some((edge) => edge.arrow)).toBe(true);
   });
 });
 
@@ -256,6 +310,43 @@ describe("selection boxes and centring", () => {
     expect(edgeBox?.x).toBeLessThanOrEqual(minX);
     expect((edgeBox?.y ?? 0) + (edgeBox?.height ?? 0)).toBeGreaterThanOrEqual(maxY);
     expect(flowSelectionBox(layout, { kind: "edge", id: "nope" })).toBeNull();
+  });
+
+  test("boxes architecture services, junctions, and connections", () => {
+    const document: ArchitectureDocument = architectureDocument();
+    const layout: ArchitectureLayout = layoutArchitecture(document);
+    const service = layout.services[0];
+    expect(
+      architectureSelectionBox(layout, { kind: "node", id: service.id }),
+    ).toEqual({
+      x: service.x,
+      y: service.y,
+      width: service.width,
+      height: service.height,
+    });
+    const junction = layout.junctions[0];
+    expect(
+      architectureSelectionBox(layout, { kind: "node", id: junction.id }),
+    ).toEqual({
+      x: junction.x,
+      y: junction.y,
+      width: junction.width,
+      height: junction.height,
+    });
+    const edge = layout.edges[0];
+    const box = architectureSelectionBox(layout, {
+      kind: "edge",
+      id: edge.id,
+    });
+    expect(box).not.toBeNull();
+    const minX: number = Math.min(...edge.points.map((point) => point.x));
+    expect(box?.x).toBeCloseTo(minX, 6);
+    expect(
+      architectureSelectionBox(layout, { kind: "node", id: "missing" }),
+    ).toBeNull();
+    expect(
+      architectureSelectionBox(layout, { kind: "edge", id: "missing" }),
+    ).toBeNull();
   });
 
   test("boxes state markers and transitions by their prefixed ids", () => {

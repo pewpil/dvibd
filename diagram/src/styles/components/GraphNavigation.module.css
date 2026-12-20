@@ -386,111 +386,125 @@ aside#navigationPanel {
           width: 100%;
         }
 
-        & > span#rowContent > span#rowTop {
-          display: flex;
-          flex-wrap: wrap;
-          align-items: center;
-          gap: var(--space-1) var(--space-2);
-          min-width: 0;
-
-          & > span#rowChip {
-            max-width: 100%;
-            padding: 1px var(--space-2);
-            border: 1px solid var(--line);
-            border-radius: var(--radius-pill);
-            background: var(--bg);
-            color: var(--ink-soft);
-            font-size: var(--type-meta);
-            font-weight: 500;
-            line-height: 1.3;
-            overflow-wrap: anywhere;
-          }
-
-          & > span#directionWord {
-            display: inline-flex;
-            align-items: center;
-            gap: var(--space-1);
-            color: var(--ink);
-            font-size: var(--type-meta);
-            font-weight: 600;
-            line-height: 1.2;
-
-            & > span#travelGlyph {
-              display: inline-flex;
-
-              & > svg {
-                width: 0.875rem;
-                height: 0.875rem;
-              }
-            }
-          }
-
-          & > span#rowMeta {
-            color: var(--ink-soft);
-            font-size: var(--type-meta);
-            line-height: 1.2;
-          }
-        }
-
-        & > span#rowContent > span#rowNeighbor {
-          display: flex;
-          align-items: flex-start;
-          gap: var(--space-2);
-          min-width: 0;
-
-          & > span#rowNeighborLabel {
-            display: -webkit-box;
-            min-width: 0;
-            overflow: hidden;
-            color: var(--ink);
-            font-size: var(--type-small);
-            font-weight: 500;
-            line-height: 1.35;
-            overflow-wrap: anywhere;
-            -webkit-box-orient: vertical;
-            -webkit-line-clamp: 2;
-          }
-        }
-
-        & > span#erFields {
-          display: flex;
-          flex-wrap: wrap;
-          align-items: center;
-          gap: var(--space-1) var(--space-2);
-          min-width: 0;
-
-          & > span#erField {
-            min-width: 0;
-            color: var(--ink);
-            font-size: var(--type-meta);
-            font-weight: 500;
-            line-height: 1.3;
-            overflow-wrap: anywhere;
-          }
-        }
-      }
-
-      & > li > button#endpointRow,
-      & > li > div#endpointRow {
-        flex-direction: row;
-        align-items: center;
-        gap: var(--space-2);
-
-        & > span#endpointRole {
-          flex: none;
+        /*
+         * Every connection row stacks its parts as full-width rows: label
+         * chip, direction, line style, arrow, neighbor badge, neighbor label.
+         * Long neighbor labels wrap completely, never clamp or ellipsize.
+         */
+        & > span#rowContent > span#rowChip {
+          align-self: flex-start;
+          max-width: 100%;
+          padding: 1px var(--space-2);
+          border: 1px solid var(--line);
+          border-radius: var(--radius-pill);
+          background: var(--bg);
           color: var(--ink-soft);
+          font-size: var(--type-meta);
+          font-weight: 500;
+          line-height: 1.3;
+          overflow-wrap: anywhere;
+        }
+
+        & > span#rowContent > span#directionWord {
+          display: inline-flex;
+          align-items: center;
+          gap: var(--space-1);
+          width: 100%;
+          min-width: 0;
+          color: var(--ink);
           font-size: var(--type-meta);
           font-weight: 600;
           line-height: 1.2;
+
+          & > span#travelGlyph {
+            display: inline-flex;
+
+            & > svg {
+              width: 0.875rem;
+              height: 0.875rem;
+            }
+          }
         }
 
-        & > span#endpointLabel {
+        & > span#rowContent > span#rowLine,
+        & > span#rowContent > span#rowArrow {
+          display: block;
+          width: 100%;
+          min-width: 0;
+          color: var(--ink-soft);
+          font-size: var(--type-meta);
+          line-height: 1.3;
+          overflow-wrap: anywhere;
+        }
+
+        & > span#rowContent > span#rowNeighborBadge {
+          display: flex;
+          width: 100%;
+          min-width: 0;
+        }
+
+        & > span#rowContent > span#rowNeighborLabel {
+          display: block;
+          width: 100%;
           min-width: 0;
           color: var(--ink);
           font-size: var(--type-small);
           font-weight: 500;
           line-height: 1.35;
           overflow-wrap: anywhere;
+          white-space: normal;
+        }
+
+        & > span#erField {
+          display: block;
+          width: 100%;
+          min-width: 0;
+          color: var(--ink);
+          font-size: var(--type-meta);
+          font-weight: 500;
+          line-height: 1.3;
+          overflow-wrap: anywhere;
+        }
+
+        & > span#erGlyph {
+          display: flex;
+          width: 100%;
+          min-width: 0;
+        }
+      }
+
+      & > li > button#endpointRow,
+      & > li > div#endpointRow {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: var(--space-1);
+
+        & > span#endpointRole,
+        & > span#endpointBadge,
+        & > span#endpointLabel {
+          width: 100%;
+          min-width: 0;
+          text-align: left;
+        }
+
+        & > span#endpointRole {
+          color: var(--ink-soft);
+          font-size: var(--type-meta);
+          font-weight: 600;
+          line-height: 1.2;
+        }
+
+        & > span#endpointBadge {
+          display: flex;
+        }
+
+        & > span#endpointLabel {
+          color: var(--ink);
+          font-size: var(--type-small);
+          font-weight: 500;
+          line-height: 1.35;
+          overflow-wrap: anywhere;
+          white-space: normal;
         }
       }
     }
