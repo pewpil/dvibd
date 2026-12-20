@@ -242,6 +242,44 @@ describe("FlowchartView", () => {
     ).toBeTruthy();
   });
 
+  test("paints edge labels above edges and below titles and nodes", () => {
+    const { container } = renderView();
+    const svg: SVGSVGElement = svgOf(container);
+
+    const layerOf = (name: string): SVGGElement => {
+      const layer: SVGGElement | null = svg.querySelector<SVGGElement>(
+        `g[id="${name}"]`,
+      );
+      if (layer === null) {
+        throw new Error(`Expected the ${name} layer`);
+      }
+      return layer;
+    };
+    const order: readonly SVGGElement[] = [
+      layerOf(style.groups),
+      layerOf(style.edges),
+      layerOf(style.edgeLabels),
+      layerOf(style.groupTitles),
+      layerOf(style.nodes),
+    ];
+    for (let index: number = 1; index < order.length; index += 1) {
+      expect(
+        order[index - 1].compareDocumentPosition(order[index]) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+
+    // Each chip is the module-bound rect the stylesheet fills with --bg, so the
+    // line under it is covered rather than drawn through the text.
+    const chips: readonly SVGRectElement[] = Array.from(
+      layerOf(style.edgeLabels).querySelectorAll<SVGRectElement>("rect"),
+    );
+    expect(chips.length).toBeGreaterThan(0);
+    for (const chip of chips) {
+      expect(chip.id).toBe(style.edgeLabelChip);
+    }
+  });
+
   test("uses unique marker and title ids per slug", () => {
     const layout: FlowLayout = layoutOf(SOURCE);
     const first = renderView(layout, "alpha", "Alpha");

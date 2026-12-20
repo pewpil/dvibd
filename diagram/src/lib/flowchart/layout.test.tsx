@@ -448,9 +448,14 @@ function expectLabelCollisionSafety(layout: FlowLayout): void {
   }
 }
 
-function expectLabelsClearOfOtherEdges(layout: FlowLayout): void {
+function expectLabelsClearOfOtherEdges(
+  layout: FlowLayout,
+  residuals: readonly EdgeClearanceResidual[] = [],
+): void {
+  const used: Set<string> = new Set<string>();
   for (let edgeIndex: number = 0; edgeIndex < layout.edges.length; edgeIndex += 1) {
-    const label: FlowPositionedLabel | null = layout.edges[edgeIndex].label;
+    const edge: FlowPositionedEdge = layout.edges[edgeIndex];
+    const label: FlowPositionedLabel | null = edge.label;
     if (label === null) {
       continue;
     }
@@ -459,11 +464,337 @@ function expectLabelsClearOfOtherEdges(layout: FlowLayout): void {
       if (other === edgeIndex) {
         continue;
       }
-      for (const segment of segmentsOf(layout.edges[other].points)) {
-        expect(segmentEntersRect(segment, rect, -2)).toBe(false);
+      const otherEdge: FlowPositionedEdge = layout.edges[other];
+      for (const segment of segmentsOf(otherEdge.points)) {
+        if (!segmentEntersRect(segment, rect, -2)) {
+          continue;
+        }
+        const residual: EdgeClearanceResidual | undefined = residuals.find(
+          (candidate: EdgeClearanceResidual): boolean =>
+            candidate.label === label.text &&
+            candidate.otherEdgeId === otherEdge.id,
+        );
+        if (residual === undefined) {
+          expect(
+            segmentEntersRect(segment, rect, -2),
+            `label ${JSON.stringify(label.text)} on ${edge.id} overlaps ${otherEdge.id}`,
+          ).toBe(false);
+          continue;
+        }
+        // The documented residual is bounded, not an open-ended excuse.
+        expect(penetrationDepth(segment, rect)).toBeLessThanOrEqual(
+          residual.maxDepth,
+        );
+        used.add(`${label.text}:${otherEdge.id}`);
       }
     }
   }
+  // Every declared residual must still be observed: stale exceptions fail.
+  expect(used.size).toBe(residuals.length);
+}
+
+interface EdgeClearanceResidual {
+  readonly label: string;
+  readonly otherEdgeId: string;
+  readonly maxDepth: number;
+}
+
+/** How far an orthogonal segment reaches into a rect from its nearest side. */
+function penetrationDepth(segment: Segment, rect: Rect): number {
+  const minX: number = Math.min(segment.x1, segment.x2);
+  const maxX: number = Math.max(segment.x1, segment.x2);
+  const minY: number = Math.min(segment.y1, segment.y2);
+  const maxY: number = Math.max(segment.y1, segment.y2);
+  const alongY: number =
+    Math.min(maxY, rect.y + rect.height) - Math.max(minY, rect.y);
+  const alongX: number =
+    Math.min(maxX, rect.x + rect.width) - Math.max(minX, rect.x);
+  if (Math.abs(segment.x1 - segment.x2) < 1e-6) {
+    // Vertical line: depth is its distance to the nearest vertical side.
+    return Math.min(
+      Math.min(minX - rect.x, rect.x + rect.width - minX),
+      alongY,
+    );
+  }
+  return Math.min(
+    Math.min(minY - rect.y, rect.y + rect.height - minY),
+    alongX,
+  );
+}
+
+interface OwnRun {
+  readonly segmentIndex: number;
+  readonly horizontal: boolean;
+  readonly fixed: number;
+  readonly lo: number;
+  readonly hi: number;
+}
+
+/**
+ * Straight runs of an edge, mirroring the layout's `straightRuns`: collinear
+ * and duplicate vertices merge, corner trims apply only at real turns bounded
+ * by adjacent non-collinear halves, and the arrowhead is trimmed at the final
+ * run's target end. Mirrors the canonical helper in
+ * layout-invariants.test.tsx.
+ */
+function usableRuns(
+  edge: FlowPositionedEdge,
+  metrics: FlowMetrics,
+): readonly OwnRun[] {
+  interface OpenRun {
+    a: FlowPoint;
+    b: FlowPoint;
+    horizontal: boolean;
+    fixed: number;
+    firstSegment: number;
+    lastSegment: number;
+  }
+  const segmentLengths: number[] = [];
+  const open: OpenRun[] = [];
+  const points: readonly FlowPoint[] = edge.points;
+  for (let index: number = 1; index < points.length; index += 1) {
+    const a: FlowPoint = points[index - 1];
+    const b: FlowPoint = points[index];
+    const dx: number = b.x - a.x;
+    const dy: number = b.y - a.y;
+    const length: number = Math.hypot(dx, dy);
+    if (length < 0.001) {
+      continue;
+    }
+    const segment: number = segmentLengths.length;
+    segmentLengths.push(length);
+    let horizontal: boolean | null = null;
+    if (Math.abs(dy) <= 0.5 && Math.abs(dx) > 0.5) {
+      horizontal = true;
+    } else if (Math.abs(dx) <= 0.5 && Math.abs(dy) > 0.5) {
+      horizontal = false;
+    }
+    if (horizontal === null) {
+      continue;
+    }
+    const fixed: number = horizontal ? a.y : a.x;
+    const last: OpenRun | undefined = open[open.length - 1];
+    if (
+      last !== undefined &&
+      last.horizontal === horizontal &&
+      Math.abs(last.fixed - fixed) < 0.5
+    ) {
+      last.b = b;
+      last.lastSegment = segment;
+    } else {
+      open.push({
+        a,
+        b,
+        horizontal,
+        fixed,
+        firstSegment: segment,
+        lastSegment: segment,
+      });
+    }
+  }
+  const final: FlowPoint | undefined = points[points.length - 1];
+  return open.map((run: OpenRun): OwnRun => {
+    const length: number = run.horizontal
+      ? Math.abs(run.b.x - run.a.x)
+      : Math.abs(run.b.y - run.a.y);
+    const positive: boolean = run.horizontal
+      ? run.b.x >= run.a.x
+      : run.b.y >= run.a.y;
+    const beforeLength: number = segmentLengths[run.firstSegment - 1] ?? 0;
+    const afterLength: number = segmentLengths[run.lastSegment + 1] ?? 0;
+    const startTrim: number = Math.min(
+      metrics.edgeCornerRadius,
+      length / 2,
+      beforeLength / 2,
+    );
+    const endTrim: number = Math.min(
+      metrics.edgeCornerRadius,
+      length / 2,
+      afterLength / 2,
+    );
+    const aAlong: number = run.horizontal ? run.a.x : run.a.y;
+    const bAlong: number = run.horizontal ? run.b.x : run.b.y;
+    let lo: number = Math.min(aAlong, bAlong) + (positive ? startTrim : endTrim);
+    let hi: number = Math.max(aAlong, bAlong) - (positive ? endTrim : startTrim);
+    const reachesEnd: boolean =
+      final !== undefined &&
+      Math.abs(run.b.x - final.x) < 0.001 &&
+      Math.abs(run.b.y - final.y) < 0.001;
+    if (reachesEnd && edge.arrow) {
+      if (positive) {
+        hi -= metrics.arrowLength;
+      } else {
+        lo += metrics.arrowLength;
+      }
+    }
+    if (hi < lo) {
+      const middle: number = (lo + hi) / 2;
+      lo = middle;
+      hi = middle;
+    }
+    return {
+      segmentIndex: run.lastSegment,
+      horizontal: run.horizontal,
+      fixed: run.fixed,
+      lo,
+      hi,
+    };
+  });
+}
+
+/** Runs whose usable span fully contains the chip on its centerline. */
+function owningRuns(edge: FlowPositionedEdge): readonly OwnRun[] {
+  const label: FlowPositionedLabel | null = edge.label;
+  if (label === null) {
+    return [];
+  }
+  const cx: number = label.x + label.width / 2;
+  const cy: number = label.y + label.height / 2;
+  return usableRuns(edge, METRICS).filter((run: OwnRun): boolean => {
+    const cross: number = run.horizontal ? cy : cx;
+    const along: number = run.horizontal ? cx : cy;
+    const half: number = run.horizontal ? label.width / 2 : label.height / 2;
+    return (
+      Math.abs(cross - run.fixed) <= 0.5 &&
+      along - half >= run.lo - 0.5 &&
+      along + half <= run.hi + 0.5
+    );
+  });
+}
+
+/**
+ * Every chip is centred on one of its own edge's runs; when a run can fit it,
+ * the whole chip is inside the trimmed run (never on a corner or arrowhead),
+ * and when none can, the chip is the documented midpoint fallback.
+ */
+function expectLabelsCentred(layout: FlowLayout): number {
+  let checked: number = 0;
+  for (const edge of layout.edges) {
+    const label: FlowPositionedLabel | null = edge.label;
+    if (label === null) {
+      continue;
+    }
+    checked += 1;
+    const cx: number = label.x + label.width / 2;
+    const cy: number = label.y + label.height / 2;
+    const runs: readonly OwnRun[] = usableRuns(edge, METRICS);
+    expect(runs.length, `labeled edge ${edge.id} has no straight run`).toBeGreaterThan(0);
+    const matching: readonly OwnRun[] = runs.filter((run: OwnRun): boolean => {
+      const cross: number = run.horizontal ? cy : cx;
+      const along: number = run.horizontal ? cx : cy;
+      return (
+        Math.abs(cross - run.fixed) <= 0.5 &&
+        along >= run.lo - 0.5 &&
+        along <= run.hi + 0.5
+      );
+    });
+    expect(
+      matching.length,
+      `label ${JSON.stringify(label.text)} is not centred on edge ${edge.id}`,
+    ).toBeGreaterThan(0);
+    const canFit: boolean = runs.some(
+      (run: OwnRun): boolean =>
+        run.hi - run.lo >=
+        (run.horizontal ? label.width : label.height) - 1e-6,
+    );
+    if (canFit) {
+      const contained: boolean = matching.some((run: OwnRun): boolean => {
+        const along: number = run.horizontal ? cx : cy;
+        const half: number = run.horizontal ? label.width / 2 : label.height / 2;
+        return along - half >= run.lo - 0.5 && along + half <= run.hi + 0.5;
+      });
+      expect(
+        contained,
+        `label ${JSON.stringify(label.text)} straddles a corner or arrowhead`,
+      ).toBe(true);
+    } else {
+      const atMidpoint: boolean = matching.some((run: OwnRun): boolean => {
+        const along: number = run.horizontal ? cx : cy;
+        return Math.abs(along - (run.lo + run.hi) / 2) <= 0.5;
+      });
+      expect(atMidpoint).toBe(true);
+    }
+  }
+  return checked;
+}
+
+interface CentredCandidate {
+  readonly rect: Rect;
+  readonly segmentIndex: number;
+  readonly positionIndex: number;
+  readonly hits: readonly string[];
+}
+
+const LABEL_FRACTIONS: readonly number[] = [0.5, 0.35, 0.65, 0.2, 0.8];
+
+/**
+ * Every centred candidate the layout considers for one chip, with the other
+ * edges its rect touches at the scoring clearance. Mirrors the production
+ * candidate generation so a residual claim can be falsified: if any candidate
+ * had no hit, the placer could have scored it clean.
+ */
+function centredCandidates(
+  layout: FlowLayout,
+  edge: FlowPositionedEdge,
+): readonly CentredCandidate[] {
+  const label: FlowPositionedLabel | null = edge.label;
+  if (label === null) {
+    return [];
+  }
+  const runs: readonly OwnRun[] = usableRuns(edge, METRICS);
+  const fitting: readonly OwnRun[] = runs.filter(
+    (run: OwnRun): boolean =>
+      run.hi - run.lo >=
+      (run.horizontal ? label.width : label.height) - 1e-6,
+  );
+  const usable: readonly OwnRun[] = fitting.length > 0 ? fitting : runs;
+  const candidates: CentredCandidate[] = [];
+  for (const run of usable) {
+    const span: number = run.horizontal ? label.width : label.height;
+    const half: number = span / 2;
+    const positions: readonly number[] =
+      fitting.length > 0
+        ? LABEL_FRACTIONS.map(
+            (fraction: number): number =>
+              run.lo + half + (run.hi - run.lo - span) * fraction,
+          )
+        : [(run.lo + run.hi) / 2];
+    positions.forEach((position: number, positionIndex: number): void => {
+      const rect: Rect = run.horizontal
+        ? {
+            x: position - label.width / 2,
+            y: run.fixed - label.height / 2,
+            width: label.width,
+            height: label.height,
+          }
+        : {
+            x: run.fixed - label.width / 2,
+            y: position - label.height / 2,
+            width: label.width,
+            height: label.height,
+          };
+      const hits: string[] = [];
+      for (const other of layout.edges) {
+        if (other.id === edge.id) {
+          continue;
+        }
+        if (
+          segmentsOf(other.points).some((segment: Segment): boolean =>
+            segmentEntersRect(segment, rect, -2),
+          )
+        ) {
+          hits.push(other.id);
+        }
+      }
+      candidates.push({
+        rect,
+        segmentIndex: run.segmentIndex,
+        positionIndex,
+        hits,
+      });
+    });
+  }
+  return candidates;
 }
 
 function expectEdgeRoutingClear(layout: FlowLayout): void {
@@ -607,8 +938,105 @@ describe("layoutFlowchart node placement regressions", () => {
 
     expectFiniteLayout(layout);
     expectLabelCollisionSafety(layout);
-    expectLabelsClearOfOtherEdges(layout);
+    expectLabelsClearOfOtherEdges(layout, [
+      // Documented 13.23 cross-axis crowding residual: the merge chip is
+      // centred on its own horizontal track lane but the perpendicular run of
+      // e4 crosses its right side. Still bounded and scoped to that one edge.
+      { label: "merge", otherEdgeId: "e4", maxDepth: 10.7 },
+    ]);
+    expect(expectLabelsCentred(layout)).toBe(labelsOf(layout).length);
     expect(labelsOf(layout).length).toBeGreaterThan(4);
+  });
+
+  test("documents the merge chip's unavoidable cross-axis residual", () => {
+    const layout: FlowLayout = layoutOf(LABEL_GRAPH);
+    const merge: FlowPositionedEdge | undefined = layout.edges.find(
+      (edge: FlowPositionedEdge): boolean => edge.label?.text === "merge",
+    );
+    if (merge === undefined || merge.label === null) {
+      throw new Error("Expected the merge edge");
+    }
+
+    const candidates: readonly CentredCandidate[] = centredCandidates(
+      layout,
+      merge,
+    );
+    expect(candidates.length).toBeGreaterThan(0);
+    // No centred candidate on the owning route is clean of other edges: the
+    // residual is not a scoring choice the placer could have avoided.
+    for (const candidate of candidates) {
+      expect(candidate.hits.length).toBeGreaterThan(0);
+    }
+    const chosen: CentredCandidate | undefined = candidates.find(
+      (candidate: CentredCandidate): boolean =>
+        Math.abs(candidate.rect.x - merge.label!.x) < 1e-6 &&
+        Math.abs(candidate.rect.y - merge.label!.y) < 1e-6,
+    );
+    expect(chosen).toBeDefined();
+    // The least-bad chip overlaps only e4's perpendicular run.
+    expect([...(chosen?.hits ?? [])].sort()).toEqual(["e4"]);
+  });
+
+  test("spaces adjacent labelled track lanes to clear both chips and both lines", () => {
+    const layout: FlowLayout = layoutOf(LABEL_GRAPH);
+    const edgeOf = (text: string): FlowPositionedEdge => {
+      const edge: FlowPositionedEdge | undefined = layout.edges.find(
+        (candidate: FlowPositionedEdge): boolean =>
+          candidate.label?.text === text,
+      );
+      if (edge === undefined || edge.label === null) {
+        throw new Error(`Expected the ${text} edge`);
+      }
+      return edge;
+    };
+    /** The screen-horizontal track lane a chip is centred on. */
+    const laneOf = (text: string): number => {
+      const horizontal: readonly OwnRun[] = owningRuns(edgeOf(text)).filter(
+        (run: OwnRun): boolean => run.horizontal,
+      );
+      expect(horizontal.length).toBeGreaterThan(0);
+      return horizontal[0].fixed;
+    };
+    const trackGap: number = METRICS.edgeTrackGap ?? 12;
+    const upper: number = laneOf("next step");
+    const labelled: number = laneOf("merge");
+    const upperLabel: FlowPositionedLabel = edgeOf("next step").label as FlowPositionedLabel;
+    const lowerLabel: FlowPositionedLabel = edgeOf("merge").label as FlowPositionedLabel;
+
+    // Two adjacent labelled lanes: both chip halves plus the 2px clearance.
+    expect(labelled - upper).toBeGreaterThanOrEqual(
+      upperLabel.height / 2 + lowerLabel.height / 2 + 2 - 0.01,
+    );
+    // The chips themselves stay clear...
+    expect(
+      overlaps(rectOfLabel(upperLabel), rectOfLabel(lowerLabel)),
+    ).toBe(false);
+    // ...and each chip keeps 2px from the other lane's line.
+    expect(lowerLabel.y - upper).toBeGreaterThanOrEqual(2 - 0.01);
+    expect(
+      labelled - (upperLabel.y + upperLabel.height),
+    ).toBeGreaterThanOrEqual(2 - 0.01);
+
+    // The next lane below the chip is pushed off the baseline as well.
+    const lowerLane: number = Math.min(
+      ...layout.edges
+        .filter((edge: FlowPositionedEdge): boolean => edge.id !== edgeOf("merge").id)
+        .flatMap((edge: FlowPositionedEdge): number[] =>
+          usableRuns(edge, METRICS)
+            .filter(
+              (run: OwnRun): boolean =>
+                run.horizontal && run.fixed > labelled + 5,
+            )
+            .map((run: OwnRun): number => run.fixed),
+        ),
+    );
+    expect(lowerLane - labelled).toBeGreaterThan(trackGap + 1e-6);
+    expect(
+      lowerLane - (lowerLabel.y + lowerLabel.height),
+    ).toBeGreaterThanOrEqual(2 - 0.01);
+    // Lane order is preserved: upper chip, its chip, the pushed lane.
+    expect(upper).toBeLessThan(labelled);
+    expect(labelled).toBeLessThan(lowerLane);
   });
 
   test("routes long, back, parallel, crossing, self, and disconnected edges clear of nodes", () => {
@@ -754,6 +1182,7 @@ describe("layoutFlowchart node placement regressions", () => {
     expectFiniteLayout(layout);
     expectNoNodeOverlap(layout);
     expectLabelCollisionSafety(layout);
+    expect(expectLabelsCentred(layout)).toBe(labelsOf(layout).length);
     expectEdgeRoutingClear(layout);
     expect(JSON.stringify(layout)).toBe(JSON.stringify(layoutOf(source)));
   });

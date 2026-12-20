@@ -357,58 +357,6 @@ function roundedPathWithHops(
   return path;
 }
 
-function pointAtFraction(
-  points: readonly FlowPoint[],
-  fraction: number,
-): FlowPoint {
-  if (points.length === 0) {
-    return { x: 0, y: 0 };
-  }
-  if (points.length === 1) {
-    return points[0];
-  }
-  const lengths: number[] = [];
-  let total: number = 0;
-  for (let i: number = 1; i < points.length; i += 1) {
-    const length: number = Math.hypot(
-      points[i].x - points[i - 1].x,
-      points[i].y - points[i - 1].y,
-    );
-    lengths.push(length);
-    total += length;
-  }
-  if (total < 0.001) {
-    return points[0];
-  }
-  let remaining: number = total * Math.min(1, Math.max(0, fraction));
-  for (let i: number = 0; i < lengths.length; i += 1) {
-    if (remaining <= lengths[i] || i === lengths.length - 1) {
-      const ratio: number = lengths[i] < 0.001 ? 0 : remaining / lengths[i];
-      return {
-        x: points[i].x + (points[i + 1].x - points[i].x) * ratio,
-        y: points[i].y + (points[i + 1].y - points[i].y) * ratio,
-      };
-    }
-    remaining -= lengths[i];
-  }
-  return points[points.length - 1];
-}
-
-function fractionDirection(
-  points: readonly FlowPoint[],
-  fraction: number,
-): FlowPoint {
-  const a: FlowPoint = pointAtFraction(points, Math.max(0, fraction - 0.01));
-  const b: FlowPoint = pointAtFraction(points, Math.min(1, fraction + 0.01));
-  const dx: number = b.x - a.x;
-  const dy: number = b.y - a.y;
-  const length: number = Math.hypot(dx, dy);
-  if (length < 0.001) {
-    return { x: 0, y: -1 };
-  }
-  return { x: dx / length, y: dy / length };
-}
-
 function toBounds(rects: readonly FlowBounds[]): FlowBounds {
   if (rects.length === 0) {
     return { minX: 0, minY: 0, maxX: 0, maxY: 0, width: 0, height: 0 };
@@ -438,7 +386,21 @@ interface PendingLabel {
   readonly width: number;
   readonly height: number;
   readonly points: readonly RcPoint[];
+  readonly arrow: boolean;
 }
+
+/*
+ * Deterministic anchor positions along a segment's usable run, as fractions
+ * of the free interval. The candidate sort owns the final order; this list
+ * only fixes which positions exist.
+ */
+const LABEL_FRACTIONS: readonly number[] = [0.5, 0.35, 0.65, 0.2, 0.8];
+
+/** Minimum breathing room between a chip and the gap bounds reserved for it. */
+const LABEL_CLEARANCE: number = 2;
+
+/** Cap for label-driven rank-gap growth; track demand may still exceed it. */
+const LABEL_GAP_CAP: number = 320;
 
 function segmentsOf(points: readonly RcPoint[]): readonly RcSegment[] {
   const segments: RcSegment[] = [];
@@ -446,6 +408,106 @@ function segmentsOf(points: readonly RcPoint[]): readonly RcSegment[] {
     segments.push({ a: points[i - 1], b: points[i] });
   }
   return segments;
+}
+
+interface StraightRun {
+  readonly a: RcPoint;
+  readonly b: RcPoint;
+  readonly alongRank: boolean;
+  readonly fixed: number;
+  readonly length: number;
+  readonly positive: boolean;
+  readonly endIndex: number;
+  /** Length of the adjacent non-collinear segment before the run, if any. */
+  readonly beforeLength: number;
+  /** Length of the adjacent non-collinear segment after the run, if any. */
+  readonly afterLength: number;
+  readonly reachesEnd: boolean;
+}
+
+/**
+ * Coalesce a route into maximal straight runs. Consecutive segments sharing an
+ * axis and a fixed coordinate merge into one run, so a duplicate or collinear
+ * vertex is not a corner; zero-length segments are skipped. Only real
+ * direction changes at the run's start and end bound its usable length.
+ */
+function straightRuns(points: readonly RcPoint[]): readonly StraightRun[] {
+  interface OpenRun {
+    a: RcPoint;
+    b: RcPoint;
+    alongRank: boolean;
+    fixed: number;
+    endIndex: number;
+    firstSegment: number;
+    lastSegment: number;
+  }
+  const segmentLengths: number[] = [];
+  const open: OpenRun[] = [];
+  for (let index: number = 1; index < points.length; index += 1) {
+    const a: RcPoint = points[index - 1];
+    const b: RcPoint = points[index];
+    const dRank: number = b.rank - a.rank;
+    const dCross: number = b.cross - a.cross;
+    const length: number = Math.hypot(dRank, dCross);
+    if (length < 0.001) {
+      continue;
+    }
+    const segment: number = segmentLengths.length;
+    segmentLengths.push(length);
+    let alongRank: boolean | null = null;
+    if (Math.abs(dRank) > 0.5 && Math.abs(dCross) <= 0.5) {
+      alongRank = true;
+    } else if (Math.abs(dCross) > 0.5 && Math.abs(dRank) <= 0.5) {
+      alongRank = false;
+    }
+    if (alongRank === null) {
+      continue;
+    }
+    const fixed: number = alongRank ? a.cross : a.rank;
+    const last: OpenRun | undefined = open[open.length - 1];
+    if (
+      last !== undefined &&
+      last.alongRank === alongRank &&
+      Math.abs(last.fixed - fixed) < 0.5
+    ) {
+      last.b = b;
+      last.endIndex = index;
+      last.lastSegment = segment;
+    } else {
+      open.push({
+        a,
+        b,
+        alongRank,
+        fixed,
+        endIndex: index,
+        firstSegment: segment,
+        lastSegment: segment,
+      });
+    }
+  }
+  const final: RcPoint | undefined = points[points.length - 1];
+  return open.map((run: OpenRun): StraightRun => {
+    const length: number = run.alongRank
+      ? Math.abs(run.b.rank - run.a.rank)
+      : Math.abs(run.b.cross - run.a.cross);
+    return {
+      a: run.a,
+      b: run.b,
+      alongRank: run.alongRank,
+      fixed: run.fixed,
+      length,
+      positive: run.alongRank
+        ? run.b.rank >= run.a.rank
+        : run.b.cross >= run.a.cross,
+      endIndex: run.endIndex,
+      beforeLength: segmentLengths[run.firstSegment - 1] ?? 0,
+      afterLength: segmentLengths[run.lastSegment + 1] ?? 0,
+      reachesEnd:
+        final !== undefined &&
+        Math.abs(run.b.rank - final.rank) < 0.001 &&
+        Math.abs(run.b.cross - final.cross) < 0.001,
+    };
+  });
 }
 
 /** Whether a rank/cross segment passes through a rect plus clearance. */
@@ -498,6 +560,27 @@ function rectsOverlap(a: RcRect, b: RcRect, clearance: number): boolean {
 export function layoutFlowchart(
   document: FlowDocument,
   metrics: FlowMetrics,
+): FlowLayout {
+  return layoutPass(document, metrics, [], [], 1);
+}
+
+/**
+ * One bounded placement pass.
+ *
+ * `gapFloor` carries per-rank-gap label reservations from a previous failed
+ * pass, and `laneSpacingFloor` carries per-gap track-lane spacing floors from
+ * chips centred on horizontal track lanes. Gap sizes and track positions take
+ * their max with them, so track-driven gaps still win.
+ * `retryPass` counts passes from 1, so the `retryPass < 8` guard allows at
+ * most eight passes in total. A pass with no failures and no spacing growth
+ * returns early, and a retry only happens when some floor actually grew.
+ */
+function layoutPass(
+  document: FlowDocument,
+  metrics: FlowMetrics,
+  gapFloor: readonly number[],
+  laneSpacingFloor: readonly (readonly number[])[],
+  retryPass: number,
 ): FlowLayout {
   const direction: FlowDirection = document.direction;
   const horizontal: boolean = direction === "LR" || direction === "RL";
@@ -1240,19 +1323,42 @@ export function layoutFlowchart(
     ),
   );
   /*
-   * Each rank gap grows to fit its jog tracks at a fixed separation. The
-   * label retry cap stays 320 on `rankGap`; track-driven expansion is a
-   * separate lower bound and may exceed it for very dense graphs.
+   * Each rank gap grows to fit its jog tracks, the inter-lane spacing a chip
+   * centred on one of those tracks reserves, and any label floor reserved by
+   * a failed placement pass. The label floor is capped at 320
+   * (`LABEL_GAP_CAP`); track-driven expansion is a separate lower bound and
+   * may exceed it for very dense graphs.
    */
   const trackGap: number = metrics.edgeTrackGap ?? 12;
+  /** Centre-to-centre spacing between lane `index` and the lane below it. */
+  const laneSpacing = (gap: number, index: number): number =>
+    Math.max(trackGap, laneSpacingFloor[gap]?.[index] ?? 0);
+  /** Offset of a lane centre below the first lane centre. */
+  const laneOffset = (gap: number, index: number): number => {
+    let offset: number = 0;
+    for (let i: number = 0; i < index; i += 1) {
+      offset += laneSpacing(gap, i);
+    }
+    return offset;
+  };
+  /*
+   * n lanes need n * trackGap plus the two 1.5 * trackGap margins, plus every
+   * extra pixel of spacing beyond the baseline between adjacent lanes.
+   */
+  const trackSpan = (gap: number): number => {
+    const count: number = trackDemand[gap] ?? 0;
+    let span: number = count * trackGap + trackGap * 2;
+    for (let i: number = 0; i < count - 1; i += 1) {
+      span += laneSpacing(gap, i) - trackGap;
+    }
+    return span;
+  };
   const gapSizes: number[] = rankThickness.map(
     (_thickness: number, rank: number): number =>
       Math.max(
         metrics.rankGap,
-        (trackDemand[rank] ?? 0) * trackGap +
-          trackGap * 2 +
-          (gapLead[rank] ?? 0) +
-          (gapTrail[rank] ?? 0),
+        trackSpan(rank) + (gapLead[rank] ?? 0) + (gapTrail[rank] ?? 0),
+        gapFloor[rank] ?? 0,
       ),
   );
   const rankStart: number[] = [];
@@ -1914,8 +2020,8 @@ export function layoutFlowchart(
       (rankStart[gap] ?? 0) +
       (rankThickness[gap] ?? 0) +
       (gapLead[gap] ?? 0) +
-      trackGap +
-      (index + 0.5) * trackGap
+      trackGap * 1.5 +
+      laneOffset(gap, index)
     );
   };
 
@@ -2128,17 +2234,57 @@ export function layoutFlowchart(
       width: labelBlock.width + metrics.edgeLabelPaddingX * 2,
       height: labelBlock.height + metrics.edgeLabelPaddingY * 2,
       points,
+      arrow: edge.arrow,
     });
   }
 
   /*
-   * Label placement is global: longest labels first, then every candidate
-   * along the edge on both sides, scored against nodes, group title bands,
-   * already placed labels, arrowheads and other edges' segments. A label is
-   * never dropped; if no candidate is clean the whole layout retries with a
-   * larger rank gap (and the last attempt keeps the least-bad candidate).
+   * Label placement is global and anchored: every chip is centered on a
+   * straight orthogonal run of its own edge, so the line enters and exits
+   * under the chip along that run. Candidates come from each segment's usable
+   * run (corner trims plus the target arrowhead zone), are scored against the
+   * collision contract, and are ordered by the preference tuple. A label is
+   * never dropped: with no clean candidate the least-bad adjacent one is
+   * kept, counted as a failure, and its rank gap gets a larger floor for the
+   * next bounded pass.
    */
-  const placeLabels = (): number => {
+  interface GapDemand {
+    readonly gap: number;
+    readonly size: number;
+  }
+
+  interface LaneSpacingDemand {
+    readonly gap: number;
+    readonly index: number;
+    readonly size: number;
+  }
+
+  interface LabelPlacementResult {
+    readonly failures: number;
+    readonly demands: readonly GapDemand[];
+    readonly laneDemands: readonly LaneSpacingDemand[];
+  }
+
+  interface CandidateScore {
+    readonly score: number;
+    readonly hard: boolean;
+  }
+
+  interface LabelCandidate {
+    readonly rect: RcRect;
+    readonly screenHorizontal: boolean;
+    readonly usableLength: number;
+    readonly midpointDistance: number;
+    readonly segmentIndex: number;
+    readonly positionIndex: number;
+    readonly anchorRank: number;
+    readonly spanLo: number;
+    readonly spanHi: number;
+    readonly alongRank: boolean;
+    readonly anchor: RcSegment;
+  }
+
+  const placeLabels = (): LabelPlacementResult => {
     /*
      * The title is always painted at the final screen top-left, so clearance
      * is checked against its visible text box after mapping, not against the
@@ -2178,19 +2324,340 @@ export function layoutFlowchart(
       (a: PendingLabel, b: PendingLabel): number =>
         b.width * b.height - a.width * a.height || a.edgeIndex - b.edgeIndex,
     );
-    const fractions: readonly number[] = [
-      0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65, 0.3, 0.7, 0.25, 0.75, 0.2, 0.8,
-    ];
+    const gapDemands: number[] = rankThickness.map((): number => 0);
+    /*
+     * Rank-axis half extent of the chip placed on each track lane, per gap.
+     * Adjacent lanes reserve room for both chips plus clearance.
+     */
+    const laneHalves: number[][] = rankThickness.map((): number[] => []);
+    const hopRadius: number = metrics.edgeHopRadius ?? 6;
     let failures: number = 0;
 
+    /**
+     * The rank gap a chip occupies: the gap with the largest overlap with
+     * the chip's rank extent, or -1 when its extent stays on rank bands. A
+     * stub anchor at a node boundary still reserves space in the gap its chip
+     * spills into, while a same-rank or self-loop chip that touches no gap
+     * leaves every gap alone.
+     */
+    const gapOfRank = (rank: number, half: number): number => {
+      let best: number = -1;
+      let bestOverlap: number = 0;
+      for (let gap: number = 0; gap < rankCount; gap += 1) {
+        const start: number = (rankStart[gap] ?? 0) + (rankThickness[gap] ?? 0);
+        const end: number = start + (gapSizes[gap] ?? metrics.rankGap);
+        const overlap: number =
+          Math.min(end, rank + half) - Math.max(start, rank - half);
+        if (overlap > bestOverlap + 0.001) {
+          bestOverlap = overlap;
+          best = gap;
+        }
+      }
+      return best;
+    };
+
+    /**
+     * Whether `other` crosses the anchor segment perpendicularly inside the
+     * chip's along span, widened by the hop radius so a bridge arc under the
+     * chip counts too.
+     */
+    const crossesAnchor = (
+      anchor: RcSegment,
+      other: RcSegment,
+      spanLo: number,
+      spanHi: number,
+    ): boolean => {
+      const anchorRankAxis: boolean =
+        Math.abs(anchor.a.rank - anchor.b.rank) >=
+        Math.abs(anchor.a.cross - anchor.b.cross);
+      const otherRankAxis: boolean =
+        Math.abs(other.a.rank - other.b.rank) >=
+        Math.abs(other.a.cross - other.b.cross);
+      if (anchorRankAxis === otherRankAxis) {
+        return false;
+      }
+      const rankAxis: RcSegment = anchorRankAxis ? anchor : other;
+      const crossAxis: RcSegment = anchorRankAxis ? other : anchor;
+      const rank: number = crossAxis.a.rank;
+      const cross: number = rankAxis.a.cross;
+      if (
+        rank < Math.min(rankAxis.a.rank, rankAxis.b.rank) - 0.001 ||
+        rank > Math.max(rankAxis.a.rank, rankAxis.b.rank) + 0.001
+      ) {
+        return false;
+      }
+      if (
+        cross < Math.min(crossAxis.a.cross, crossAxis.b.cross) - 0.001 ||
+        cross > Math.max(crossAxis.a.cross, crossAxis.b.cross) + 0.001
+      ) {
+        return false;
+      }
+      const along: number = anchorRankAxis ? rank : cross;
+      return along >= spanLo - hopRadius && along <= spanHi + hopRadius;
+    };
+
+    /*
+     * The preference tuple: screen-horizontal before screen-vertical, longer
+     * usable run, anchor nearer the segment midpoint, segment index in travel
+     * order, position order, then rect coordinates as the final
+     * deterministic tie-break.
+     */
+    const compareCandidates = (a: LabelCandidate, b: LabelCandidate): number =>
+      (a.screenHorizontal === b.screenHorizontal
+        ? 0
+        : a.screenHorizontal
+          ? -1
+          : 1) ||
+      b.usableLength - a.usableLength ||
+      a.midpointDistance - b.midpointDistance ||
+      a.segmentIndex - b.segmentIndex ||
+      a.positionIndex - b.positionIndex ||
+      a.rect.rankStart - b.rect.rankStart ||
+      a.rect.crossStart - b.rect.crossStart ||
+      a.rect.rankEnd - b.rect.rankEnd ||
+      a.rect.crossEnd - b.rect.crossEnd;
+
+    /**
+     * The collision contract; the owning edge is the anchor, not an obstacle.
+     * `hard` marks a collision with a node, chip, title, or arrowhead, as
+     * opposed to the soft other-edge segment and crossing penalties.
+     */
+    const scoreCandidate = (
+      candidate: LabelCandidate,
+      pending: PendingLabel,
+    ): CandidateScore => {
+      const rect: RcRect = candidate.rect;
+      let score: number = 0;
+      let hard: boolean = false;
+      for (const node of nodeRects.values()) {
+        if (rectsOverlap(rect, node, 2)) {
+          score += 1000;
+          hard = true;
+        }
+      }
+      const mapped: FlowBounds = mapRect(rect);
+      for (const title of titleBoxes) {
+        if (
+          mapped.minX < title.maxX + 2 &&
+          title.minX < mapped.maxX + 2 &&
+          mapped.minY < title.maxY + 2 &&
+          title.minY < mapped.maxY + 2
+        ) {
+          score += 100;
+          hard = true;
+        }
+      }
+      for (const label of placed) {
+        if (rectsOverlap(rect, label, 2)) {
+          score += 500;
+          hard = true;
+        }
+      }
+      for (const arrow of arrowRects) {
+        if (rectsOverlap(rect, arrow, 0)) {
+          score += 50;
+          hard = true;
+        }
+      }
+      for (const [index, segments] of edgeSegments) {
+        if (index === pending.edgeIndex) {
+          continue;
+        }
+        let hit: boolean = false;
+        let crossed: boolean = false;
+        for (const segment of segments) {
+          if (!hit && segmentHitsRect(segment, rect, 2)) {
+            hit = true;
+          }
+          if (
+            !crossed &&
+            crossesAnchor(
+              candidate.anchor,
+              segment,
+              candidate.spanLo,
+              candidate.spanHi,
+            )
+          ) {
+            crossed = true;
+          }
+          if (hit && crossed) {
+            break;
+          }
+        }
+        if (hit) {
+          score += 10;
+        }
+        if (crossed) {
+          score += 20;
+        }
+      }
+      return { score, hard };
+    };
+
+    /**
+     * Centered candidates for one chip. Fitting segments come first; when
+     * none fits, every real segment still offers its midpoint as a least-bad
+     * anchor, and a single-point route anchors on the point itself.
+     */
+    const candidatesFor = (
+      pending: PendingLabel,
+      rankHalf: number,
+      crossHalf: number,
+    ): LabelCandidate[] => {
+      const collect = (fitsOnly: boolean): LabelCandidate[] => {
+        const candidates: LabelCandidate[] = [];
+        for (const run of straightRuns(pending.points)) {
+          const alongRank: boolean = run.alongRank;
+          const length: number = run.length;
+          const positive: boolean = run.positive;
+          /*
+           * Corner trims apply only at real direction changes: the adjacent
+           * non-collinear segment length caps the half-length, so interior
+           * collinear or duplicate vertices do not shorten the run.
+           */
+          const startTrim: number = Math.min(
+            metrics.edgeCornerRadius,
+            length / 2,
+            run.beforeLength / 2,
+          );
+          const endTrim: number = Math.min(
+            metrics.edgeCornerRadius,
+            length / 2,
+            run.afterLength / 2,
+          );
+          const rawStart: number = alongRank
+            ? Math.min(run.a.rank, run.b.rank)
+            : Math.min(run.a.cross, run.b.cross);
+          const rawEnd: number = alongRank
+            ? Math.max(run.a.rank, run.b.rank)
+            : Math.max(run.a.cross, run.b.cross);
+          let lo: number = rawStart + (positive ? startTrim : endTrim);
+          let hi: number = rawEnd - (positive ? endTrim : startTrim);
+          if (run.reachesEnd && pending.arrow) {
+            if (positive) {
+              hi -= metrics.arrowLength;
+            } else {
+              lo += metrics.arrowLength;
+            }
+          }
+          if (hi < lo) {
+            const middle: number = (lo + hi) / 2;
+            lo = middle;
+            hi = middle;
+          }
+          const alongHalf: number = alongRank ? rankHalf : crossHalf;
+          const span: number = alongHalf * 2;
+          const fits: boolean = hi - lo >= span;
+          if (fitsOnly && !fits) {
+            continue;
+          }
+          const fixed: number = run.fixed;
+          const midpoint: number = (lo + hi) / 2;
+          const positions: readonly number[] = fits
+            ? LABEL_FRACTIONS.map(
+                (fraction: number): number =>
+                  lo + alongHalf + (hi - lo - span) * fraction,
+              )
+            : [midpoint];
+          positions.forEach((position: number, positionIndex: number): void => {
+            /*
+             * The chip is centered on the run: the line passes under the
+             * opaque chip, entering and exiting along the straight span.
+             */
+            const rect: RcRect = alongRank
+              ? {
+                  rankStart: position - rankHalf,
+                  rankEnd: position + rankHalf,
+                  crossStart: fixed - crossHalf,
+                  crossEnd: fixed + crossHalf,
+                }
+              : {
+                  crossStart: position - crossHalf,
+                  crossEnd: position + crossHalf,
+                  rankStart: fixed - rankHalf,
+                  rankEnd: fixed + rankHalf,
+                };
+            candidates.push({
+              rect,
+              screenHorizontal:
+                (alongRank && horizontal) || (!alongRank && !horizontal),
+              usableLength: hi - lo,
+              midpointDistance: Math.abs(position - midpoint),
+              segmentIndex: run.endIndex,
+              positionIndex,
+              anchorRank: alongRank ? position : fixed,
+              spanLo: position - alongHalf,
+              spanHi: position + alongHalf,
+              alongRank,
+              anchor: { a: run.a, b: run.b },
+            });
+          });
+        }
+        return candidates;
+      };
+      const fitting: LabelCandidate[] = collect(true);
+      if (fitting.length > 0) {
+        return fitting;
+      }
+      const fallback: LabelCandidate[] = collect(false);
+      if (fallback.length > 0) {
+        return fallback;
+      }
+      const point: RcPoint | undefined =
+        pending.points[pending.points.length - 1];
+      if (point === undefined) {
+        return [];
+      }
+      const rect: RcRect = {
+        rankStart: point.rank - rankHalf,
+        rankEnd: point.rank + rankHalf,
+        crossStart: point.cross - crossHalf,
+        crossEnd: point.cross + crossHalf,
+      };
+      return [
+        {
+          rect,
+          screenHorizontal: !horizontal,
+          usableLength: 0,
+          midpointDistance: 0,
+          segmentIndex: 0,
+          positionIndex: 0,
+          anchorRank: point.rank,
+          spanLo: point.cross - crossHalf,
+          spanHi: point.cross + crossHalf,
+          alongRank: false,
+          anchor: { a: point, b: point },
+        },
+      ];
+    };
+
+    /**
+     * The track lane a candidate's screen-horizontal run sits on, if any:
+     * match the run's fixed rank coordinate against the edge's own jog tracks.
+     * Self loops and horizontal runs that are not jog tracks match none.
+     */
+    const trackLaneOf = (
+      edgeIndex: number,
+      candidate: LabelCandidate,
+    ): { readonly gap: number; readonly index: number } | null => {
+      if (horizontal || candidate.alongRank) {
+        return null;
+      }
+      const gaps: readonly number[] = jogGaps.get(edgeIndex) ?? [];
+      for (let jog: number = 0; jog < gaps.length; jog += 1) {
+        const gap: number = gaps[jog];
+        if (Math.abs(trackRank(edgeIndex, gap, jog) - candidate.anchorRank) < 0.5) {
+          return { gap, index: trackIndex.get(`${edgeIndex}:${jog}`) ?? 0 };
+        }
+      }
+      return null;
+    };
+
     for (const pending of sorted) {
-      const mapped: readonly FlowPoint[] = pending.points.map(
-        (point: RcPoint): FlowPoint => ({ x: point.cross, y: point.rank }),
-      );
       /*
-       * Rank/cross space is rotated for LR/RL, so the chip's half extents swap
-       * there: the text width always stays on the final screen x axis. The
-       * support along the perpendicular keeps the bands from overlapping.
+       * Chip extents in rank/cross space: the text width always stays on the
+       * final screen x axis, so LR/RL put it on the rank axis and TB/TD/BT on
+       * the cross axis. No width/height swap.
        */
       const crossHalf: number = horizontal
         ? pending.height / 2
@@ -2198,86 +2665,48 @@ export function layoutFlowchart(
       const rankHalf: number = horizontal
         ? pending.width / 2
         : pending.height / 2;
+      const candidates: LabelCandidate[] = candidatesFor(
+        pending,
+        rankHalf,
+        crossHalf,
+      ).sort(compareCandidates);
 
-      let best: RcRect | null = null;
+      let best: LabelCandidate | null = null;
       let bestScore: number = Number.POSITIVE_INFINITY;
-      for (const fraction of fractions) {
-        if (mapped.length === 0) {
-          break;
+      let bestHard: boolean = false;
+      for (const candidate of candidates) {
+        const scored: CandidateScore = scoreCandidate(candidate, pending);
+        if (scored.score < bestScore) {
+          bestScore = scored.score;
+          best = candidate;
+          bestHard = scored.hard;
         }
-        const anchor: FlowPoint = pointAtFraction(mapped, fraction);
-        const dir: FlowPoint = fractionDirection(mapped, fraction);
-        const normal: FlowPoint = { x: -dir.y, y: dir.x };
-        const support: number =
-          Math.abs(normal.x) * crossHalf + Math.abs(normal.y) * rankHalf;
-        const offsets: number[] = [];
-        for (let band: number = 0; band < 5; band += 1) {
-          const distance: number =
-            metrics.edgeLabelOffset + support + band * (support * 2 + 6);
-          offsets.push(distance, -distance);
-        }
-        for (const offset of offsets) {
-          const centerX: number = anchor.x + normal.x * offset;
-          const centerY: number = anchor.y + normal.y * offset;
-          const candidate: RcRect = {
-            rankStart: centerY - rankHalf,
-            rankEnd: centerY + rankHalf,
-            crossStart: centerX - crossHalf,
-            crossEnd: centerX + crossHalf,
-          };
-          let score: number = 0;
-          for (const node of nodeRects.values()) {
-            if (rectsOverlap(candidate, node, 2)) {
-              score += 1000;
-            }
-          }
-          const finalCandidate: FlowBounds = mapRect(candidate);
-          for (const title of titleBoxes) {
-            if (
-              finalCandidate.minX < title.maxX + 2 &&
-              title.minX < finalCandidate.maxX + 2 &&
-              finalCandidate.minY < title.maxY + 2 &&
-              title.minY < finalCandidate.maxY + 2
-            ) {
-              score += 100;
-            }
-          }
-          for (const label of placed) {
-            if (rectsOverlap(candidate, label, 2)) {
-              score += 500;
-            }
-          }
-          for (const arrow of arrowRects) {
-            if (rectsOverlap(candidate, arrow, 0)) {
-              score += 50;
-            }
-          }
-          for (const [index, segments] of edgeSegments) {
-            if (index === pending.edgeIndex) {
-              continue;
-            }
-            for (const segment of segments) {
-              if (segmentHitsRect(segment, candidate, 2)) {
-                score += 10;
-                break;
-              }
-            }
-          }
-          if (score < bestScore) {
-            bestScore = score;
-            best = candidate;
-          }
-          if (score === 0) {
-            break;
-          }
-        }
-        if (bestScore === 0) {
+        if (scored.score === 0) {
+          best = candidate;
+          bestScore = 0;
+          bestHard = false;
           break;
         }
       }
 
+      /*
+       * A chip centred on a screen-horizontal track lane reserves the lane
+       * spacing to its neighbours: the lower line moves, never the chip.
+       */
+      const lane: { readonly gap: number; readonly index: number } | null =
+        best === null ? null : trackLaneOf(pending.edgeIndex, best);
+      if (lane !== null) {
+        const halves: number[] = laneHalves[lane.gap] ?? [];
+        halves[lane.index] = Math.max(halves[lane.index] ?? 0, rankHalf);
+        laneHalves[lane.gap] = halves;
+      }
+
+      /*
+       * A label is never dropped. The origin rect is only for a route that
+       * does not exist; a real route always yields an adjacent fallback.
+       */
       const rect: RcRect =
-        best ?? {
+        best?.rect ?? {
           rankStart: 0,
           rankEnd: rankHalf * 2,
           crossStart: 0,
@@ -2285,6 +2714,28 @@ export function layoutFlowchart(
         };
       if (bestScore > 0) {
         failures += 1;
+        if (best !== null) {
+          const gap: number = gapOfRank(best.anchorRank, rankHalf);
+          if (gap >= 0) {
+            const current: number = gapSizes[gap] ?? metrics.rankGap;
+            const base: number = rankHalf * 2 + LABEL_CLEARANCE * 2;
+            /*
+             * A chip centred on a track lane already separates that lane
+             * through its spacing floor; growing the rank gap by another 48
+             * would move every node for a collision the lane spacing owns.
+             * Hard collisions (nodes, chips, titles, arrowheads) still grow it.
+             */
+            if (lane !== null && !bestHard) {
+              if (base > current) {
+                gapDemands[gap] = Math.max(gapDemands[gap] ?? 0, base);
+              }
+            } else {
+              const demand: number =
+                base > current ? base : Math.min(LABEL_GAP_CAP, current + 48);
+              gapDemands[gap] = Math.max(gapDemands[gap] ?? 0, demand);
+            }
+          }
+        }
       }
       placed.push(rect);
       labelBoxes.set(pending.edgeIndex, {
@@ -2293,15 +2744,93 @@ export function layoutFlowchart(
         rect,
       });
     }
-    return failures;
+
+    const demands: GapDemand[] = [];
+    gapDemands.forEach((size: number, gap: number): void => {
+      if (size > 0) {
+        demands.push({ gap, size });
+      }
+    });
+
+    /*
+     * Inter-lane spacing demands: every placed chip on a track lane needs its
+     * rank half extent plus clearance from each neighbouring lane's chip (or
+     * just the baseline gap when the neighbour is unlabelled).
+     */
+    const laneDemands: LaneSpacingDemand[] = [];
+    const laneDemandIndex: Map<string, number> = new Map<string, number>();
+    for (let gap: number = 0; gap < laneHalves.length; gap += 1) {
+      const halves: number[] = laneHalves[gap] ?? [];
+      const count: number = trackDemand[gap] ?? 0;
+      for (let index: number = 0; index < halves.length; index += 1) {
+        const half: number = halves[index] ?? 0;
+        if (half <= 0) {
+          continue;
+        }
+        for (const other of [index - 1, index + 1]) {
+          if (other < 0 || other >= count) {
+            continue;
+          }
+          const otherHalf: number = halves[other] ?? 0;
+          const required: number = Math.max(
+            trackGap,
+            half + otherHalf + LABEL_CLEARANCE,
+          );
+          const low: number = Math.min(index, other);
+          if (required <= (laneSpacingFloor[gap]?.[low] ?? 0) + 0.001) {
+            continue;
+          }
+          const key: string = `${gap}:${low}`;
+          const existing: number = laneDemandIndex.get(key) ?? -1;
+          if (existing >= 0) {
+            const prior: LaneSpacingDemand = laneDemands[existing];
+            laneDemands[existing] = {
+              gap,
+              index: low,
+              size: Math.max(prior.size, required),
+            };
+          } else {
+            laneDemandIndex.set(key, laneDemands.length);
+            laneDemands.push({ gap, index: low, size: required });
+          }
+        }
+      }
+    }
+    return { failures, demands, laneDemands };
   };
 
-  const labelFailures: number = placeLabels();
-  if (labelFailures > 0 && metrics.rankGap < 320) {
-    return layoutFlowchart(document, {
-      ...metrics,
-      rankGap: Math.min(320, metrics.rankGap + 48),
-    });
+  const labelResult: LabelPlacementResult = placeLabels();
+  if (retryPass < 8) {
+    const nextFloor: number[] = [...gapFloor];
+    let grew: boolean = false;
+    for (const demand of labelResult.demands) {
+      const capped: number = Math.min(LABEL_GAP_CAP, demand.size);
+      if (capped > (nextFloor[demand.gap] ?? 0)) {
+        nextFloor[demand.gap] = capped;
+        grew = true;
+      }
+    }
+    const nextSpacing: number[][] = laneSpacingFloor.map(
+      (list: readonly number[]): number[] => [...list],
+    );
+    let spacingGrew: boolean = false;
+    for (const demand of labelResult.laneDemands) {
+      const list: number[] = nextSpacing[demand.gap] ?? [];
+      if (demand.size > (list[demand.index] ?? 0) + 0.001) {
+        list[demand.index] = demand.size;
+        nextSpacing[demand.gap] = list;
+        spacingGrew = true;
+      }
+    }
+    if (grew || spacingGrew) {
+      return layoutPass(
+        document,
+        metrics,
+        nextFloor,
+        nextSpacing,
+        retryPass + 1,
+      );
+    }
   }
 
   const mappedNodes: Map<string, FlowBounds> = new Map<string, FlowBounds>();

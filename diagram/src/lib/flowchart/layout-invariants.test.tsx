@@ -248,15 +248,9 @@ function labelsOf(layout: FlowLayout): readonly FlowPositionedLabel[] {
     .filter((label): label is FlowPositionedLabel => label !== null);
 }
 
-function expectLabelsClear(layout: FlowLayout): void {
-  const labels: readonly FlowPositionedLabel[] = labelsOf(layout);
-  const labeledEdges: number = layout.edges.filter(
-    (edge: FlowPositionedEdge): boolean => edge.label !== null,
-  ).length;
-  // A label is never dropped.
-  expect(labels).toHaveLength(labeledEdges);
-
-  for (const label of labels) {
+/** A label chip is inside the canvas and clear of every node box. */
+function expectLabelsClearOfNodes(layout: FlowLayout): void {
+  for (const label of labelsOf(layout)) {
     const box: Box = labelBox(label);
     expect(Number.isFinite(box.minX)).toBe(true);
     expect(Number.isFinite(box.minY)).toBe(true);
@@ -268,6 +262,17 @@ function expectLabelsClear(layout: FlowLayout): void {
       expect(boxesOverlap(box, nodeBox(node))).toBe(false);
     }
   }
+}
+
+function expectLabelsClear(layout: FlowLayout): void {
+  const labels: readonly FlowPositionedLabel[] = labelsOf(layout);
+  const labeledEdges: number = layout.edges.filter(
+    (edge: FlowPositionedEdge): boolean => edge.label !== null,
+  ).length;
+  // A label is never dropped.
+  expect(labels).toHaveLength(labeledEdges);
+
+  expectLabelsClearOfNodes(layout);
   for (let i: number = 0; i < labels.length; i += 1) {
     for (let j: number = i + 1; j < labels.length; j += 1) {
       expect(boxesOverlap(labelBox(labels[i]), labelBox(labels[j]))).toBe(false);
@@ -275,10 +280,388 @@ function expectLabelsClear(layout: FlowLayout): void {
   }
 }
 
+interface UsableRun {
+  readonly segmentIndex: number;
+  readonly horizontal: boolean;
+  /** Cross-axis coordinate the chip centre must sit on. */
+  readonly fixed: number;
+  /** Usable along-axis interval after corner and arrowhead trims. */
+  readonly lo: number;
+  readonly hi: number;
+}
+
+/**
+ * The straight runs of an edge's route, mirroring the layout's
+ * `straightRuns`: consecutive segments sharing an axis and a fixed coordinate
+ * merge into one run, duplicate or collinear vertices are not corners, and
+ * zero-length segments are skipped. Each interior real turn gives up the
+ * corner radius, bounded by the adjacent non-collinear segment halves, and
+ * the final run gives up the target arrowhead zone when the edge draws an
+ * arrow.
+ *
+ * The trim at a run's `a` end is its start trim and at its `b` end its end
+ * trim, in travel order, so the mirrored BT/RL rank axis needs no special
+ * case: the arrow is always trimmed at the `b` (target) end.
+ */
+function usableRuns(
+  edge: FlowPositionedEdge,
+  metrics: FlowMetrics,
+): readonly UsableRun[] {
+  interface OpenRun {
+    a: FlowPoint;
+    b: FlowPoint;
+    horizontal: boolean;
+    fixed: number;
+    firstSegment: number;
+    lastSegment: number;
+  }
+  const segmentLengths: number[] = [];
+  const open: OpenRun[] = [];
+  const points: readonly FlowPoint[] = edge.points;
+  for (let index: number = 1; index < points.length; index += 1) {
+    const a: FlowPoint = points[index - 1];
+    const b: FlowPoint = points[index];
+    const dx: number = b.x - a.x;
+    const dy: number = b.y - a.y;
+    const length: number = Math.hypot(dx, dy);
+    if (length < 0.001) {
+      continue;
+    }
+    const segment: number = segmentLengths.length;
+    segmentLengths.push(length);
+    let horizontal: boolean | null = null;
+    if (Math.abs(dy) <= 0.5 && Math.abs(dx) > 0.5) {
+      horizontal = true;
+    } else if (Math.abs(dx) <= 0.5 && Math.abs(dy) > 0.5) {
+      horizontal = false;
+    }
+    if (horizontal === null) {
+      // A diagonal is a routing defect; other invariants report it.
+      continue;
+    }
+    const fixed: number = horizontal ? a.y : a.x;
+    const last: OpenRun | undefined = open[open.length - 1];
+    if (
+      last !== undefined &&
+      last.horizontal === horizontal &&
+      Math.abs(last.fixed - fixed) < 0.5
+    ) {
+      last.b = b;
+      last.lastSegment = segment;
+    } else {
+      open.push({
+        a,
+        b,
+        horizontal,
+        fixed,
+        firstSegment: segment,
+        lastSegment: segment,
+      });
+    }
+  }
+  const final: FlowPoint | undefined = points[points.length - 1];
+  return open.map((run: OpenRun): UsableRun => {
+    const length: number = run.horizontal
+      ? Math.abs(run.b.x - run.a.x)
+      : Math.abs(run.b.y - run.a.y);
+    const positive: boolean = run.horizontal
+      ? run.b.x >= run.a.x
+      : run.b.y >= run.a.y;
+    const beforeLength: number = segmentLengths[run.firstSegment - 1] ?? 0;
+    const afterLength: number = segmentLengths[run.lastSegment + 1] ?? 0;
+    const startTrim: number = Math.min(
+      metrics.edgeCornerRadius,
+      length / 2,
+      beforeLength / 2,
+    );
+    const endTrim: number = Math.min(
+      metrics.edgeCornerRadius,
+      length / 2,
+      afterLength / 2,
+    );
+    const aAlong: number = run.horizontal ? run.a.x : run.a.y;
+    const bAlong: number = run.horizontal ? run.b.x : run.b.y;
+    const rawLo: number = Math.min(aAlong, bAlong);
+    const rawHi: number = Math.max(aAlong, bAlong);
+    let lo: number = rawLo + (positive ? startTrim : endTrim);
+    let hi: number = rawHi - (positive ? endTrim : startTrim);
+    const reachesEnd: boolean =
+      final !== undefined &&
+      Math.abs(run.b.x - final.x) < 0.001 &&
+      Math.abs(run.b.y - final.y) < 0.001;
+    if (reachesEnd && edge.arrow) {
+      if (positive) {
+        hi -= metrics.arrowLength;
+      } else {
+        lo += metrics.arrowLength;
+      }
+    }
+    if (hi < lo) {
+      const middle: number = (lo + hi) / 2;
+      lo = middle;
+      hi = middle;
+    }
+    return {
+      segmentIndex: run.lastSegment,
+      horizontal: run.horizontal,
+      fixed: run.fixed,
+      lo,
+      hi,
+    };
+  });
+}
+
+function chipCentre(label: FlowPositionedLabel): FlowPoint {
+  return { x: label.x + label.width / 2, y: label.y + label.height / 2 };
+}
+
+/** Runs whose usable span fully contains the chip on its centerline. */
+function owningRuns(
+  edge: FlowPositionedEdge,
+  metrics: FlowMetrics,
+): readonly UsableRun[] {
+  const label: FlowPositionedLabel | null = edge.label;
+  if (label === null) {
+    return [];
+  }
+  const centre: FlowPoint = chipCentre(label);
+  return usableRuns(edge, metrics).filter((run: UsableRun): boolean => {
+    const cross: number = run.horizontal ? centre.y : centre.x;
+    if (Math.abs(cross - run.fixed) > 0.5) {
+      return false;
+    }
+    const along: number = run.horizontal ? centre.x : centre.y;
+    const half: number = run.horizontal ? label.width / 2 : label.height / 2;
+    return along - half >= run.lo - 0.5 && along + half <= run.hi + 0.5;
+  });
+}
+
+/**
+ * The centred-on-arrow contract for every labeled edge: the chip centre lies
+ * on one of its own edge's straight runs and the whole chip stays inside that
+ * run's usable extent, so it never sits on a corner or an arrowhead. A
+ * horizontal run carries the chip width and a vertical run its height; the
+ * chip's other extent must straddle the run centerline.
+ *
+ * When no run can fit the chip, the layout keeps a least-bad midpoint of a
+ * real run. That fallback is checked as such instead of pretending the chip
+ * fits, and a never-dropped label on a degenerate single-point route is
+ * anchored on that point. Returns the number of labels checked.
+ */
+function expectLabelsCentred(
+  layout: FlowLayout,
+  metrics: FlowMetrics = METRICS,
+): number {
+  let checked: number = 0;
+  for (const edge of layout.edges) {
+    const label: FlowPositionedLabel | null = edge.label;
+    if (label === null) {
+      continue;
+    }
+    checked += 1;
+    const centre: FlowPoint = chipCentre(label);
+    expect(Number.isFinite(centre.x), `label ${JSON.stringify(label.text)} x`).toBe(
+      true,
+    );
+    expect(Number.isFinite(centre.y), `label ${JSON.stringify(label.text)} y`).toBe(
+      true,
+    );
+    expect(
+      edge.points.length,
+      `labeled edge ${edge.id} has no route`,
+    ).toBeGreaterThan(0);
+    const runs: readonly UsableRun[] = usableRuns(edge, metrics);
+    if (runs.length === 0) {
+      // Degenerate single-point route: the layout anchors on that point.
+      const only: FlowPoint = edge.points[edge.points.length - 1];
+      expect(
+        Math.hypot(centre.x - only.x, centre.y - only.y),
+        `label ${JSON.stringify(label.text)} is not anchored on its single-point route`,
+      ).toBeLessThanOrEqual(0.5);
+      continue;
+    }
+    const matching: readonly UsableRun[] = runs.filter(
+      (run: UsableRun): boolean => {
+        const cross: number = run.horizontal ? centre.y : centre.x;
+        const along: number = run.horizontal ? centre.x : centre.y;
+        return (
+          Math.abs(cross - run.fixed) <= 0.5 &&
+          along >= run.lo - 0.5 &&
+          along <= run.hi + 0.5
+        );
+      },
+    );
+    expect(
+      matching.length,
+      `label ${JSON.stringify(label.text)} is not centred on a run of edge ${edge.id}`,
+    ).toBeGreaterThan(0);
+    const canFit: boolean = runs.some(
+      (run: UsableRun): boolean =>
+        run.hi - run.lo >=
+        (run.horizontal ? label.width : label.height) - EPSILON,
+    );
+    if (canFit) {
+      expect(
+        owningRuns(edge, metrics).length,
+        `label ${JSON.stringify(label.text)} straddles a corner or arrowhead on edge ${edge.id}`,
+      ).toBeGreaterThan(0);
+    } else {
+      const atMidpoint: boolean = matching.some((run: UsableRun): boolean => {
+        const along: number = run.horizontal ? centre.x : centre.y;
+        return Math.abs(along - (run.lo + run.hi) / 2) <= 0.5;
+      });
+      expect(
+        atMidpoint,
+        `label ${JSON.stringify(label.text)} is not the documented midpoint fallback`,
+      ).toBe(true);
+    }
+  }
+  return checked;
+}
+
+interface LanePair {
+  readonly upper: number;
+  readonly lower: number;
+  readonly upperHalf: number;
+  readonly lowerHalf: number;
+  readonly required: number;
+}
+
+/**
+ * Vertical-flow lane spacing (13.23, "Parallel horizontal track spacing"):
+ * consecutive screen-horizontal lanes in one rank gap are at least
+ * max(edgeTrackGap, halfA + halfB + LABEL_CLEARANCE) apart, where a lane's
+ * half is the height/2 of a chip centred on it (0 when unlabelled), and every
+ * labelled chip keeps at least the clearance from its adjacent lane lines.
+ * Returns the pairs whose required spacing exceeds the baseline.
+ */
+function expectHorizontalLaneSpacing(layout: FlowLayout): readonly LanePair[] {
+  if (layout.direction === "LR" || layout.direction === "RL") {
+    return [];
+  }
+  const trackGap: number = METRICS.edgeTrackGap ?? 12;
+  const clearance: number = 2;
+  const bands: Map<number, { start: number; end: number }> = new Map<
+    number,
+    { start: number; end: number }
+  >();
+  for (const node of layout.nodes) {
+    const band = bands.get(node.rank) ?? {
+      start: Number.POSITIVE_INFINITY,
+      end: Number.NEGATIVE_INFINITY,
+    };
+    band.start = Math.min(band.start, node.y);
+    band.end = Math.max(band.end, node.y + node.height);
+    bands.set(node.rank, band);
+  }
+  const ranks: number[] = [...bands.keys()].sort(
+    (a: number, b: number): number => a - b,
+  );
+  // Rank order is not screen order in BT/RL: walk the bands by screen y.
+  const ordered: { rank: number; band: { start: number; end: number } }[] =
+    ranks
+      .map((rank: number) => ({
+        rank,
+        band: bands.get(rank) ?? { start: 0, end: 0 },
+      }))
+      .sort(
+        (a: { band: { start: number } }, b: { band: { start: number } }): number =>
+          a.band.start - b.band.start,
+      );
+  const gapKeyOf = (y: number): string | null => {
+    for (let index: number = 1; index < ordered.length; index += 1) {
+      const upper = ordered[index - 1];
+      const lower = ordered[index];
+      if (y >= upper.band.end - 0.5 && y <= lower.band.start + 0.5) {
+        return `${upper.rank}:${lower.rank}`;
+      }
+    }
+    return null;
+  };
+  interface Lane {
+    y: number;
+    half: number;
+  }
+  const lanesByGap: Map<string, Lane[]> = new Map<string, Lane[]>();
+  const addLane = (gapKey: string, y: number, half: number): void => {
+    const lanes: Lane[] = lanesByGap.get(gapKey) ?? [];
+    const existing: Lane | undefined = lanes.find(
+      (lane: Lane): boolean => Math.abs(lane.y - y) < 0.5,
+    );
+    if (existing === undefined) {
+      lanes.push({ y, half });
+    } else if (half > existing.half) {
+      existing.half = half;
+    }
+    lanesByGap.set(gapKey, lanes);
+  };
+  for (const edge of layout.edges) {
+    const label: FlowPositionedLabel | null = edge.label;
+    const owning: readonly UsableRun[] = owningRuns(edge, METRICS);
+    for (const run of usableRuns(edge, METRICS)) {
+      if (!run.horizontal) {
+        continue;
+      }
+      const gapKey: string | null = gapKeyOf(run.fixed);
+      if (gapKey === null) {
+        continue;
+      }
+      const owns: boolean = owning.some(
+        (owned: UsableRun): boolean =>
+          owned.horizontal && Math.abs(owned.fixed - run.fixed) <= 0.5,
+      );
+      addLane(gapKey, run.fixed, owns && label !== null ? label.height / 2 : 0);
+    }
+  }
+  const tight: LanePair[] = [];
+  for (const [gapKey, lanes] of lanesByGap) {
+    lanes.sort((a: Lane, b: Lane): number => a.y - b.y);
+    for (let index: number = 1; index < lanes.length; index += 1) {
+      const upper: Lane = lanes[index - 1];
+      const lower: Lane = lanes[index];
+      const required: number = Math.max(
+        trackGap,
+        upper.half + lower.half +
+          (upper.half > 0 || lower.half > 0 ? clearance : 0),
+      );
+      expect(
+        lower.y - upper.y,
+        `lanes ${upper.y} and ${lower.y} in gap ${gapKey}`,
+      ).toBeGreaterThanOrEqual(required - 0.01);
+      if (upper.half > 0) {
+        // Chip centred on the upper lane stays clear of the line below.
+        expect(
+          lower.y - (upper.y + upper.half),
+          `chip on lane ${upper.y} touches lane ${lower.y}`,
+        ).toBeGreaterThanOrEqual(clearance - 0.01);
+      }
+      if (lower.half > 0) {
+        // Chip centred on the lower lane stays clear of the line above.
+        expect(
+          lower.y - lower.half - upper.y,
+          `chip on lane ${lower.y} touches lane ${upper.y}`,
+        ).toBeGreaterThanOrEqual(clearance - 0.01);
+      }
+      if (required > trackGap) {
+        tight.push({
+          upper: upper.y,
+          lower: lower.y,
+          upperHalf: upper.half,
+          lowerHalf: lower.half,
+          required,
+        });
+      }
+    }
+  }
+  return tight;
+}
+
 function expectDeterministic(source: string): FlowLayout {
   const first: FlowLayout = layoutOf(source);
   const second: FlowLayout = layoutOf(source);
   expect(JSON.stringify(first)).toBe(JSON.stringify(second));
+  // Determinism includes the centred label anchors.
+  expectLabelsCentred(first);
   return first;
 }
 
@@ -634,6 +1017,145 @@ describe("invariant helpers", () => {
 
     expect(() => expectNoEdgeThroughUnrelatedNodes(layout)).toThrow();
   });
+
+  test("the centring invariant accepts a single-point route and rejects a detached chip", () => {
+    const label: FlowPositionedLabel = {
+      text: "x",
+      lines: ["x"],
+      x: 95,
+      y: 90,
+      width: 10,
+      height: 20,
+    };
+    const edge = (
+      points: readonly FlowPoint[],
+      chip: FlowPositionedLabel,
+    ): FlowPositionedEdge => ({
+      id: "e0",
+      from: endpoint("A"),
+      to: endpoint("B"),
+      line: "solid",
+      arrow: true,
+      back: false,
+      selfLoop: false,
+      points,
+      path: "M 0 0",
+      label: chip,
+    });
+    const layoutOfEdges = (
+      edges: readonly FlowPositionedEdge[],
+    ): FlowLayout => ({
+      direction: "TB",
+      width: 200,
+      height: 200,
+      bounds: { minX: 0, minY: 0, maxX: 200, maxY: 200, width: 200, height: 200 },
+      nodes: [],
+      edges,
+      groups: [],
+    });
+
+    // A single-point route anchors on that point.
+    expect(
+      expectLabelsCentred(layoutOfEdges([edge([{ x: 100, y: 100 }], label)])),
+    ).toBe(1);
+    // A chip that is nowhere near its edge is a real failure.
+    expect(() =>
+      expectLabelsCentred(
+        layoutOfEdges([
+          edge(
+            [
+              { x: 100, y: 100 },
+              { x: 100, y: 180 },
+            ],
+            label,
+          ),
+        ]),
+      ),
+    ).toThrow();
+  });
+
+  test("the centring invariant merges collinear vertices but rejects a corner or arrowhead", () => {
+    const chip = (x: number, y: number): FlowPositionedLabel => ({
+      text: "x",
+      lines: ["x"],
+      x,
+      y,
+      width: 20,
+      height: 20,
+    });
+    const edge = (
+      points: readonly FlowPoint[],
+      label: FlowPositionedLabel,
+    ): FlowPositionedEdge => ({
+      id: "e0",
+      from: endpoint("A"),
+      to: endpoint("B"),
+      line: "solid",
+      arrow: true,
+      back: false,
+      selfLoop: false,
+      points,
+      path: "M 0 0",
+      label,
+    });
+    const layoutWith = (
+      edges: readonly FlowPositionedEdge[],
+    ): FlowLayout => ({
+      direction: "TB",
+      width: 200,
+      height: 200,
+      bounds: { minX: 0, minY: 0, maxX: 200, maxY: 200, width: 200, height: 200 },
+      nodes: [],
+      edges,
+      groups: [],
+    });
+
+    // A chip spanning a duplicate/collinear vertex is valid: the runs merge.
+    expect(
+      expectLabelsCentred(
+        layoutWith([
+          edge(
+            [
+              { x: 50, y: 20 },
+              { x: 50, y: 60 },
+              { x: 50, y: 60 },
+              { x: 50, y: 120 },
+            ],
+            chip(40, 50),
+          ),
+        ]),
+      ),
+    ).toBe(1);
+    // A chip centred on a real corner straddles two runs: rejected.
+    expect(() =>
+      expectLabelsCentred(
+        layoutWith([
+          edge(
+            [
+              { x: 50, y: 20 },
+              { x: 50, y: 50 },
+              { x: 80, y: 50 },
+            ],
+            chip(40, 40),
+          ),
+        ]),
+      ),
+    ).toThrow();
+    // A chip reaching into the target arrowhead zone: rejected.
+    expect(() =>
+      expectLabelsCentred(
+        layoutWith([
+          edge(
+            [
+              { x: 50, y: 20 },
+              { x: 50, y: 120 },
+            ],
+            chip(40, 100),
+          ),
+        ]),
+      ),
+    ).toThrow();
+  });
 });
 
 const LABEL_COLLISION_GRAPH: string = [
@@ -757,6 +1279,7 @@ describe("layout invariants: edge labels", () => {
 
     expectFiniteLayout(layout);
     expectLabelsClear(layout);
+    expect(expectLabelsCentred(layout)).toBe(labelsOf(layout).length);
   });
 
   test("is deterministic for a graph with fan-out, fan-in, and a long labeled edge", () => {
@@ -915,6 +1438,7 @@ describe("layout invariants: spacing and mixed shapes", () => {
       expectNodeSizes(layout);
       expectLabelsWrapped(layout);
       expectLabelsClear(layout);
+      expect(expectLabelsCentred(layout)).toBe(labelsOf(layout).length);
       expectNoEdgeThroughUnrelatedNodes(layout);
     }
   });
@@ -942,6 +1466,7 @@ describe("layout invariants: dense graph", () => {
     expectNodesInsideCanvas(layout);
     expectNoNodeOverlap(layout);
     expectLabelsClear(layout);
+    expect(expectLabelsCentred(layout)).toBe(labelsOf(layout).length);
     expectNoEdgeThroughUnrelatedNodes(layout);
     expectLabelsWrapped(layout);
   });
@@ -995,6 +1520,10 @@ describe("layout invariants: label geometry in every direction", () => {
       expectFiniteLayout(layout);
       expectLabelGeometry(layout);
       expectLabelsClear(layout);
+      expect(expectLabelsCentred(layout)).toBe(labelsOf(layout).length);
+      // Vertical-flow horizontal track lanes keep chip clearance (no-op in
+      // LR/RL, where track lanes are vertical screen lines).
+      expectHorizontalLaneSpacing(layout);
     }
   });
 
@@ -1019,6 +1548,8 @@ describe("layout invariants: direction-aware group title clearance", () => {
       // The renderer paints the title at the final top-left of the group box,
       // so the reserved band is the top band in every direction.
       expectTitleBandsClear(layout, METRICS);
+      expectLabelsClear(layout);
+      expect(expectLabelsCentred(layout)).toBe(labelsOf(layout).length);
 
       for (const group of layout.groups) {
         const box: Box = groupBox(group);
@@ -1039,6 +1570,157 @@ describe("layout invariants: direction-aware group title clearance", () => {
         }
       }
     }
+  });
+});
+
+const CENTRED_LABEL_GRAPH: string = [
+  "flowchart TB",
+  "  A[Alpha] --> B[Beta]",
+  "  B --> C[Gamma]",
+  "  C -->|return| A",
+  "  A --> D[Delta]",
+].join("\n");
+
+/** One chip tall enough that only a grown rank gap can hold it. */
+const TALL_LABEL_GRAPH: string = [
+  "flowchart TB",
+  '  S[Source] -->|"alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon"| T[Sink]',
+].join("\n");
+
+const SHORT_LABEL_GRAPH: string =
+  "flowchart TB\n  S[Source] -->|short| T[Sink]\n";
+
+/** A single-line chip wider than the base rank gap. */
+const LR_WIDE_LABEL_GRAPH: string =
+  'flowchart LR\n  S[Source] -->|"abcdefghijklmnopqrst"| T[Sink]\n';
+
+const SELF_LOOP_LABEL_GRAPH: string = "flowchart TB\n  A[Loop] -->|around| A\n";
+
+describe("layout invariants: centred label placement", () => {
+  test("prefers a screen-horizontal run when both orientations offer one", () => {
+    for (const direction of DIRECTIONS) {
+      const layout: FlowLayout = layoutOf(
+        inDirection(CENTRED_LABEL_GRAPH, direction),
+      );
+      const labeled: readonly FlowPositionedEdge[] = layout.edges.filter(
+        (edge: FlowPositionedEdge): boolean => edge.label !== null,
+      );
+      expect(labeled).toHaveLength(1);
+      const edge: FlowPositionedEdge = labeled[0];
+      const label: FlowPositionedLabel | null = edge.label;
+      if (label === null) {
+        throw new Error("Expected the labeled return edge");
+      }
+      const fitting: readonly UsableRun[] = usableRuns(edge, METRICS).filter(
+        (run: UsableRun): boolean =>
+          run.hi - run.lo >=
+          (run.horizontal ? label.width : label.height) - EPSILON,
+      );
+      // Both orientations are viable, so orientation decides the choice.
+      expect(fitting.some((run: UsableRun): boolean => run.horizontal)).toBe(
+        true,
+      );
+      expect(fitting.some((run: UsableRun): boolean => !run.horizontal)).toBe(
+        true,
+      );
+      const owning: readonly UsableRun[] = owningRuns(edge, METRICS);
+      expect(owning.length).toBeGreaterThan(0);
+      expect(owning.every((run: UsableRun): boolean => run.horizontal)).toBe(
+        true,
+      );
+    }
+  });
+
+  test("grows the rank gap for a tall chip centred on a vertical run", () => {
+    const tall: FlowLayout = layoutOf(TALL_LABEL_GRAPH);
+    const short: FlowLayout = layoutOf(SHORT_LABEL_GRAPH);
+    const tallLabels: readonly FlowPositionedLabel[] = labelsOf(tall);
+    expect(tallLabels).toHaveLength(1);
+    const label: FlowPositionedLabel = tallLabels[0];
+
+    const tallGap: number = Math.max(...derivedRankGaps(tall));
+    const shortGap: number = Math.max(...derivedRankGaps(short));
+    expect(tallGap).toBeGreaterThan(shortGap);
+    // The chip's rank extent plus breathing room fits inside the grown gap...
+    expect(tallGap).toBeGreaterThanOrEqual(label.height + 2 * 2 - EPSILON);
+    // ...and the label retry cap still bounds it.
+    expect(tallGap).toBeLessThanOrEqual(320 + EPSILON);
+
+    const edge: FlowPositionedEdge = tall.edges[0];
+    const owning: readonly UsableRun[] = owningRuns(edge, METRICS);
+    expect(owning.length).toBeGreaterThan(0);
+    expect(owning.every((run: UsableRun): boolean => !run.horizontal)).toBe(
+      true,
+    );
+
+    // The downstream node moved farther down the flow axis by that gap.
+    const source: FlowPositionedNode | undefined = tall.nodes.find(
+      (node: FlowPositionedNode): boolean => node.id === "S",
+    );
+    const sink: FlowPositionedNode | undefined = tall.nodes.find(
+      (node: FlowPositionedNode): boolean => node.id === "T",
+    );
+    if (source === undefined || sink === undefined) {
+      throw new Error("Expected the source and sink nodes");
+    }
+    expect(sink.y - (source.y + source.height)).toBeCloseTo(tallGap, 6);
+
+    expect(expectLabelsCentred(tall)).toBe(1);
+    expectLabelsClear(tall);
+  });
+
+  test("maps a wide chip's width to the rank half-extent in LR", () => {
+    const layout: FlowLayout = layoutOf(LR_WIDE_LABEL_GRAPH);
+    const labels: readonly FlowPositionedLabel[] = labelsOf(layout);
+    expect(labels).toHaveLength(1);
+    const label: FlowPositionedLabel = labels[0];
+    expect(label.width).toBeGreaterThan(label.height);
+
+    const gap: number = Math.max(...derivedRankGaps(layout));
+    // Width (not the smaller height) drives the rank gap; a swap would stop
+    // at the base 64px.
+    expect(gap).toBeGreaterThanOrEqual(label.width + 2 * 2 - EPSILON);
+    expect(gap).toBeLessThanOrEqual(320 + EPSILON);
+
+    const owning: readonly UsableRun[] = owningRuns(layout.edges[0], METRICS);
+    expect(owning.length).toBeGreaterThan(0);
+    expect(owning.every((run: UsableRun): boolean => run.horizontal)).toBe(
+      true,
+    );
+    expect(expectLabelsCentred(layout)).toBe(1);
+    expectLabelsClear(layout);
+  });
+
+  test("keeps every chip on a real run when a crowded layout cannot clear them", () => {
+    const layout: FlowLayout = layoutOf(parallelLabeledGraphSource(8, 30));
+    const labels: readonly FlowPositionedLabel[] = labelsOf(layout);
+
+    expect(labels).toHaveLength(8);
+    // Never dropped, always centred, even where the cross-axis crowding
+    // residual (13.23) leaves overlapping chips.
+    expect(expectLabelsCentred(layout)).toBe(8);
+    for (const label of labels) {
+      // The origin rect is only for a route that does not exist.
+      expect(label.x === 0 && label.y === 0).toBe(false);
+    }
+    let overlappingPairs: number = 0;
+    for (let i: number = 0; i < labels.length; i += 1) {
+      for (let j: number = i + 1; j < labels.length; j += 1) {
+        if (boxesOverlap(labelBox(labels[i]), labelBox(labels[j]))) {
+          overlappingPairs += 1;
+        }
+      }
+    }
+    expect(overlappingPairs).toBeGreaterThan(0);
+  });
+
+  test("centres a self-loop label on its own loop run", () => {
+    const layout: FlowLayout = layoutOf(SELF_LOOP_LABEL_GRAPH);
+
+    expect(expectLabelsCentred(layout)).toBe(1);
+    const loop: FlowPositionedEdge = layout.edges[0];
+    expect(loop.selfLoop).toBe(true);
+    expect(owningRuns(loop, METRICS).length).toBeGreaterThan(0);
   });
 });
 
@@ -1108,8 +1790,11 @@ describe("layout invariants: track-driven rank gaps and label retry", () => {
     const layout: FlowLayout = expectDeterministic(source);
 
     expectFiniteLayout(layout);
-    expect(labelsOf(layout)).toHaveLength(40);
-    expectLabelsClear(layout);
+    const labels: readonly FlowPositionedLabel[] = labelsOf(layout);
+    expect(labels).toHaveLength(40);
+    // Every chip is still centred on its own track run, inside its trims.
+    expect(expectLabelsCentred(layout)).toBe(40);
+    expectLabelsClearOfNodes(layout);
     expectNoNodeOverlap(layout);
     expectNoEdgeThroughUnrelatedNodes(layout);
 
@@ -1120,25 +1805,96 @@ describe("layout invariants: track-driven rank gaps and label retry", () => {
 
     const gaps: readonly number[] = derivedRankGaps(layout);
     expect(gaps.length).toBeGreaterThan(0);
+    const widestGap: number = Math.max(...gaps);
     for (const gap of gaps) {
       // Track expansion wins over the cap instead of being clipped by it.
       expect(gap).toBeGreaterThan(320);
       expect(gap).toBeGreaterThanOrEqual(trackFloor - EPSILON);
       expect(gap).toBeLessThanOrEqual(Math.max(320, trackFloor) + EPSILON);
     }
+
+    /*
+     * Documented residual (13.23 "cross-axis crowding"): the 41 parallel runs
+     * are a few pixels apart on the cross axis (the port pitch is compressed
+     * to the node width, measured ~2.29px here), far narrower than a chip, and
+     * the whole gap cannot hold 40 chip heights stacked along the rank axis.
+     * Chips on neighbouring tracks therefore overlap; a clean placement would
+     * need cross-axis track expansion. Assert the crowding exists and that it
+     * is explained by those two shortfalls, instead of pretending labels clear.
+     */
+    const centreXs: number[] = labels
+      .map((label: FlowPositionedLabel): number => label.x + label.width / 2)
+      .sort((a: number, b: number): number => a - b);
+    const nearestTrackDistance: number = Math.min(
+      ...centreXs
+        .slice(1)
+        .map((x: number, index: number): number => x - centreXs[index]),
+    );
+    // Distinct lanes, but far closer than a chip is wide: the port pitch is
+    // compressed to the node width, not the 12px track gap.
+    expect(nearestTrackDistance).toBeGreaterThan(0);
+    const widestChip: number = Math.max(
+      ...labels.map((label: FlowPositionedLabel): number => label.width),
+    );
+    expect(nearestTrackDistance).toBeLessThan(widestChip);
+    const stackedHeight: number = labels.reduce(
+      (sum: number, label: FlowPositionedLabel): number => sum + label.height,
+      0,
+    );
+    expect(stackedHeight).toBeGreaterThan(widestGap);
+    let overlappingPairs: number = 0;
+    for (let i: number = 0; i < labels.length; i += 1) {
+      for (let j: number = i + 1; j < labels.length; j += 1) {
+        if (boxesOverlap(labelBox(labels[i]), labelBox(labels[j]))) {
+          overlappingPairs += 1;
+        }
+      }
+    }
+    expect(overlappingPairs).toBeGreaterThan(0);
   });
 
   test("keeps every rank gap at or below 320 when labels alone force retries", () => {
     /*
      * Nine tracks need 9*12+24 = 132, well under the cap, but the long labels
-     * keep the placer retrying until the cap. The gap must grow past the track
-     * floor and then stop at 320, never beyond it.
+     * keep the placer retrying until the cap: this fixture converges on pass
+     * 6 and its rank gap reaches exactly 320. With the old four-pass guard it
+     * stopped at 232.8, so the cap assertion is the retry-budget regression.
      */
     const source: string = parallelLabeledGraphSource(8, 30);
     const layout: FlowLayout = expectDeterministic(source);
 
     expectFiniteLayout(layout);
     expect(labelsOf(layout)).toHaveLength(8);
+    expect(expectLabelsCentred(layout)).toBe(8);
+    // Every chip is clear of the nodes: merged collinear runs let each chip
+    // span one complete run instead of a split one.
+    expectLabelsClearOfNodes(layout);
+
+    /*
+     * The routes still carry duplicate/collinear vertices, so this fixture is
+     * the regression guard for run merging: at least one edge's merged run is
+     * longer than its longest raw point pair.
+     */
+    const mergedLonger = layout.edges.some((edge: FlowPositionedEdge): boolean => {
+      if (edge.label === null) {
+        return false;
+      }
+      const merged: number = Math.max(
+        ...usableRuns(edge, METRICS).map((run: UsableRun): number => run.hi - run.lo),
+      );
+      let raw: number = 0;
+      for (let index: number = 1; index < edge.points.length; index += 1) {
+        raw = Math.max(
+          raw,
+          Math.hypot(
+            edge.points[index].x - edge.points[index - 1].x,
+            edge.points[index].y - edge.points[index - 1].y,
+          ),
+        );
+      }
+      return merged > raw + EPSILON;
+    });
+    expect(mergedLonger).toBe(true);
 
     const trackGap: number = METRICS.edgeTrackGap ?? 12;
     const tracks: number = layout.edges.length;
@@ -1148,9 +1904,195 @@ describe("layout invariants: track-driven rank gaps and label retry", () => {
     const gaps: readonly number[] = derivedRankGaps(layout);
     expect(gaps.length).toBeGreaterThan(0);
     for (const gap of gaps) {
-      expect(gap).toBeLessThanOrEqual(320 + EPSILON);
+      // Converged at the label cap, not merely below it.
+      expect(gap).toBeCloseTo(320, 6);
       // The retry pass, not the tracks, is what grew this gap.
       expect(gap).toBeGreaterThan(trackFloor);
     }
+  });
+});
+
+/**
+ * Three labelled skip edges from the first rank to a node two ranks down.
+ * Lane-spacing demands keep arriving as earlier gaps grow; this fixture needs
+ * six passes, with a spacing demand landing on pass 5, so the old four-pass
+ * guard left it unapplied (guard 4 fails the lane invariant, guard 8 passes).
+ */
+function laneRetryGraphSource(skips: number, words: number): string {
+  const lines: string[] = [
+    "flowchart TB",
+    "  S[Start] --> A[One]",
+    "  S --> B[Two]",
+    "  S --> C[Three]",
+    "  A --> T[Tail]",
+    "  B --> T",
+    "  C --> T",
+    "  C --> U[Side]",
+  ];
+  for (let index: number = 0; index < skips; index += 1) {
+    lines.push(`  S -->|"skip ${index} ${"word ".repeat(words)}end"| U`);
+  }
+  return lines.join("\n");
+}
+
+const LANE_RETRY_GRAPH: string = laneRetryGraphSource(3, 15);
+
+function diamondLaneGraph(labels: Readonly<Record<string, string>>): string {
+  const line = (id: string, from: string, to: string): string => {
+    const text: string | undefined = labels[id];
+    return text === undefined ? `  ${from} --> ${to}` : `  ${from} -->|${text}| ${to}`;
+  };
+  return [
+    "flowchart TB",
+    line("e0", "A[Alpha]", "B[Beta]"),
+    line("e1", "A", "C[Gamma]"),
+    line("e2", "B", "D[Delta]"),
+    line("e3", "C", "D"),
+    line("e4", "D", "A"),
+    line("e5", "B", "C"),
+  ].join("\n");
+}
+
+/** A diamond whose B→D chip sits on a track lane next to C→D's lane. */
+const DIAMOND_LANES: string = diamondLaneGraph({ e2: "sideways", e4: "return" });
+
+const LANE_BASE_LINES: readonly string[] = [
+  "flowchart TB",
+  "  S[Start] --> A[One]",
+  "  S --> B[Two]",
+  "  S --> C[Three]",
+  "  A --> T[Tail]",
+  "  B --> T",
+  "  C --> T",
+  "  C --> U[Side]",
+];
+const LANE_TALL_WORDS: string =
+  "skip one with several words that wrap onto lines";
+
+function laneGraph(tall: boolean): string {
+  const first: string = tall
+    ? `  S -->|"${LANE_TALL_WORDS}"| U`
+    : "  S -->|skip one| U";
+  return [...LANE_BASE_LINES, first, "  S -->|skip two| U"].join("\n");
+}
+
+describe("layout invariants: parallel horizontal track spacing", () => {
+  test("keeps a chip centred on a horizontal track and spaces the next lane", () => {
+    const requiredByDirection: number[] = [];
+    for (const direction of ["TB", "BT"] as const) {
+      const layout: FlowLayout = layoutOf(
+        inDirection(DIAMOND_LANES, direction),
+      );
+      expect(layout.direction).toBe(direction);
+      const edge: FlowPositionedEdge | undefined = layout.edges.find(
+        (candidate: FlowPositionedEdge): boolean =>
+          candidate.label?.text === "sideways",
+      );
+      if (edge === undefined || edge.label === null) {
+        throw new Error("Expected the sideways edge");
+      }
+      const owning: readonly UsableRun[] = owningRuns(edge, METRICS).filter(
+        (run: UsableRun): boolean => run.horizontal,
+      );
+      expect(owning.length).toBeGreaterThan(0);
+      const lane: number = owning[0].fixed;
+
+      const pairs: readonly LanePair[] = expectHorizontalLaneSpacing(layout);
+      const pair: LanePair | undefined = pairs.find(
+        (candidate: LanePair): boolean =>
+          Math.abs(candidate.upper - lane) < 0.5 ||
+          Math.abs(candidate.lower - lane) < 0.5,
+      );
+      expect(pair).toBeDefined();
+      if (pair === undefined) {
+        throw new Error("Expected an adjacent tight lane pair");
+      }
+      const trackGap: number = METRICS.edgeTrackGap ?? 12;
+      // The neighbour lane is farther than the baseline, and only this chip
+      // claims a half extent.
+      expect(pair.lower - pair.upper).toBeGreaterThan(trackGap + EPSILON);
+      expect(
+        [pair.upperHalf, pair.lowerHalf].filter((half: number): boolean => half > 0),
+      ).toHaveLength(1);
+      expect(Math.max(pair.upperHalf, pair.lowerHalf)).toBeCloseTo(
+        edge.label.height / 2,
+        6,
+      );
+      requiredByDirection.push(pair.required);
+    }
+    // BT mirrors TB without changing the required centre-to-centre spacing.
+    expect(requiredByDirection[0]).toBeCloseTo(requiredByDirection[1], 6);
+  });
+
+  test("grows lane spacing for a multi-line chip and the rank gap with it", () => {
+    const tall: FlowLayout = layoutOf(laneGraph(true));
+    const short: FlowLayout = layoutOf(laneGraph(false));
+    const multiLine: readonly FlowPositionedLabel[] = labelsOf(tall).filter(
+      (label: FlowPositionedLabel): boolean => label.lines.length > 1,
+    );
+    expect(multiLine).toHaveLength(1);
+    const chip: FlowPositionedLabel = multiLine[0];
+    const edge: FlowPositionedEdge | undefined = tall.edges.find(
+      (candidate: FlowPositionedEdge): boolean => candidate.label === chip,
+    );
+    if (edge === undefined) {
+      throw new Error("Expected the multi-line edge");
+    }
+    const owning: readonly UsableRun[] = owningRuns(edge, METRICS).filter(
+      (run: UsableRun): boolean => run.horizontal,
+    );
+    expect(owning.length).toBeGreaterThan(0);
+    const lane: number = owning[0].fixed;
+
+    const around: readonly LanePair[] = expectHorizontalLaneSpacing(tall).filter(
+      (pair: LanePair): boolean =>
+        Math.abs(pair.upper - lane) < 0.5 || Math.abs(pair.lower - lane) < 0.5,
+    );
+    expect(around.length).toBeGreaterThanOrEqual(1);
+    for (const pair of around) {
+      expect(pair.required).toBeGreaterThanOrEqual(chip.height / 2 + 2 - 0.01);
+    }
+    // Never dropped or detached, still centred on the merged run.
+    expect(expectLabelsCentred(tall)).toBe(2);
+    expectLabelsClearOfNodes(tall);
+
+    // The extra spacing grew the first rank gap and moved the next rank down.
+    const tallGaps: readonly number[] = derivedRankGaps(tall);
+    const shortGaps: readonly number[] = derivedRankGaps(short);
+    expect(tallGaps[0]).toBeGreaterThan(shortGaps[0] + EPSILON);
+    const tallNext: FlowPositionedNode | undefined = tall.nodes.find(
+      (node: FlowPositionedNode): boolean => node.id === "A",
+    );
+    const shortNext: FlowPositionedNode | undefined = short.nodes.find(
+      (node: FlowPositionedNode): boolean => node.id === "A",
+    );
+    if (tallNext === undefined || shortNext === undefined) {
+      throw new Error("Expected the first rank-1 node");
+    }
+    expect(tallNext.y - shortNext.y).toBeCloseTo(
+      tallGaps[0] - shortGaps[0],
+      6,
+    );
+  });
+
+  test("applies lane-spacing demands that arrive after the old four-pass cap", () => {
+    const layout: FlowLayout = expectDeterministic(LANE_RETRY_GRAPH);
+
+    expectFiniteLayout(layout);
+    expect(labelsOf(layout).length).toBeGreaterThan(0);
+    // A chip actually ends up on a horizontal track: only reachable after the
+    // later spacing passes.
+    expect(
+      layout.edges.some(
+        (edge: FlowPositionedEdge): boolean =>
+          edge.label !== null &&
+          owningRuns(edge, METRICS).some((run: UsableRun): boolean => run.horizontal),
+      ),
+    ).toBe(true);
+    // The spacing demand that lands on pass 5 must be applied in the final
+    // layout; with a four-pass guard this invariant fails on this fixture.
+    const tight: readonly LanePair[] = expectHorizontalLaneSpacing(layout);
+    expect(tight.length).toBeGreaterThan(0);
+    expectLabelsClearOfNodes(layout);
   });
 });

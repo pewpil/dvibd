@@ -169,6 +169,90 @@ function orthogonalSegmentsOf(layout: FlowLayout): readonly OrthogonalSegment[] 
   return segments;
 }
 
+/**
+ * Every chip is centred on one of its own edge's straight runs and, when a run
+ * can hold it, spans inside the corner and arrowhead trims. A compact mirror
+ * of the canonical helper in layout-invariants.test.tsx, reusing the routing
+ * segments above. Returns the number of labels checked.
+ */
+function expectLabelsCentredOnOwnRuns(layout: FlowLayout): number {
+  const segments: readonly OrthogonalSegment[] = orthogonalSegmentsOf(layout);
+  const lastSegment: Map<number, number> = new Map<number, number>();
+  layout.edges.forEach((edge: FlowPositionedEdge, edgeIndex: number): void => {
+    lastSegment.set(edgeIndex, simplifyPolyline(edge.points).length - 1);
+  });
+  let checked: number = 0;
+  layout.edges.forEach((edge: FlowPositionedEdge, edgeIndex: number): void => {
+    const label = edge.label;
+    if (label === null) {
+      return;
+    }
+    checked += 1;
+    const cx: number = label.x + label.width / 2;
+    const cy: number = label.y + label.height / 2;
+    const runs = segments
+      .filter(
+        (segment: OrthogonalSegment): boolean =>
+          segment.edgeIndex === edgeIndex,
+      )
+      .map((segment: OrthogonalSegment) => {
+        // The layout puts the start trim at the `a` end and the end trim at
+        // the `b` end; `positive` says `a` is the low end.
+        let lo: number =
+          segment.min + (segment.positive ? segment.startTrim : segment.endTrim);
+        let hi: number =
+          segment.max - (segment.positive ? segment.endTrim : segment.startTrim);
+        if (
+          segment.segment === lastSegment.get(edgeIndex) &&
+          edge.arrow
+        ) {
+          if (segment.positive) {
+            hi -= METRICS.arrowLength;
+          } else {
+            lo += METRICS.arrowLength;
+          }
+        }
+        if (hi < lo) {
+          const middle: number = (lo + hi) / 2;
+          lo = middle;
+          hi = middle;
+        }
+        return { ...segment, lo, hi };
+      });
+    const matching = runs.filter((run) => {
+      const cross: number = run.axis === "horizontal" ? cy : cx;
+      const along: number = run.axis === "horizontal" ? cx : cy;
+      return (
+        Math.abs(cross - run.fixed) <= COINCIDENCE &&
+        along >= run.lo - COINCIDENCE &&
+        along <= run.hi + COINCIDENCE
+      );
+    });
+    expect(
+      matching.length,
+      `label ${JSON.stringify(label.text)} is not centred on edge ${edge.id}`,
+    ).toBeGreaterThan(0);
+    const canFit: boolean = runs.some(
+      (run): boolean =>
+        run.hi - run.lo >=
+        (run.axis === "horizontal" ? label.width : label.height) - EPSILON,
+    );
+    if (canFit) {
+      const contained: boolean = matching.some((run) => {
+        const along: number = run.axis === "horizontal" ? cx : cy;
+        const half: number =
+          run.axis === "horizontal" ? label.width / 2 : label.height / 2;
+        return (
+          along - half >= run.lo - COINCIDENCE &&
+          along + half <= run.hi + COINCIDENCE
+        );
+      });
+      expect(contained).toBe(true);
+    }
+  });
+  return checked;
+}
+
 interface CollinearOverlap {
   readonly axis: "horizontal" | "vertical";
   readonly fixed: number;
@@ -1274,6 +1358,20 @@ describe("routing invariants: ports, tracks, and rails", () => {
     );
     for (let index: number = 1; index < reaches.length; index += 1) {
       expect(reaches[index]).toBeGreaterThan(reaches[index - 1]);
+    }
+  });
+
+  test("centres every self-loop label on its own trimmed run", () => {
+    for (const direction of ["TB", "RL"] as const) {
+      const source: string = inDirection(LOOPS_RL_GRAPH, direction);
+      const layout: FlowLayout = layoutOf(source);
+      const labelled: readonly FlowPositionedEdge[] = layout.edges.filter(
+        (edge: FlowPositionedEdge): boolean => edge.label !== null,
+      );
+
+      expect(layout.direction).toBe(direction);
+      expect(labelled).toHaveLength(2);
+      expect(expectLabelsCentredOnOwnRuns(layout)).toBe(2);
     }
   });
 
