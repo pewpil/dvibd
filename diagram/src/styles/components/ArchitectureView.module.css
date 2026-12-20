@@ -1,0 +1,73 @@
+figure#architecture {
+  display: block;
+  margin: 0;
+  /* The reader canvas owns pointer interaction; the drawing never intercepts it. */
+  pointer-events: none;
+
+  & > svg#svg {
+    display: block;
+    overflow: visible;
+
+    & > defs > marker {
+      & > path#arrowEnd,
+      & > path#arrowStart {
+        fill: var(--ink-soft);
+      }
+    }
+
+    & > g#groups > g#group {
+      & > rect#groupFrame {
+        fill: var(--wash);
+        stroke: var(--ink-soft);
+        stroke-width: 1;
+      }
+    }
+
+    & > g#edges > path#edge {
+      fill: none;
+      stroke: var(--ink-soft);
+      stroke-width: 1.5;
+      stroke-linejoin: round;
+      stroke-linecap: round;
+    }
+
+    /* Titles sit above the edges so a crossing connector never wins over text. */
+    & > g#groupTitles > g#groupTitle {
+      & > text#groupTitleText {
+        fill: var(--ink-soft);
+        font-family: var(--font-heading);
+        font-size: 12px;
+        font-weight: 600;
+      }
+    }
+
+    & > g#services > g#service {
+      /*
+       * Opaque underlay so the translucent paper fill does not let group
+       * washes, edges or titles show through a service card.
+       */
+      & > rect#serviceUnderlay {
+        fill: var(--bg);
+        stroke: none;
+      }
+
+      & > rect#serviceCard {
+        fill: var(--surface-strong);
+        stroke: var(--ink-soft);
+        stroke-width: 1.5;
+      }
+
+      & > text#serviceLabel {
+        fill: var(--ink);
+        font-family: var(--font-body);
+        font-size: 14px;
+        font-weight: 500;
+      }
+    }
+
+    & > g#junctions > circle#junction {
+      fill: var(--ink-soft);
+      stroke: none;
+    }
+  }
+}

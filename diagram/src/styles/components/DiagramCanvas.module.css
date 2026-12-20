@@ -1,0 +1,101 @@
+div#diagramCanvas {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+
+  & > div#viewport {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    touch-action: none;
+    cursor: grab;
+    scrollbar-color: var(--line-strong) transparent;
+    scrollbar-width: thin;
+
+    &.grabbing {
+      cursor: grabbing;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
+    }
+
+    &::-webkit-scrollbar {
+      width: 0.5rem;
+      height: 0.5rem;
+    }
+
+    &::-webkit-scrollbar-thumb {
+      border-radius: var(--radius-pill);
+      background: var(--line-strong);
+    }
+
+    &::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    & > div#sizer {
+      flex: none;
+      margin: auto;
+
+      & > div#scaler {
+        transform-origin: 0 0;
+        transition: transform var(--duration-quick) ease-out;
+        will-change: transform;
+      }
+    }
+  }
+
+  & > div#toolbar {
+    position: absolute;
+    right: var(--space-6);
+    bottom: var(--space-6);
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    width: 11.5625rem;
+    height: 3.25rem;
+    padding: var(--space-1);
+    border: 1px solid var(--line);
+    border-radius: 1.625rem;
+    background: var(--surface-strong);
+    box-shadow: var(--shadow-float);
+
+    & > span#zoomValue {
+      flex: 1;
+      min-width: 0;
+      color: var(--ink-soft);
+      font-size: var(--type-meta);
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.2;
+      text-align: center;
+    }
+
+    & > span#toolbarDivider {
+      width: 1px;
+      height: 1.25rem;
+      background: var(--line-strong);
+    }
+  }
+}
+
+@media (max-width: 59.99em) {
+  div#diagramCanvas {
+    & > div#toolbar {
+      right: var(--space-3);
+      bottom: var(--space-4);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  div#diagramCanvas {
+    & > div#viewport > div#sizer > div#scaler {
+      transition: none !important;
+    }
+  }
+}

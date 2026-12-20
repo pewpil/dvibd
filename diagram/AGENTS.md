@@ -114,8 +114,10 @@ Also:
   `env.ts` defines one optional server value, `DIAGRAM_DOCS_DIR` (default
   `../docs/diagrams`), for the local source reader. Session and database values
   arrive with persistence; do not add them speculatively.
-- Scope: the menu (`/`) and the flowchart reader (`/d/:slug`) are implemented.
-  Create/editor, non-flowchart Mermaid renderers, and the 404 page are pending.
+- Scope: the menu (`/`) and the Mermaid reader (`/d/:slug`) are implemented,
+  with flowchart and architecture renderers sharing one reader and canvas.
+  Sequence, state, and ER renderers, the create/editor, and the 404 page are
+  pending. The app is Mermaid-only: Archify diagrams are not part of it.
 - Reader source access: `getDiagramSource` (`src/server/diagramSource.ts`)
   validates the slug with Zod, checks the static catalog, then
   `readMermaidSource` (`src/server/localSource.ts`) reads only

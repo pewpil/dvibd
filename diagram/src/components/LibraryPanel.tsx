@@ -11,6 +11,7 @@ import {
 import {
   filterDiagrams,
   groupDiagrams,
+  isReadableEntry,
   MERMAID_CATEGORIES,
   MERMAID_VERSION,
   type DiagramEntry,
@@ -90,9 +91,12 @@ export default function LibraryPanel(props: LibraryPanelProps): JSX.Element {
 
   const createNoteId = (): string => `${props.idPrefix}-create-note`;
 
-  /** The reader route exists for Mermaid flowcharts only in this pass. */
+  /**
+   * Every entry the reader can open links to its reader route; the rest stay
+   * inert rows. `isReadableEntry` is the one list of supported types.
+   */
   const diagramHref = (diagram: DiagramEntry): string | undefined =>
-    diagram.type === "flowchart" ? `/d/${diagram.slug}` : undefined;
+    isReadableEntry(diagram) ? `/d/${diagram.slug}` : undefined;
 
   const sourceRegionId = (source: DiagramSource): string =>
     `${props.idPrefix}-source-${source}`;

@@ -13,7 +13,7 @@ const SIDEBAR_DEFAULTS: LibraryDisclosureDefaults = {
 };
 
 const FIRST_CATEGORY_ROWS: readonly (readonly [string, string])[] = [
-  ["System topology for dvibd, social, message, and diagram", "Flowchart"],
+  ["System topology for dvibd, social, message, and diagram", "Architecture"],
   ["Production Netlify and local Vite request lifecycle", "Sequence"],
   ["Per-app build and Netlify deployment pipeline", "Flowchart"],
   ["Local development services and setup", "Flowchart"],
@@ -147,7 +147,7 @@ describe("LibraryPanel default menu", () => {
     }
   });
 
-  test("links flowchart rows to the reader route", () => {
+  test("links readable rows to the reader route", () => {
     const { getByRole } = renderSidebar();
     const region: HTMLElement = controlledRegion(
       getByRole("button", { name: /Architecture and delivery/ }),
@@ -158,7 +158,8 @@ describe("LibraryPanel default menu", () => {
         name: /System topology for dvibd, social, message, and diagram/,
       }),
     ).toHaveAttribute("href", "/d/system-topology");
-    // Four of the five entries are flowcharts; the request lifecycle is a sequence.
+    // The architecture entry and three flowcharts are readable; the request
+    // lifecycle is a sequence with no renderer yet.
     expect(within(region).getAllByRole("link")).toHaveLength(
       FIRST_CATEGORY_ROWS.length - 1,
     );
@@ -169,7 +170,7 @@ describe("LibraryPanel default menu", () => {
     expect(within(sequenceRow).queryByRole("link")).toBeNull();
   });
 
-  test("keeps a non-flowchart Mermaid row inert", () => {
+  test("keeps an unreadable Mermaid row inert", () => {
     const { getByRole } = renderSidebar();
     fireEvent.click(getByRole("button", { name: /Data and database/ }));
     flush();

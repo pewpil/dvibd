@@ -33,6 +33,24 @@ const CATALOG_TITLE: string = "Per-app verification workflow";
 
 const VALID_SOURCE: string = "flowchart TB\n  A[Start] --> B[Done]\n";
 
+const ARCH_SLUG: string = "system-topology";
+
+const ARCH_TITLE: string =
+  "System topology for dvibd, social, message, and diagram";
+
+const ARCH_SOURCE: string = [
+  "architecture-beta",
+  "  group dev(server)[Development]",
+  "  group prod(cloud)[Production]",
+  "  service web(internet)[Web app] in dev",
+  "  service api(server)[API] in dev",
+  "  service db(database)[Database] in prod",
+  "  junction hub in dev",
+  "  web:R -- L:api",
+  "  api:B --> T:db",
+  "  web:B <-- R:hub",
+].join("\n");
+
 function queueSource(view: DiagramSourceView): void {
   mocks.getDiagramSource.mockResolvedValueOnce(view);
 }
@@ -48,6 +66,13 @@ function renderReader(slug: string): ReturnType<typeof render> {
 function renderedReader(): ReturnType<typeof render> {
   queueSource({ status: "ok", slug: SLUG, source: VALID_SOURCE });
   return renderReader(SLUG);
+}
+
+function renderedArchitectureReader(
+  source: string = ARCH_SOURCE,
+): ReturnType<typeof render> {
+  queueSource({ status: "ok", slug: ARCH_SLUG, source });
+  return renderReader(ARCH_SLUG);
 }
 
 function zoomStatus(result: ReturnType<typeof render>): string {
@@ -207,27 +232,36 @@ describe("DiagramReader error and unavailable states", () => {
     expect(mocks.navigate).toHaveBeenCalledWith("/");
   });
 
-  test("shows the unsupported type state for a non-flowchart Mermaid diagram without fetching", () => {
-    const result: ReturnType<typeof render> = renderReader("shared-data-model");
+  test("shows the unsupported type state for Mermaid types without a renderer", () => {
+    const cases: readonly (readonly [string, string])[] = [
+      ["shared-data-model", "ER diagram"],
+      ["request-lifecycle", "Sequence"],
+      ["message-realtime-sse", "State"],
+    ];
+    for (const [slug, chip] of cases) {
+      mocks.getDiagramSource.mockClear();
+      const result: ReturnType<typeof render> = renderReader(slug);
 
-    expect(
-      result.getByRole("heading", {
-        name: "This diagram type is not supported yet",
-      }),
-    ).toBeInTheDocument();
-    expect(
-      result.getByText(
-        "The reader cannot draw this diagram type yet. Open the gallery to read its Mermaid source.",
-      ),
-    ).toBeInTheDocument();
-    expect(result.getByText("ER diagram")).toBeInTheDocument();
-    expect(
-      result.getByText("docs/diagrams/mermaid/src/shared-data-model.mmd"),
-    ).toBeInTheDocument();
-    expect(
-      result.getByRole("button", { name: "Show source" }),
-    ).toBeDisabled();
-    expect(mocks.getDiagramSource).not.toHaveBeenCalled();
+      expect(
+        result.getByRole("heading", {
+          name: "This diagram type is not supported yet",
+        }),
+      ).toBeInTheDocument();
+      expect(
+        result.getByText(
+          "The reader cannot draw this diagram type yet. Open the gallery to read its Mermaid source.",
+        ),
+      ).toBeInTheDocument();
+      expect(result.getByText(chip)).toBeInTheDocument();
+      expect(
+        result.getByText(`docs/diagrams/mermaid/src/${slug}.mmd`),
+      ).toBeInTheDocument();
+      expect(
+        result.getByRole("button", { name: "Show source" }),
+      ).toBeDisabled();
+      expect(mocks.getDiagramSource).not.toHaveBeenCalled();
+      cleanup();
+    }
   });
 
   test("shows the not found state for an unknown slug with a way back", () => {
@@ -256,6 +290,163 @@ describe("DiagramReader error and unavailable states", () => {
     fireEvent.click(result.getByRole("button", { name: "Back to library" }));
 
     expect(mocks.navigate).toHaveBeenCalledWith("/");
+  });
+});
+
+describe("DiagramReader architecture view", () => {
+  test("renders the architecture view with the catalog title, Architecture chip, source path, and controls", async () => {
+    const result: ReturnType<typeof render> = renderedArchitectureReader();
+
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: ARCH_TITLE })).toBeInTheDocument(),
+    );
+
+    expect(result.getByRole("heading", { level: 1 })).toHaveTextContent(
+      ARCH_TITLE,
+    );
+    expect(result.getByText("Architecture")).toBeInTheDocument();
+    expect(
+      result.getByText(`docs/diagrams/mermaid/src/${ARCH_SLUG}.mmd`),
+    ).toBeInTheDocument();
+    expect(
+      result.getByRole("button", { name: "Show source" }),
+    ).toBeEnabled();
+    expect(
+      within(result.getByRole("banner")).getByRole("button", {
+        name: "Fit diagram",
+      }),
+    ).toBeEnabled();
+    expect(
+      result.getByRole("toolbar", { name: "Canvas controls" }),
+    ).toBeInTheDocument();
+    expect(
+      result.getByLabelText(`Architecture diagram canvas for ${ARCH_TITLE}`),
+    ).toBeInTheDocument();
+    expect(zoomStatus(result)).toBe("100%");
+  });
+
+  test("prefers the architecture frontmatter title", async () => {
+    const result: ReturnType<typeof render> = renderedArchitectureReader(
+      "---\ntitle: Architecture source title\n---\narchitecture-beta\n  service a(server)[A]\n",
+    );
+
+    await vi.waitFor(() =>
+      expect(
+        result.getByRole("img", { name: "Architecture source title" }),
+      ).toBeInTheDocument(),
+    );
+    expect(result.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Architecture source title",
+    );
+  });
+
+  test("renders a warning-only architecture source instead of the error state", async () => {
+    const result: ReturnType<typeof render> = renderedArchitectureReader(
+      "architecture-beta\n  service a(widget)[A]\n",
+    );
+
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: ARCH_TITLE })).toBeInTheDocument(),
+    );
+    expect(
+      result.queryByRole("heading", { name: "Could not render this diagram" }),
+    ).toBeNull();
+  });
+
+  test("shows the generalized render error for unparseable architecture source and retries", async () => {
+    const result: ReturnType<typeof render> = renderedArchitectureReader(
+      "this is not mermaid",
+    );
+
+    await vi.waitFor(() =>
+      expect(
+        result.getByRole("heading", { name: "Could not render this diagram" }),
+      ).toBeInTheDocument(),
+    );
+    expect(
+      result.getByText(
+        "The diagram source could not be parsed. Check the Mermaid syntax and try again.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      result.getByRole("button", { name: "Fit diagram" }),
+    ).toBeDisabled();
+    expect(
+      result.getByRole("button", { name: "Show source" }),
+    ).toBeEnabled();
+
+    fireEvent.click(result.getByRole("button", { name: "Try again" }));
+
+    expect(mocks.revalidate).toHaveBeenCalledWith(`diagramSource:${ARCH_SLUG}`);
+  });
+
+  test("shows the designed empty state when an architecture document has nothing to draw", async () => {
+    const result: ReturnType<typeof render> = renderedArchitectureReader(
+      "architecture-beta\n",
+    );
+
+    await vi.waitFor(() =>
+      expect(
+        result.getByRole("heading", { name: "Nothing to draw" }),
+      ).toBeInTheDocument(),
+    );
+    expect(
+      result.getByText(
+        "This architecture diagram has no groups or services yet.",
+      ),
+    ).toBeInTheDocument();
+    expect(result.queryByRole("toolbar")).toBeNull();
+    expect(
+      result.getByRole("button", { name: "Fit diagram" }),
+    ).toBeDisabled();
+    expect(
+      result.getByRole("button", { name: "Show source" }),
+    ).toBeEnabled();
+    expect(result.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  test("opens the architecture source view and hides the canvas", async () => {
+    const result: ReturnType<typeof render> = renderedArchitectureReader();
+
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: ARCH_TITLE })).toBeInTheDocument(),
+    );
+    fireEvent.click(result.getByRole("button", { name: "Show source" }));
+    flush();
+
+    expect(result.getByRole("region", { name: "Source" })).toBeInTheDocument();
+    expect(result.getByText(`${ARCH_SLUG}.mmd`)).toBeInTheDocument();
+    const code: HTMLElement = result.getByLabelText(
+      `Mermaid source for ${ARCH_TITLE}`,
+    );
+    expect(code.textContent).toBe(ARCH_SOURCE);
+    expect(result.queryByRole("img")).toBeNull();
+    expect(result.queryByRole("toolbar")).toBeNull();
+  });
+
+  test("shows the source unavailable state for a missing architecture source", async () => {
+    queueSource({ status: "missing", slug: ARCH_SLUG, reason: "source" });
+    const result: ReturnType<typeof render> = renderReader(ARCH_SLUG);
+
+    await vi.waitFor(() =>
+      expect(
+        result.getByRole("heading", { name: "Source unavailable" }),
+      ).toBeInTheDocument(),
+    );
+    expect(
+      result.getByRole("button", { name: "Show source" }),
+    ).toBeDisabled();
+  });
+
+  test("shows the read error state for an unreadable architecture source", async () => {
+    queueSource({ status: "unreadable", slug: ARCH_SLUG, reason: "io" });
+    const result: ReturnType<typeof render> = renderReader(ARCH_SLUG);
+
+    await vi.waitFor(() =>
+      expect(
+        result.getByRole("heading", { name: "Could not read this diagram" }),
+      ).toBeInTheDocument(),
+    );
   });
 });
 
@@ -532,6 +723,24 @@ describe("DiagramReader reactivity", () => {
         flush();
       },
       { scenario: "reader-source", attribution: false },
+    );
+
+    expectNoDiagnostics(artifact);
+  });
+
+  test("rendering the architecture view produces no reactive diagnostics", async () => {
+    const { artifact } = await captureArtifact(
+      async (): Promise<void> => {
+        const result: ReturnType<typeof render> = renderedArchitectureReader();
+        await vi.waitFor(() =>
+          expect(
+            result.getByRole("img", { name: ARCH_TITLE }),
+          ).toBeInTheDocument(),
+        );
+        fireEvent.click(result.getByRole("button", { name: "Show source" }));
+        flush();
+      },
+      { scenario: "reader-architecture", attribution: false },
     );
 
     expectNoDiagnostics(artifact);

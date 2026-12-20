@@ -10,21 +10,33 @@ import {
   Show,
   Switch,
 } from "solid-js";
-import { DIAGRAMS, type DiagramEntry } from "../data/diagrams";
+import { DIAGRAMS, isReadableEntry, type DiagramEntry } from "../data/diagrams";
 import {
   getDiagramSource,
   type DiagramSourceView,
 } from "../server/diagramSource";
+import {
+  isArchitectureEmpty,
+  layoutArchitecture,
+} from "../lib/architecture/layout";
+import { DEFAULT_ARCHITECTURE_METRICS } from "../lib/architecture/metrics";
+import { parseMermaidArchitecture } from "../lib/architecture/parse-mermaid";
+import type {
+  ArchitectureIssue,
+  ArchitectureLayout,
+  ArchitectureParseResult,
+} from "../lib/architecture/types";
 import { layoutFlowchart } from "../lib/flowchart/layout";
 import { DEFAULT_FLOW_METRICS } from "../lib/flowchart/metrics";
 import { parseMermaidFlowchart } from "../lib/flowchart/parse-mermaid";
 import type {
-  FlowDocument,
   FlowIssue,
   FlowLayout,
   FlowParseResult,
 } from "../lib/flowchart/types";
-import FlowCanvas from "./FlowCanvas";
+import ArchitectureView from "./ArchitectureView";
+import DiagramCanvas from "./DiagramCanvas";
+import FlowchartView from "./FlowchartView";
 import ReaderHeader from "./ReaderHeader";
 import SourceView, { SOURCE_REGION_ID } from "./SourceView";
 import StatePanel from "./StatePanel";
@@ -40,9 +52,35 @@ type ReaderOutcome =
   | { readonly kind: "read-error" }
   | { readonly kind: "not-found" };
 
+/** Empty-state copy a renderer supplies when its document draws nothing. */
+interface EmptyStateCopy {
+  readonly title: string;
+  readonly body: string;
+}
+
+/**
+ * One parsed and laid-out Mermaid graph. `renderContent` builds the renderer's
+ * SVG on demand, so the reader stays generic over flowchart, architecture, and
+ * later renderers instead of branching on the type in its JSX.
+ */
+interface GraphRender {
+  readonly title: string;
+  readonly width: number;
+  readonly height: number;
+  /** Noun for the canvas accessible name, e.g. "Flowchart". */
+  readonly canvasNoun: string;
+  /** Non-null when the document parsed but has nothing to draw. */
+  readonly emptyState: EmptyStateCopy | null;
+  readonly renderContent: () => JSX.Element;
+}
+
 const MIN_ZOOM: number = 0.5;
 const MAX_ZOOM: number = 2;
 const ZOOM_STEP_PERCENT: number = 25;
+
+const RENDER_ERROR_TITLE: string = "Could not render this diagram";
+const RENDER_ERROR_BODY: string =
+  "The diagram source could not be parsed. Check the Mermaid syntax and try again.";
 
 /** Map the typed server result to the reader's designed states. */
 function outcomeOf(view: DiagramSourceView): ReaderOutcome {
@@ -68,6 +106,78 @@ function okOutcome(
 
 function sourcePathFor(entry: DiagramEntry): string {
   return `docs/diagrams/mermaid/src/${entry.slug}.mmd`;
+}
+
+/**
+ * Parse and lay out one Mermaid source by catalog type. Returns null when the
+ * source is unusable, which the reader shows as its Render error state. A
+ * warning-only parse still renders.
+ */
+function parseGraph(entry: DiagramEntry, source: string): GraphRender | null {
+  switch (entry.type) {
+    case "flowchart": {
+      const result: FlowParseResult = parseMermaidFlowchart(source);
+      if (result.document === null) {
+        return null;
+      }
+      const failed: boolean = result.issues.some(
+        (issue: FlowIssue): boolean => issue.severity === "error",
+      );
+      if (failed) {
+        return null;
+      }
+      const layout: FlowLayout = layoutFlowchart(
+        result.document,
+        DEFAULT_FLOW_METRICS,
+      );
+      const title: string = result.document.title ?? entry.title;
+      return {
+        title,
+        width: layout.width,
+        height: layout.height,
+        canvasNoun: "Flowchart",
+        emptyState: null,
+        renderContent: (): JSX.Element => (
+          <FlowchartView layout={layout} title={title} slug={entry.slug} />
+        ),
+      };
+    }
+    case "architecture-beta": {
+      const result: ArchitectureParseResult = parseMermaidArchitecture(source);
+      if (result.document === null) {
+        return null;
+      }
+      const failed: boolean = result.issues.some(
+        (issue: ArchitectureIssue): boolean => issue.severity === "error",
+      );
+      if (failed) {
+        return null;
+      }
+      const layout: ArchitectureLayout = layoutArchitecture(
+        result.document,
+        DEFAULT_ARCHITECTURE_METRICS,
+      );
+      const title: string = result.document.title ?? entry.title;
+      const empty: boolean = isArchitectureEmpty(layout);
+      return {
+        title,
+        width: layout.width,
+        height: layout.height,
+        canvasNoun: "Architecture diagram",
+        emptyState: empty
+          ? {
+              title: "Nothing to draw",
+              body: "This architecture diagram has no groups or services yet.",
+            }
+          : null,
+        renderContent: (): JSX.Element => (
+          <ArchitectureView layout={layout} title={title} slug={entry.slug} />
+        ),
+      };
+    }
+    default:
+      return null;
+  }
 }
 
 function ReaderFrame(props: {
@@ -202,51 +312,41 @@ function ReaderLoading(props: { entry: DiagramEntry }): JSX.Element {
   );
 }
 
-interface FlowReaderProps {
+interface MermaidGraphReaderProps {
   entry: DiagramEntry;
   source: string;
-  slug: string;
   onRetry: () => void;
 }
 
-function FlowReader(props: FlowReaderProps): JSX.Element {
+/**
+ * The shared Mermaid graph reader: parse, lay out, and draw one source with its
+ * pan/zoom canvas, toolbar, source view, and empty state. Flowchart and
+ * architecture only differ by the `parseGraph` branch; later renderers add one
+ * branch each and reuse this whole surface.
+ */
+function MermaidGraphReader(props: MermaidGraphReaderProps): JSX.Element {
   const [zoom, setZoom] = createSignal<number>(1);
   const [sourceOpen, setSourceOpen] = createSignal<boolean>(false);
   let viewport: HTMLDivElement | undefined;
   let sourceToggle: HTMLButtonElement | undefined;
 
-  const parsed = createMemo<FlowParseResult>(() =>
-    parseMermaidFlowchart(props.source),
+  const graph = createMemo<GraphRender | null>(() =>
+    parseGraph(props.entry, props.source),
   );
 
-  const flowDocument = createMemo<FlowDocument | null>(() => {
-    const result: FlowParseResult = parsed();
-    if (result.document === null) {
-      return null;
-    }
-    const hasError: boolean = result.issues.some(
-      (issue: FlowIssue): boolean => issue.severity === "error",
-    );
-    return hasError ? null : result.document;
-  });
+  const title = createMemo<string>(() => graph()?.title ?? props.entry.title);
 
-  const layout = createMemo<FlowLayout | null>(() => {
-    const document: FlowDocument | null = flowDocument();
-    return document === null
-      ? null
-      : layoutFlowchart(document, DEFAULT_FLOW_METRICS);
-  });
-
-  const title = createMemo<string>(
-    () => flowDocument()?.title ?? props.entry.title,
-  );
+  const fitEnabled = (): boolean => {
+    const current: GraphRender | null = graph();
+    return !sourceOpen() && current !== null && current.emptyState === null;
+  };
 
   const clampZoom = (value: number): number =>
     Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, value));
 
   const recenter = (scale: number): void => {
     const element: HTMLDivElement | undefined = viewport;
-    const current: FlowLayout | null = layout();
+    const current: GraphRender | null = graph();
     if (element === undefined || current === null) {
       return;
     }
@@ -292,8 +392,14 @@ function FlowReader(props: FlowReaderProps): JSX.Element {
 
   const fit = (): void => {
     const element: HTMLDivElement | undefined = viewport;
-    const current: FlowLayout | null = layout();
-    if (element === undefined || current === null) {
+    const current: GraphRender | null = graph();
+    if (
+      element === undefined ||
+      current === null ||
+      current.emptyState !== null ||
+      current.width <= 0 ||
+      current.height <= 0
+    ) {
       return;
     }
     const scale: number = clampZoom(
@@ -327,7 +433,7 @@ function FlowReader(props: FlowReaderProps): JSX.Element {
           sourcePath={sourcePathFor(props.entry)}
           sourceOpen={sourceOpen()}
           sourceEnabled={true}
-          fitEnabled={!sourceOpen() && layout() !== null}
+          fitEnabled={fitEnabled()}
           onToggleSource={() => setSourceOpen((open: boolean): boolean => !open)}
           onFit={fit}
           sourceRegionId={SOURCE_REGION_ID}
@@ -341,37 +447,54 @@ function FlowReader(props: FlowReaderProps): JSX.Element {
         <Match when={sourceOpen()}>
           <SourceView
             source={props.source}
-            fileName={`${props.slug}.mmd`}
+            fileName={`${props.entry.slug}.mmd`}
             title={title()}
             onHide={hideSource}
           />
         </Match>
-        <Match when={layout()}>
-          {(currentLayout) => (
-            <FlowCanvas
-              layout={currentLayout()}
-              title={title()}
-              slug={props.slug}
-              zoom={zoom()}
-              canZoomIn={zoom() < MAX_ZOOM}
-              canZoomOut={zoom() > MIN_ZOOM}
-              onZoomIn={() => zoomByStep(1)}
-              onZoomOut={() => zoomByStep(-1)}
-              onZoom={applyZoom}
-              onReset={reset}
-              onFit={fit}
-              viewportRef={(element: HTMLDivElement) => {
-                viewport = element;
-              }}
-            />
+        <Match when={graph()}>
+          {(current) => (
+            <Switch>
+              <Match when={current().emptyState}>
+                {(copy) => (
+                  <PanelSlot>
+                    <StatePanel
+                      tone="empty"
+                      title={copy().title}
+                      body={copy().body}
+                    />
+                  </PanelSlot>
+                )}
+              </Match>
+              <Match when={current().emptyState === null}>
+                <DiagramCanvas
+                  width={current().width}
+                  height={current().height}
+                  canvasLabel={`${current().canvasNoun} canvas for ${title()}`}
+                  zoom={zoom()}
+                  canZoomIn={zoom() < MAX_ZOOM}
+                  canZoomOut={zoom() > MIN_ZOOM}
+                  onZoomIn={() => zoomByStep(1)}
+                  onZoomOut={() => zoomByStep(-1)}
+                  onZoom={applyZoom}
+                  onReset={reset}
+                  onFit={fit}
+                  viewportRef={(element: HTMLDivElement) => {
+                    viewport = element;
+                  }}
+                >
+                  {current().renderContent()}
+                </DiagramCanvas>
+              </Match>
+            </Switch>
           )}
         </Match>
-        <Match when={layout() === null}>
+        <Match when={graph() === null}>
           <PanelSlot>
             <StatePanel
               tone="noMatches"
-              title="Could not render this diagram"
-              body="The diagram source could not be parsed. Check the Mermaid syntax and try again."
+              title={RENDER_ERROR_TITLE}
+              body={RENDER_ERROR_BODY}
               actionLabel="Try again"
               onAction={props.onRetry}
             />
@@ -415,10 +538,9 @@ function SourceOutcome(props: {
       </Match>
       <Match when={okOutcome(outcome())}>
         {(ok) => (
-          <FlowReader
+          <MermaidGraphReader
             entry={props.entry}
             source={ok().source}
-            slug={props.entry.slug}
             onRetry={props.onRetry}
           />
         )}
@@ -429,8 +551,8 @@ function SourceOutcome(props: {
 
 /**
  * The `/d/:slug` reader. The catalog decides the surface before any read:
- * unknown slugs are Not found, non-flowchart Mermaid entries are Unsupported
- * type, and only a Mermaid flowchart calls `getDiagramSource`.
+ * unknown slugs are Not found, entries without a renderer are Unsupported
+ * type, and only a readable Mermaid type calls `getDiagramSource`.
  */
 export default function DiagramReader(props: DiagramReaderProps): JSX.Element {
   const navigate = useNavigate();
@@ -443,7 +565,7 @@ export default function DiagramReader(props: DiagramReaderProps): JSX.Element {
 
   const source = createMemo<DiagramSourceView | null>(() => {
     const current: DiagramEntry | undefined = entry();
-    if (current === undefined || current.type !== "flowchart") {
+    if (current === undefined || !isReadableEntry(current)) {
       return null;
     }
     return getDiagramSource(current.slug);
@@ -465,10 +587,8 @@ export default function DiagramReader(props: DiagramReaderProps): JSX.Element {
   return (
     <Show when={entry()} fallback={<ReaderNotFound onBack={goHome} />}>
       {(current) => (
-        <Switch
-          fallback={<UnsupportedReader entry={current()} />}
-        >
-          <Match when={current().type === "flowchart"}>
+        <Switch fallback={<UnsupportedReader entry={current()} />}>
+          <Match when={isReadableEntry(current())}>
             <Loading fallback={<ReaderLoading entry={current()} />}>
               <Show when={source()}>
                 {(view) => (

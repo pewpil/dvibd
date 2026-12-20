@@ -3,8 +3,10 @@ import {
   DIAGRAMS,
   filterDiagrams,
   groupDiagrams,
+  isReadableEntry,
   MERMAID_CATEGORIES,
   MERMAID_VERSION,
+  READABLE_TYPES,
   SOURCE_LABELS,
   type CategoryGroup,
   type DiagramEntry,
@@ -73,10 +75,26 @@ describe("diagram catalog", () => {
   });
 
   test("maps manifest types to readable labels", () => {
-    expect(entry("system-topology").typeLabel).toBe("Flowchart");
+    expect(entry("system-topology").type).toBe("architecture-beta");
+    expect(entry("system-topology").typeLabel).toBe("Architecture");
     expect(entry("request-lifecycle").typeLabel).toBe("Sequence");
     expect(entry("message-realtime-sse").typeLabel).toBe("State");
     expect(entry("shared-data-model").typeLabel).toBe("ER diagram");
+  });
+
+  test("marks only implemented renderers as readable", () => {
+    expect(READABLE_TYPES.has("flowchart")).toBe(true);
+    expect(READABLE_TYPES.has("architecture-beta")).toBe(true);
+
+    expect(isReadableEntry(entry("system-topology"))).toBe(true);
+    expect(isReadableEntry(entry("verification-workflow"))).toBe(true);
+    for (const slug of [
+      "request-lifecycle",
+      "message-realtime-sse",
+      "shared-data-model",
+    ]) {
+      expect(isReadableEntry(entry(slug))).toBe(false);
+    }
   });
 
   test("includes the diagram app entries and the retitled topology", () => {

@@ -1,14 +1,16 @@
 import type { JSX } from "@solidjs/web";
 import { createEffect, createSignal, onSettled } from "solid-js";
 import CanvasControl from "./CanvasControl";
-import FlowchartView from "./FlowchartView";
-import type { FlowLayout } from "../lib/flowchart/types";
-import style from "../styles/components/FlowCanvas.module.css";
+import style from "../styles/components/DiagramCanvas.module.css";
 
-export interface FlowCanvasProps {
-  layout: FlowLayout;
-  title: string;
-  slug: string;
+export interface DiagramCanvasProps {
+  /** Intrinsic size of the rendered graph, before zoom. */
+  width: number;
+  height: number;
+  /** Accessible name of the pan and zoom viewport. */
+  canvasLabel: string;
+  /** The rendered graph. */
+  children: JSX.Element;
   zoom: number;
   canZoomIn: boolean;
   canZoomOut: boolean;
@@ -50,12 +52,12 @@ type ViewportKeyEvent = KeyboardEvent & {
 const PAN_STEP: number = 32;
 
 /**
- * The pan and zoom viewport plus its floating toolbar. The graph itself is
- * presentational; this component owns only pointer gestures and keyboard
- * navigation, while the zoom value and its clamping stay with the reader so
- * the header Fit control can share them.
+ * The pan and zoom viewport plus its floating toolbar, shared by every Mermaid
+ * renderer. The graph itself is presentational; this component owns only
+ * pointer gestures and keyboard navigation, while the zoom value and its
+ * clamping stay with the reader so the header Fit control can share them.
  */
-export default function FlowCanvas(props: FlowCanvasProps): JSX.Element {
+export default function DiagramCanvas(props: DiagramCanvasProps): JSX.Element {
   let viewport: HTMLDivElement | undefined;
   const pointers: Map<number, PointerPosition> = new Map<number, PointerPosition>();
   const [dragging, setDragging] = createSignal<boolean>(false);
@@ -63,21 +65,18 @@ export default function FlowCanvas(props: FlowCanvasProps): JSX.Element {
   let pinch: PinchState | null = null;
 
   /*
-   * The first view is centered across the flow so the entry node of a wide
-   * graph is visible instead of an empty top-left corner. The layout is fixed
-   * for the lifetime of this canvas; zoom changes keep their own anchor.
+   * The first view is centered across the graph so a wide diagram is visible
+   * instead of an empty top-left corner. A new graph size re-centers; zoom
+   * changes keep their own anchor.
    */
   createEffect(
-    () => props.layout,
-    (current: FlowLayout): void => {
+    () => ({ width: props.width, height: props.height }),
+    (size: { width: number; height: number }): void => {
       const element: HTMLDivElement | undefined = viewport;
       if (element === undefined) {
         return;
       }
-      element.scrollLeft = Math.max(
-        0,
-        (current.width - element.clientWidth) / 2,
-      );
+      element.scrollLeft = Math.max(0, (size.width - element.clientWidth) / 2);
     },
   );
 
@@ -145,8 +144,7 @@ export default function FlowCanvas(props: FlowCanvasProps): JSX.Element {
     }
 
     if (drag !== null) {
-      event.currentTarget.scrollLeft =
-        drag.left - (event.clientX - drag.x);
+      event.currentTarget.scrollLeft = drag.left - (event.clientX - drag.x);
       event.currentTarget.scrollTop = drag.top - (event.clientY - drag.y);
     }
   };
@@ -205,12 +203,12 @@ export default function FlowCanvas(props: FlowCanvasProps): JSX.Element {
   };
 
   return (
-    <div id={style.flowCanvas}>
+    <div id={style.diagramCanvas}>
       <div
         id={style.viewport}
         class={{ [style.grabbing]: dragging() }}
         tabindex="0"
-        aria-label={`Flowchart canvas for ${props.title}`}
+        aria-label={props.canvasLabel}
         ref={(element: HTMLDivElement) => {
           viewport = element;
           props.viewportRef?.(element);
@@ -224,23 +222,19 @@ export default function FlowCanvas(props: FlowCanvasProps): JSX.Element {
         <div
           id={style.sizer}
           style={{
-            width: `${props.layout.width * props.zoom}px`,
-            height: `${props.layout.height * props.zoom}px`,
+            width: `${props.width * props.zoom}px`,
+            height: `${props.height * props.zoom}px`,
           }}
         >
           <div
             id={style.scaler}
             style={{
-              width: `${props.layout.width}px`,
-              height: `${props.layout.height}px`,
+              width: `${props.width}px`,
+              height: `${props.height}px`,
               transform: `scale(${props.zoom})`,
             }}
           >
-            <FlowchartView
-              layout={props.layout}
-              title={props.title}
-              slug={props.slug}
-            />
+            {props.children}
           </div>
         </div>
       </div>

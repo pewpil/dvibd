@@ -11,6 +11,7 @@
 export type DiagramSource = "mermaid";
 
 export type MermaidDiagramType =
+  | "architecture-beta"
   | "flowchart"
   | "sequenceDiagram"
   | "stateDiagram-v2"
@@ -56,11 +57,26 @@ export const MERMAID_CATEGORIES: readonly string[] = [
 ];
 
 export const MERMAID_TYPE_LABELS: Record<MermaidDiagramType, string> = {
+  "architecture-beta": "Architecture",
   flowchart: "Flowchart",
   sequenceDiagram: "Sequence",
   "stateDiagram-v2": "State",
   erDiagram: "ER diagram",
 };
+
+/**
+ * The Mermaid types the reader can draw today. Add a type here when its
+ * renderer lands; every other row stays inert in the library.
+ */
+export const READABLE_TYPES: ReadonlySet<string> = new Set<string>([
+  "flowchart",
+  "architecture-beta",
+]);
+
+/** Whether the reader has a renderer for this entry's Mermaid type. */
+export function isReadableEntry(diagram: DiagramEntry): boolean {
+  return READABLE_TYPES.has(diagram.type);
+}
 
 interface MermaidManifestEntry {
   readonly slug: string;
@@ -74,9 +90,9 @@ const MERMAID_ENTRIES: readonly MermaidManifestEntry[] = [
   {
     slug: "system-topology",
     title: "System topology for dvibd, social, message, and diagram",
-    type: "flowchart",
+    type: "architecture-beta",
     category: "Architecture and delivery",
-    use: "Local and production topology: four apps and ports, the static diagrams server on 3004, the diagram app's flowchart reader and local .mmd source read, shared ORM, per-app clients and sessions, PostgreSQL, Netlify CDN and streaming function, and upload storage.",
+    use: "Local and production topology: four apps and ports, the static diagrams server on 3004, the diagram app's architecture reader and local .mmd source read, shared ORM, per-app clients and sessions, PostgreSQL, Netlify CDN and streaming function, and upload storage.",
   },
   {
     slug: "request-lifecycle",
