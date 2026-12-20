@@ -1,10 +1,11 @@
 import type { JSX } from "@solidjs/web";
-import { For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { DEFAULT_SEQUENCE_METRICS } from "../lib/sequence/metrics";
 import type {
   SequenceLayout,
   SequenceMetrics,
   SequencePositionedBlock,
+  SequencePositionedDivider,
   SequencePositionedMessage,
   SequencePositionedNote,
   SequencePositionedParticipant,
@@ -18,6 +19,194 @@ export interface SequenceViewProps {
   /** Stable per-diagram key for marker ids. */
   slug: string;
   metrics?: SequenceMetrics;
+}
+
+/** Screen-space inset of the pinned participant row, in CSS pixels. */
+const STICKY_INSET: number = 8;
+/** Screen-space gap between the participant row, alt stack, and nested units. */
+const STICKY_GAP: number = 8;
+const MIN_SCALE: number = 0.0001;
+
+function safeNumber(value: number, fallback: number): number {
+  return Number.isFinite(value) ? value : fallback;
+}
+
+export interface SequenceStickyGeometryInput {
+  readonly scrollTop: number;
+  readonly viewportHeight: number;
+  /** Canvas zoom: one diagram unit becomes `scale` CSS pixels. */
+  readonly scale: number;
+  /** Natural y of the participant header row in diagram units. */
+  readonly naturalHeaderTop: number;
+  /** Tallest participant header, in diagram units. */
+  readonly headerHeight: number;
+  readonly inset?: number;
+  readonly gap?: number;
+}
+
+export interface SequenceStickyGeometry {
+  /** Scroll position and viewport edges in diagram units. */
+  readonly visibleTop: number;
+  readonly visibleBottom: number;
+  /** Clamped y of the participant row, in diagram units. */
+  readonly participantTop: number;
+  /** Translation applied to the participant row. */
+  readonly participantOffset: number;
+  /** Bottom of the participant row plus gap: the alt stack anchor. */
+  readonly anchor: number;
+}
+
+/**
+ * Participant pinning and the alt anchor for one scroll position. Pure so the
+ * SSR/test default (scrollTop 0) and the browser math share one definition.
+ */
+export function stickyGeometry(
+  input: SequenceStickyGeometryInput,
+): SequenceStickyGeometry {
+  const rawScale: number = safeNumber(input.scale, 1);
+  const scale: number = Math.max(MIN_SCALE, rawScale > 0 ? rawScale : 1);
+  const scrollTop: number = Math.max(0, safeNumber(input.scrollTop, 0));
+  const viewportHeight: number = Math.max(
+    0,
+    safeNumber(input.viewportHeight, 0),
+  );
+  const naturalTop: number = safeNumber(input.naturalHeaderTop, 0);
+  const headerHeight: number = Math.max(
+    0,
+    safeNumber(input.headerHeight, 0),
+  );
+  const inset: number = (input.inset ?? STICKY_INSET) / scale;
+  const gap: number = (input.gap ?? STICKY_GAP) / scale;
+  const visibleTop: number = scrollTop / scale;
+  const visibleBottom: number = (scrollTop + viewportHeight) / scale;
+  // At the top of the scroll the row is already in view: never translate it.
+  const participantTop: number =
+    scrollTop <= 0 ? naturalTop : Math.max(naturalTop, visibleTop + inset);
+  return {
+    visibleTop,
+    visibleBottom,
+    participantTop,
+    participantOffset: participantTop - naturalTop,
+    anchor: participantTop + headerHeight + gap,
+  };
+}
+
+export interface SequenceStickyAltUnit {
+  readonly blockId: string;
+  readonly depth: number;
+  /** Top of the pinned alt header band, already clamped to the block. */
+  readonly y: number;
+  /** Alt header plus the active else row. */
+  readonly height: number;
+  readonly headerHeight: number;
+  /** The current else branch, or null before the first divider is reached. */
+  readonly divider: SequencePositionedDivider | null;
+  readonly dividerY: number | null;
+  readonly dividerHeight: number;
+}
+
+export interface SequenceStickyAltInput {
+  readonly blocks: readonly SequencePositionedBlock[];
+  /** The participant row bottom plus gap, in diagram units. */
+  readonly anchor: number;
+  readonly gap: number;
+  readonly scrollTop: number;
+  readonly metrics: SequenceMetrics;
+}
+
+/**
+ * The pinned alt/else stack for one scroll position. An alt is active while
+ * the anchor sits inside its vertical extent, so nested blocks stack
+ * outer-to-inner and a block leaves once its range is exhausted. Each unit is
+ * clamped to its block's bottom, which makes it slide out with the range.
+ */
+export function stickyAltStack(
+  input: SequenceStickyAltInput,
+): readonly SequenceStickyAltUnit[] {
+  if (input.scrollTop <= 0) {
+    return [];
+  }
+  const anchor: number = safeNumber(input.anchor, 0);
+  const gap: number = Math.max(0, safeNumber(input.gap, 0));
+  const active: readonly SequencePositionedBlock[] = input.blocks
+    .filter(
+      (block: SequencePositionedBlock): boolean =>
+        block.kind === "alt" &&
+        block.y <= anchor &&
+        block.y + block.height > anchor,
+    )
+    .slice()
+    .sort(
+      (a: SequencePositionedBlock, b: SequencePositionedBlock): number =>
+        a.depth - b.depth ||
+        a.y - b.y ||
+        (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    );
+
+  const units: SequenceStickyAltUnit[] = [];
+  let stackTop: number = anchor;
+  for (const block of active) {
+    let divider: SequencePositionedDivider | null = null;
+    for (const candidate of block.dividers) {
+      if (candidate.y > anchor) {
+        break;
+      }
+      divider = candidate;
+    }
+    const dividerHeight: number =
+      divider === null
+        ? 0
+        : Math.max(
+            24,
+            divider.lines.length * input.metrics.blockLabelLineHeight + 14,
+          );
+    const headerHeight: number = Math.max(0, block.headerHeight);
+    const height: number = headerHeight + dividerHeight;
+    const y: number = Math.max(
+      block.y,
+      Math.min(stackTop, block.y + block.height - height),
+    );
+    if (y + height <= anchor) {
+      continue;
+    }
+    units.push({
+      blockId: block.id,
+      depth: block.depth,
+      y,
+      height,
+      headerHeight,
+      divider,
+      dividerY: divider === null ? null : y + headerHeight,
+      dividerHeight,
+    });
+    stackTop = y + height + gap;
+  }
+  return units;
+}
+
+/**
+ * Canvas zoom of the rendered SVG. The bounding rect is exact in a browser;
+ * the scaler transform is the fallback for environments that report no rect
+ * (jsdom tests, SSR snapshots).
+ */
+function readScale(svg: SVGSVGElement, layoutWidth: number): number {
+  const rect: DOMRect = svg.getBoundingClientRect();
+  if (rect.width > 0 && layoutWidth > 0) {
+    return rect.width / layoutWidth;
+  }
+  let element: HTMLElement | null = svg.parentElement;
+  while (element !== null) {
+    const transform: string = element.style?.transform ?? "";
+    const match: RegExpMatchArray | null = transform.match(/scale\(([^)]+)\)/);
+    if (match !== null) {
+      const value: number = Number.parseFloat(match[1]);
+      if (Number.isFinite(value) && value > 0) {
+        return value;
+      }
+    }
+    element = element.parentElement;
+  }
+  return 1;
 }
 
 function capitalized(value: string): string {
@@ -53,6 +242,15 @@ function ParticipantHeader(props: {
 }): JSX.Element {
   return (
     <g id={style.participant}>
+      {/* Opaque backing: messages and notes scrolling behind must not show through. */}
+      <rect
+        id={style.participantUnderlay}
+        x={props.participant.x - props.participant.width / 2}
+        y={props.participant.y}
+        width={props.participant.width}
+        height={props.participant.height}
+        rx={props.metrics.headerRadius}
+      />
       <rect
         id={style.participantBox}
         x={props.participant.x - props.participant.width / 2}
@@ -281,10 +479,114 @@ function BlockTags(props: {
   );
 }
 
+function StickyAltUnitRow(props: {
+  unit: SequenceStickyAltUnit;
+  block: SequencePositionedBlock;
+  metrics: SequenceMetrics;
+}): JSX.Element {
+  const headerFirstLineY = (): number =>
+    props.unit.y +
+    props.unit.headerHeight / 2 -
+    ((props.block.lines.length - 1) * props.metrics.blockLabelLineHeight) / 2;
+
+  return (
+    <g id={style.stickyAlt}>
+      <rect
+        id={style.stickyUnderlay}
+        x={props.block.x}
+        y={props.unit.y}
+        width={props.block.width}
+        height={props.unit.height}
+        rx={props.metrics.blockRadius}
+      />
+      <rect
+        id={style.stickyBand}
+        x={props.block.x}
+        y={props.unit.y}
+        width={props.block.width}
+        height={props.unit.headerHeight}
+        rx={props.metrics.blockRadius}
+      />
+      <text
+        id={style.stickyBlockKind}
+        x={props.block.x + props.metrics.blockHeaderPaddingX}
+        y={headerFirstLineY()}
+        dominant-baseline="middle"
+      >
+        {props.block.tag}
+      </text>
+      <text id={style.stickyBlockLabel}>
+        <For each={props.block.lines}>
+          {(line, index) => (
+            <tspan
+              x={props.block.labelX}
+              y={
+                headerFirstLineY() +
+                index() * props.metrics.blockLabelLineHeight
+              }
+              dominant-baseline="middle"
+            >
+              {line}
+            </tspan>
+          )}
+        </For>
+      </text>
+      <Show when={props.unit.divider}>
+        {(divider) => (
+          <g id={style.stickyDivider}>
+            <rect
+              id={style.stickyDividerBand}
+              x={props.block.x}
+              y={props.unit.dividerY ?? 0}
+              width={props.block.width}
+              height={props.unit.dividerHeight}
+            />
+            <line
+              id={style.stickyDividerLine}
+              x1={divider().x1}
+              x2={divider().x2}
+              y1={(props.unit.dividerY ?? 0) + 4}
+              y2={(props.unit.dividerY ?? 0) + 4}
+            />
+            <text
+              id={style.stickyDividerKind}
+              x={divider().x1}
+              y={(props.unit.dividerY ?? 0) + 12 + props.metrics.blockLabelLineHeight / 2}
+              dominant-baseline="middle"
+            >
+              {divider().tag}
+            </text>
+            <text id={style.stickyDividerLabel}>
+              <For each={divider().lines}>
+                {(line, index) => (
+                  <tspan
+                    x={divider().labelX}
+                    y={
+                      (props.unit.dividerY ?? 0) +
+                      12 +
+                      props.metrics.blockLabelLineHeight / 2 +
+                      index() * props.metrics.blockLabelLineHeight
+                    }
+                    dominant-baseline="middle"
+                  >
+                    {line}
+                  </tspan>
+                )}
+              </For>
+            </text>
+          </g>
+        )}
+      </Show>
+    </g>
+  );
+}
+
 /**
- * The rendered sequence diagram. Purely presentational: it has no handlers
- * and does not intercept pointer events, so the reader canvas owns panning
- * and zooming.
+ * The rendered sequence diagram. Purely presentational: it has no pointer
+ * handlers and does not intercept gestures, so the reader canvas owns panning
+ * and zooming. Participant headers and the active alt/else stack pin to the
+ * top of the scroll viewport on the client; server markup keeps the natural
+ * positions.
  */
 export default function SequenceView(props: SequenceViewProps): JSX.Element {
   const metrics = (): SequenceMetrics =>
@@ -294,10 +596,122 @@ export default function SequenceView(props: SequenceViewProps): JSX.Element {
   const titleId = (): string => `seq-title-${props.slug}`;
   const descriptionId = (): string => `seq-desc-${props.slug}`;
 
+  const [scrollTop, setScrollTop] = createSignal<number>(0);
+  const [viewportHeight, setViewportHeight] = createSignal<number>(0);
+  const [scale, setScale] = createSignal<number>(1);
+  let svgElement: SVGSVGElement | undefined;
+  let measure: (() => void) | undefined;
+
+  const naturalHeaderTop = (): number =>
+    props.layout.participants[0]?.y ?? 0;
+  const headerHeight = (): number =>
+    props.layout.participants.reduce(
+      (tallest: number, participant: SequencePositionedParticipant): number =>
+        Math.max(tallest, participant.height),
+      0,
+    );
+
+  const geometry = createMemo(() =>
+    stickyGeometry({
+      scrollTop: scrollTop(),
+      viewportHeight: viewportHeight(),
+      scale: scale(),
+      naturalHeaderTop: naturalHeaderTop(),
+      headerHeight: headerHeight(),
+    }),
+  );
+
+  const altGap = (): number => STICKY_GAP / Math.max(MIN_SCALE, scale());
+
+  const stickyUnits = createMemo<readonly SequenceStickyAltUnit[]>(() =>
+    stickyAltStack({
+      blocks: props.layout.blocks,
+      anchor: geometry().anchor,
+      gap: altGap(),
+      scrollTop: scrollTop(),
+      metrics: metrics(),
+    }),
+  );
+
+  const blockOf = (id: string): SequencePositionedBlock | undefined =>
+    props.layout.blocks.find(
+      (block: SequencePositionedBlock): boolean => block.id === id,
+    );
+
+  /*
+   * The viewport is the scroll container the reader canvas renders into. The
+   * sticky math runs only after mount and only when that ancestor exists, so
+   * SSR and standalone renders keep the natural positions.
+   */
+  onSettled(() => {
+    const element: SVGSVGElement | undefined = svgElement;
+    if (element === undefined) {
+      return;
+    }
+    const viewport: HTMLElement | null = element.closest<HTMLElement>(
+      "[data-diagram-viewport]",
+    );
+    if (viewport === null) {
+      return;
+    }
+    const update = (): void => {
+      setScrollTop(viewport.scrollTop);
+      setViewportHeight(viewport.clientHeight);
+      setScale(readScale(element, props.layout.width));
+    };
+    measure = update;
+    update();
+
+    viewport.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      resizeObserver = new ResizeObserver(update);
+      resizeObserver.observe(viewport);
+    }
+
+    // Zoom changes rewrite the scaler's inline transform, not its box, so a
+    // style mutation is the reliable trigger.
+    let mutationObserver: MutationObserver | null = null;
+    if (typeof MutationObserver !== "undefined") {
+      mutationObserver = new MutationObserver(update);
+      mutationObserver.observe(viewport, {
+        attributes: true,
+        attributeFilter: ["style"],
+        subtree: true,
+      });
+    }
+
+    return () => {
+      viewport.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+      resizeObserver?.disconnect();
+      mutationObserver?.disconnect();
+      measure = undefined;
+    };
+  });
+
+  // A new layout invalidates the measurements from the old one.
+  createEffect(
+    () => props.layout,
+    () => {
+      measure?.();
+    },
+  );
+
+  const participantTransform = (): string | undefined =>
+    geometry().participantOffset > 0
+      ? `translate(0 ${geometry().participantOffset})`
+      : undefined;
+
   return (
     <figure id={style.sequence}>
       <svg
         id={style.svg}
+        ref={(element: SVGSVGElement) => {
+          svgElement = element;
+        }}
         xmlns="http://www.w3.org/2000/svg"
         width={props.layout.width}
         height={props.layout.height}
@@ -399,7 +813,32 @@ export default function SequenceView(props: SequenceViewProps): JSX.Element {
             )}
           </For>
         </g>
-        <g id={style.participants} aria-hidden="true">
+        {/* Sticky clones are decorative duplicates: hidden from assistive tech. */}
+        <g id={style.stickyAlts} aria-hidden="true">
+          <For each={stickyUnits()}>
+            {(unit) => {
+              const block: SequencePositionedBlock | undefined = blockOf(
+                unit.blockId,
+              );
+              return (
+                <Show when={block}>
+                  {(current) => (
+                    <StickyAltUnitRow
+                      unit={unit}
+                      block={current()}
+                      metrics={metrics()}
+                    />
+                  )}
+                </Show>
+              );
+            }}
+          </For>
+        </g>
+        <g
+          id={style.participants}
+          aria-hidden="true"
+          transform={participantTransform()}
+        >
           <For each={props.layout.participants}>
             {(participant) => (
               <ParticipantHeader

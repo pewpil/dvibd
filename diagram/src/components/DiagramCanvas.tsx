@@ -323,6 +323,7 @@ export default function DiagramCanvas(props: DiagramCanvasProps): JSX.Element {
     <div id={style.diagramCanvas}>
       <div
         id={style.viewport}
+        data-diagram-viewport="true"
         class={{ [style.grabbing]: dragging() }}
         tabindex="0"
         aria-label={props.canvasLabel}

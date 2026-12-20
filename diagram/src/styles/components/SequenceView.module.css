@@ -139,7 +139,61 @@ figure#sequence {
       }
     }
 
+    & > g#stickyAlts > g#stickyAlt {
+      & > rect#stickyUnderlay {
+        fill: var(--bg);
+      }
+
+      & > rect#stickyBand {
+        fill: var(--wash);
+      }
+
+      & > text#stickyBlockKind {
+        fill: var(--ink-soft);
+        font-family: var(--font-body);
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      & > text#stickyBlockLabel {
+        fill: var(--ink-soft);
+        font-family: var(--font-body);
+        font-size: 12px;
+        font-weight: 400;
+      }
+
+      & > g#stickyDivider {
+        & > rect#stickyDividerBand {
+          fill: var(--wash);
+        }
+
+        & > line#stickyDividerLine {
+          stroke: var(--line-strong);
+          stroke-width: 1;
+          stroke-dasharray: 4 4;
+        }
+
+        & > text#stickyDividerKind {
+          fill: var(--ink-soft);
+          font-family: var(--font-body);
+          font-size: 12px;
+          font-weight: 600;
+        }
+
+        & > text#stickyDividerLabel {
+          fill: var(--ink-soft);
+          font-family: var(--font-body);
+          font-size: 12px;
+          font-weight: 400;
+        }
+      }
+    }
+
     & > g#participants > g#participant {
+      & > rect#participantUnderlay {
+        fill: var(--bg);
+      }
+
       & > rect#participantBox {
         fill: var(--surface-strong);
         stroke: var(--ink-soft);

@@ -1,14 +1,21 @@
 import { captureArtifact, expectNoDiagnostics } from "@solidjs/diagnostics";
-import { cleanup, render } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render } from "@solidjs/testing-library";
 import { flush } from "solid-js";
-import { afterEach, describe, expect, test } from "vitest";
-import SequenceView from "./SequenceView";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import SequenceView, {
+  stickyAltStack,
+  stickyGeometry,
+  type SequenceStickyAltUnit,
+  type SequenceStickyGeometry,
+} from "./SequenceView";
 import { layoutSequence } from "../lib/sequence/layout";
 import { DEFAULT_SEQUENCE_METRICS } from "../lib/sequence/metrics";
 import { parseMermaidSequence } from "../lib/sequence/parse-mermaid";
 import type {
   SequenceLayout,
   SequenceParseResult,
+  SequencePositionedBlock,
+  SequencePositionedDivider,
   SequencePositionedMessage,
 } from "../lib/sequence/types";
 import style from "../styles/components/SequenceView.module.css";
@@ -43,6 +50,112 @@ const INJECTION: string = [
   "  participant P as <img>",
   '  P->>Q: <script>alert(1)</script> & "quoted"',
 ].join("\n");
+
+const STICKY_SOURCE: string = [
+  "sequenceDiagram",
+  "  participant A",
+  "  participant B",
+  "  A->>B: before",
+  "  alt first branch",
+  "    A->>B: one",
+  "  else second branch",
+  "    A->>B: two",
+  "  else third branch",
+  "    A->>B: three",
+  "  end",
+  "  A->>B: after",
+].join("\n");
+
+function dividerOf(
+  overrides: Partial<SequencePositionedDivider> & { readonly y: number },
+): SequencePositionedDivider {
+  return {
+    id: `d-${overrides.y}`,
+    blockId: "b0",
+    tag: "ELSE",
+    label: "",
+    lines: [],
+    x1: 0,
+    x2: 300,
+    labelX: 20,
+    labelFirstLineY: overrides.y + 10,
+    ...overrides,
+  };
+}
+
+function blockOf(
+  overrides: Partial<SequencePositionedBlock> & {
+    readonly id: string;
+    readonly y: number;
+    readonly height: number;
+  },
+): SequencePositionedBlock {
+  return {
+    kind: "alt",
+    tag: "ALT",
+    label: "",
+    lines: [],
+    depth: 0,
+    parentId: null,
+    x: 0,
+    width: 300,
+    headerHeight: 26,
+    labelX: 20,
+    labelFirstLineY: 10,
+    dividers: [],
+    ...overrides,
+  };
+}
+
+interface ViewportOptions {
+  readonly scrollTop?: number;
+  readonly scale?: number;
+  readonly viewportHeight?: number;
+}
+
+interface ViewportRender {
+  readonly result: ReturnType<typeof render>;
+  readonly viewport: HTMLElement;
+  readonly svg: SVGSVGElement;
+}
+
+/**
+ * Renders the view inside a fake scroll viewport and reports a canvas zoom
+ * through the SVG bounding rect, which jsdom otherwise leaves at zero.
+ */
+function renderInViewport(
+  layout: SequenceLayout,
+  options: ViewportOptions = {},
+): ViewportRender {
+  const result: ReturnType<typeof render> = render(() => (
+    <div data-diagram-viewport="true">
+      <SequenceView layout={layout} title="Sticky sequence" slug="sticky" />
+    </div>
+  ));
+  flush();
+  const viewport: HTMLElement | null = result.container.querySelector<HTMLElement>(
+    '[data-diagram-viewport="true"]',
+  );
+  if (viewport === null) {
+    throw new Error("Expected the scroll viewport");
+  }
+  Object.defineProperty(viewport, "clientHeight", {
+    configurable: true,
+    value: options.viewportHeight ?? 400,
+  });
+  const svg: SVGSVGElement | null = viewport.querySelector<SVGSVGElement>("svg");
+  if (svg === null) {
+    throw new Error("Expected the sequence SVG");
+  }
+  const scale: number = options.scale ?? 1;
+  vi.spyOn(svg, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, layout.width * scale, layout.height * scale),
+  );
+  viewport.scrollTop = options.scrollTop ?? 0;
+  fireEvent.scroll(viewport);
+  flush();
+  return { result, viewport, svg };
+}
 
 function layoutOf(source: string): SequenceLayout {
   const result: SequenceParseResult = parseMermaidSequence(source);
@@ -115,6 +228,7 @@ describe("SequenceView", () => {
       layer(svg, style.blockLabels),
       layer(svg, style.notes),
       layer(svg, style.messages),
+      layer(svg, style.stickyAlts),
       layer(svg, style.participants),
     ];
     for (let index: number = 1; index < order.length; index += 1) {
@@ -300,6 +414,281 @@ describe("SequenceView", () => {
         flush();
       },
       { scenario: "sequence-view", attribution: false },
+    );
+
+    expectNoDiagnostics(artifact);
+  });
+});
+
+describe("stickyGeometry", () => {
+  test("never translates the participant row at the top", () => {
+    const geometry: SequenceStickyGeometry = stickyGeometry({
+      scrollTop: 0,
+      viewportHeight: 400,
+      scale: 2,
+      naturalHeaderTop: 48,
+      headerHeight: 36,
+    });
+    expect(geometry.participantOffset).toBe(0);
+    expect(geometry.participantTop).toBe(48);
+    expect(geometry.anchor).toBe(48 + 36 + 4);
+    expect(geometry.visibleTop).toBe(0);
+    expect(geometry.visibleBottom).toBe(200);
+  });
+
+  test("pins the row at the screen inset once scrolled", () => {
+    const geometry: SequenceStickyGeometry = stickyGeometry({
+      scrollTop: 200,
+      viewportHeight: 400,
+      scale: 2,
+      naturalHeaderTop: 48,
+      headerHeight: 36,
+    });
+    expect(geometry.visibleTop).toBe(100);
+    expect(geometry.participantTop).toBe(104);
+    expect(geometry.participantOffset).toBe(56);
+    expect(geometry.anchor).toBe(104 + 36 + 4);
+  });
+
+  test("normalizes non-finite input", () => {
+    for (const scale of [0, Number.NaN, -2]) {
+      const geometry: SequenceStickyGeometry = stickyGeometry({
+        scrollTop: Number.NaN,
+        viewportHeight: Number.NaN,
+        scale,
+        naturalHeaderTop: 10,
+        headerHeight: Number.NaN,
+      });
+      expect(geometry.visibleTop).toBe(0);
+      expect(geometry.participantOffset).toBe(0);
+      expect(geometry.anchor).toBe(18);
+      for (const value of Object.values(geometry)) {
+        expect(Number.isFinite(value)).toBe(true);
+      }
+    }
+  });
+});
+
+describe("stickyAltStack", () => {
+  const stack = (
+    blocks: readonly SequencePositionedBlock[],
+    anchor: number,
+    scrollTop: number = 200,
+  ): readonly SequenceStickyAltUnit[] =>
+    stickyAltStack({
+      blocks,
+      anchor,
+      gap: 8,
+      scrollTop,
+      metrics: DEFAULT_SEQUENCE_METRICS,
+    });
+
+  test("returns nothing at the top or for a non-alt block", () => {
+    const alt: SequencePositionedBlock = blockOf({ id: "b0", y: 100, height: 400 });
+    expect(stack([alt], 200, 0)).toEqual([]);
+    expect(
+      stack(
+        [blockOf({ id: "b1", y: 100, height: 400, kind: "opt", tag: "OPT" })],
+        200,
+      ),
+    ).toEqual([]);
+  });
+
+  test("pins an alt before its first else", () => {
+    const alt: SequencePositionedBlock = blockOf({
+      id: "b0",
+      y: 100,
+      height: 400,
+      dividers: [dividerOf({ y: 250 })],
+    });
+    const units: readonly SequenceStickyAltUnit[] = stack([alt], 200);
+    expect(units).toHaveLength(1);
+    expect(units[0].blockId).toBe("b0");
+    expect(units[0].y).toBe(200);
+    expect(units[0].divider).toBeNull();
+    expect(units[0].height).toBe(26);
+  });
+
+  test("selects the last reached else and pins it under the alt", () => {
+    const first: SequencePositionedDivider = dividerOf({
+      y: 250,
+      label: "first",
+      lines: ["first"],
+    });
+    const second: SequencePositionedDivider = dividerOf({
+      y: 350,
+      label: "second",
+      lines: ["second"],
+    });
+    const alt: SequencePositionedBlock = blockOf({
+      id: "b0",
+      y: 100,
+      height: 500,
+      dividers: [first, second],
+    });
+
+    const before: readonly SequenceStickyAltUnit[] = stack([alt], 260);
+    expect(before[0].divider?.label).toBe("first");
+
+    const after: readonly SequenceStickyAltUnit[] = stack([alt], 360);
+    expect(after[0].divider?.label).toBe("second");
+    expect(after[0].dividerY).toBe(after[0].y + after[0].headerHeight);
+    expect(after[0].height).toBeGreaterThan(after[0].headerHeight);
+  });
+
+  test("stacks nested alts outer to inner", () => {
+    const outer: SequencePositionedBlock = blockOf({
+      id: "outer",
+      y: 100,
+      height: 600,
+      depth: 0,
+    });
+    const inner: SequencePositionedBlock = blockOf({
+      id: "inner",
+      y: 180,
+      height: 400,
+      depth: 1,
+      parentId: "outer",
+    });
+    const units: readonly SequenceStickyAltUnit[] = stack([inner, outer], 200);
+    expect(units.map((unit: SequenceStickyAltUnit): string => unit.blockId)).toEqual([
+      "outer",
+      "inner",
+    ]);
+    expect(units[1].y).toBe(units[0].y + units[0].height + 8);
+  });
+
+  test("clamps to the block bottom and drops once the block is passed", () => {
+    const alt: SequencePositionedBlock = blockOf({ id: "b0", y: 100, height: 200 });
+    expect(stack([alt], 290)[0].y).toBe(274);
+    expect(stack([alt], 300)).toEqual([]);
+  });
+});
+
+describe("SequenceView sticky headers", () => {
+  test("keeps the natural layout at scrollTop 0", () => {
+    const layout: SequenceLayout = layoutOf(STICKY_SOURCE);
+    const { result } = renderInViewport(layout, { scrollTop: 0, scale: 2 });
+    const participants: Element | null = result.container.querySelector(
+      `g[id="${style.participants}"]`,
+    );
+    expect(participants?.getAttribute("transform")).toBeNull();
+    expect(
+      result.container.querySelectorAll(`g[id="${style.stickyAlt}"]`),
+    ).toHaveLength(0);
+  });
+
+  test("pins the participant row with an opaque underlay while scrolled", () => {
+    const layout: SequenceLayout = layoutOf(STICKY_SOURCE);
+    const { result } = renderInViewport(layout, { scrollTop: 200, scale: 2 });
+    const participants: Element | null = result.container.querySelector(
+      `g[id="${style.participants}"]`,
+    );
+    expect(participants?.getAttribute("transform")).toBe("translate(0 56)");
+    expect(
+      result.container.querySelectorAll(`rect[id="${style.participantUnderlay}"]`),
+    ).toHaveLength(layout.participants.length);
+  });
+
+  test("pins the alt header with its active else row, then scrolls out", () => {
+    const layout: SequenceLayout = layoutOf(STICKY_SOURCE);
+    const alt: SequencePositionedBlock | undefined = layout.blocks.find(
+      (block: SequencePositionedBlock): boolean => block.kind === "alt",
+    );
+    if (alt === undefined) {
+      throw new Error("Expected an alt block");
+    }
+    const { result, viewport } = renderInViewport(layout, { scale: 1 });
+
+    // With one 36-high participant row and an 8 gap, anchor = scrollTop + 52.
+    const scrollToAnchor = (anchor: number): void => {
+      viewport.scrollTop = Math.max(1, anchor - 52);
+      fireEvent.scroll(viewport);
+      flush();
+    };
+
+    scrollToAnchor(alt.dividers[0].y + 1);
+    let clones: NodeListOf<Element> = result.container.querySelectorAll(
+      `g[id="${style.stickyAlt}"]`,
+    );
+    expect(clones).toHaveLength(1);
+    expect(
+      clones[0].querySelector(`g[id="${style.stickyDivider}"]`),
+    ).not.toBeNull();
+    expect(clones[0].textContent).toContain(alt.dividers[0].label);
+    expect(
+      result.container.querySelector(`g[id="${style.blockTag}"]`)?.textContent,
+    ).toContain(alt.label);
+    expect(
+      result.container
+        .querySelector(`g[id="${style.stickyAlts}"]`)
+        ?.getAttribute("aria-hidden"),
+    ).toBe("true");
+
+    const lastDivider: SequencePositionedDivider =
+      alt.dividers[alt.dividers.length - 1];
+    scrollToAnchor(lastDivider.y + 1);
+    clones = result.container.querySelectorAll(`g[id="${style.stickyAlt}"]`);
+    expect(clones).toHaveLength(1);
+    expect(clones[0].textContent).toContain(lastDivider.label);
+    expect(clones[0].textContent).not.toContain(alt.dividers[0].label);
+
+    viewport.scrollTop = alt.y + alt.height + 100;
+    fireEvent.scroll(viewport);
+    flush();
+    expect(
+      result.container.querySelectorAll(`g[id="${style.stickyAlt}"]`),
+    ).toHaveLength(0);
+    expect(
+      result.container
+        .querySelector(`g[id="${style.participants}"]`)
+        ?.getAttribute("transform"),
+    ).not.toBeNull();
+  });
+
+  test("recalculates the sticky offset when the canvas zoom changes", async () => {
+    const layout: SequenceLayout = layoutOf(STICKY_SOURCE);
+    const { result, svg } = renderInViewport(layout, {
+      scrollTop: 200,
+      scale: 2,
+    });
+    const participants: Element | null = result.container.querySelector(
+      `g[id="${style.participants}"]`,
+    );
+    expect(participants?.getAttribute("transform")).toBe("translate(0 56)");
+
+    vi.spyOn(svg, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, layout.width, layout.height),
+    );
+    const scaler: HTMLElement | null = svg.parentElement?.parentElement ?? null;
+    if (scaler === null) {
+      throw new Error("Expected the scaler");
+    }
+    scaler.style.transform = "scale(1)";
+
+    await vi.waitFor(() =>
+      expect(participants?.getAttribute("transform")).toBe("translate(0 160)"),
+    );
+  });
+
+  test("sticky scrolling produces no reactive diagnostics", async () => {
+    const { artifact } = await captureArtifact(
+      (): void => {
+        const layout: SequenceLayout = layoutOf(STICKY_SOURCE);
+        const { viewport } = renderInViewport(layout, {
+          scrollTop: 200,
+          scale: 2,
+        });
+        const alt: SequencePositionedBlock | undefined = layout.blocks.find(
+          (block: SequencePositionedBlock): boolean => block.kind === "alt",
+        );
+        if (alt !== undefined) {
+          viewport.scrollTop = alt.dividers[0]?.y ?? 300;
+          fireEvent.scroll(viewport);
+          flush();
+        }
+      },
+      { scenario: "sequence-sticky", attribution: false },
     );
 
     expectNoDiagnostics(artifact);
