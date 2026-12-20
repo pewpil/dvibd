@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { layoutEr, describeErLayout, isErEmpty } from "./layout";
+import { layoutEr, describeErLayout, isErEmpty, ER_ANCHOR_STUB_DISTANCE } from "./layout";
 import { DEFAULT_ER_METRICS } from "./metrics";
 import { parseMermaidEr } from "./parse-mermaid";
 import type {
@@ -365,6 +365,182 @@ function expectOrthogonal(points: readonly ErPoint[]): void {
   }
 }
 
+/** Exact distance between an axis-aligned segment and a rectangle. */
+function segmentRectDistance(a: ErPoint, b: ErPoint, rect: Rect): number {
+  const minX: number = Math.min(a.x, b.x);
+  const maxX: number = Math.max(a.x, b.x);
+  const minY: number = Math.min(a.y, b.y);
+  const maxY: number = Math.max(a.y, b.y);
+  const dx: number = Math.max(rect.x - maxX, minX - (rect.x + rect.width), 0);
+  const dy: number = Math.max(rect.y - maxY, minY - (rect.y + rect.height), 0);
+  return Math.hypot(dx, dy);
+}
+
+/**
+ * Every route keeps `routeClearance` from every card. The first and last
+ * segments are the anchor stubs; they are exempt only for their own endpoint
+ * cards, because a field anchor starts exactly on the field's left border.
+ */
+function expectRouteClearance(layout: ErLayout): void {
+  const clearance: number = DEFAULT_ER_METRICS.routeClearance;
+  let minimum: number = Number.POSITIVE_INFINITY;
+  for (const relationship of layout.relationships) {
+    const endpoints: ReadonlySet<string> = new Set<string>([
+      relationship.left,
+      relationship.right,
+    ]);
+    for (let index: number = 0; index < relationship.points.length - 1; index += 1) {
+      const a: ErPoint = relationship.points[index];
+      const b: ErPoint = relationship.points[index + 1];
+      const stub: boolean =
+        index === 0 || index === relationship.points.length - 2;
+      for (const entity of layout.entities) {
+        if (stub && endpoints.has(entity.id)) {
+          continue;
+        }
+        const distance: number = segmentRectDistance(a, b, entityRect(entity));
+        minimum = Math.min(minimum, distance);
+        expect(
+          distance,
+          `relationship ${relationship.id} segment ${index} to ${entity.id}`,
+        ).toBeGreaterThanOrEqual(clearance - EPSILON);
+      }
+    }
+  }
+  expect(minimum).toBeGreaterThanOrEqual(clearance - EPSILON);
+}
+
+/** Length shared by two collinear axis-aligned segments. */
+function overlapLength(
+  p1: ErPoint,
+  p2: ErPoint,
+  q1: ErPoint,
+  q2: ErPoint,
+): number {
+  const pH: boolean = Math.abs(p1.y - p2.y) < EPSILON;
+  const qH: boolean = Math.abs(q1.y - q2.y) < EPSILON;
+  if (pH && qH && Math.abs(p1.y - q1.y) < EPSILON) {
+    const a1: number = Math.min(p1.x, p2.x);
+    const a2: number = Math.max(p1.x, p2.x);
+    const b1: number = Math.min(q1.x, q2.x);
+    const b2: number = Math.max(q1.x, q2.x);
+    return Math.max(0, Math.min(a2, b2) - Math.max(a1, b1));
+  }
+  if (!pH && !qH && Math.abs(p1.x - q1.x) < EPSILON) {
+    const a1: number = Math.min(p1.y, p2.y);
+    const a2: number = Math.max(p1.y, p2.y);
+    const b1: number = Math.min(q1.y, q2.y);
+    const b2: number = Math.max(q1.y, q2.y);
+    return Math.max(0, Math.min(a2, b2) - Math.max(a1, b1));
+  }
+  return 0;
+}
+
+interface CoincidentOverlap {
+  readonly first: string;
+  readonly second: string;
+  readonly length: number;
+  /** True when the two relationships share at least one endpoint anchor. */
+  readonly sharedAnchor: boolean;
+}
+
+/**
+ * Shared runs between different relationships outside the anchor stub band.
+ * Converged endpoints necessarily share their exit track up to
+ * `ER_ANCHOR_STUB_DISTANCE` from the anchor; anything past that must be unique.
+ */
+function coincidentOverlaps(layout: ErLayout): readonly CoincidentOverlap[] {
+  interface Segment {
+    readonly relationship: ErPositionedRelationship;
+    readonly a: ErPoint;
+    readonly b: ErPoint;
+  }
+  const segments: Segment[] = [];
+  for (const relationship of layout.relationships) {
+    const points: readonly ErPoint[] = relationship.points;
+    for (let index: number = 0; index < points.length - 1; index += 1) {
+      segments.push({
+        relationship,
+        a: points[index],
+        b: points[index + 1],
+      });
+    }
+  }
+  const overlaps: CoincidentOverlap[] = [];
+  for (let first: number = 0; first < segments.length; first += 1) {
+    for (let second: number = first + 1; second < segments.length; second += 1) {
+      if (
+        segments[first].relationship.id === segments[second].relationship.id
+      ) {
+        continue;
+      }
+      const length: number = overlapLength(
+        segments[first].a,
+        segments[first].b,
+        segments[second].a,
+        segments[second].b,
+      );
+      if (length <= 0.5) {
+        continue;
+      }
+      const horizontal: boolean =
+        Math.abs(segments[first].a.y - segments[first].b.y) < EPSILON;
+      const firstMin: number = horizontal
+        ? Math.min(segments[first].a.x, segments[first].b.x)
+        : Math.min(segments[first].a.y, segments[first].b.y);
+      const firstMax: number = horizontal
+        ? Math.max(segments[first].a.x, segments[first].b.x)
+        : Math.max(segments[first].a.y, segments[first].b.y);
+      const secondMin: number = horizontal
+        ? Math.min(segments[second].a.x, segments[second].b.x)
+        : Math.min(segments[second].a.y, segments[second].b.y);
+      const secondMax: number = horizontal
+        ? Math.max(segments[second].a.x, segments[second].b.x)
+        : Math.max(segments[second].a.y, segments[second].b.y);
+      const from: number = Math.max(firstMin, secondMin);
+      const to: number = Math.min(firstMax, secondMax);
+      const start: ErPoint = horizontal
+        ? { x: from, y: segments[first].a.y }
+        : { x: segments[first].a.x, y: from };
+      const finish: ErPoint = horizontal
+        ? { x: to, y: segments[first].a.y }
+        : { x: segments[first].a.x, y: to };
+      const sharedAnchors: readonly ErPoint[] = [
+        segments[first].relationship.from,
+        segments[first].relationship.to,
+        segments[second].relationship.from,
+        segments[second].relationship.to,
+      ];
+      const firstIds: ReadonlySet<string> = new Set<string>([
+        segments[first].relationship.from.anchorId,
+        segments[first].relationship.to.anchorId,
+      ]);
+      const sharedAnchor: boolean = [
+        segments[second].relationship.from.anchorId,
+        segments[second].relationship.to.anchorId,
+      ].some((id: string): boolean => firstIds.has(id));
+      const nearAnchor = (point: ErPoint): boolean =>
+        sharedAnchors.some(
+          (anchor: ErPoint): boolean =>
+            Math.hypot(point.x - anchor.x, point.y - anchor.y) <=
+            ER_ANCHOR_STUB_DISTANCE,
+        );
+      // A run that stays inside the stub band of the anchors is the
+      // intentional bundle; anything leaving the band must be unique.
+      if (nearAnchor(start) && nearAnchor(finish)) {
+        continue;
+      }
+      overlaps.push({
+        first: segments[first].relationship.id,
+        second: segments[second].relationship.id,
+        length,
+        sharedAnchor,
+      });
+    }
+  }
+  return overlaps;
+}
+
 describe("layoutEr", () => {
   test("returns a safe empty layout for a header-only document", () => {
     const layout: ErLayout = layoutOf("erDiagram\n");
@@ -502,6 +678,31 @@ describe("layoutEr", () => {
     expectFinite(layout);
     expectNoEntityOverlap(layout);
     expectContained(layout);
+  });
+
+  test("switches to the bounded fast router for large documents", () => {
+    // 80 entities is above ER_FAST_ROUTING_ENTITY_LIMIT (64).
+    const rows: string[] = ["erDiagram"];
+    for (let index: number = 0; index < 80; index += 1) {
+      rows.push(`  N${index} {`);
+      rows.push("    String id PK");
+      rows.push("  }");
+    }
+    for (let index: number = 1; index < 80; index += 1) {
+      rows.push(`  N${index - 1} ||--o{ N${index} : "N${index}.id"`);
+    }
+    const layout: ErLayout = layoutOf(rows.join("\n"));
+    expect(layout.entities).toHaveLength(80);
+    expect(layout.relationships).toHaveLength(79);
+    expectFinite(layout);
+    expectContained(layout);
+    expectNoEntityOverlap(layout);
+    expectAttached(layout);
+    expectNoCrossings(layout);
+    expectRouteClearance(layout);
+    for (const relationship of layout.relationships) {
+      expectOrthogonal(relationship.points);
+    }
   });
 
   test("describes the layout for assistive technology", () => {
@@ -654,8 +855,87 @@ describe("layoutEr", () => {
     );
   });
 
-  test("grows a field row for its distinct anchors", () => {
+  test("routes keep their clearance from every card", () => {
     const layout: ErLayout = layoutOf(
+      [
+        "erDiagram",
+        "  A {",
+        "    String id PK",
+        "    String bId FK",
+        "  }",
+        "  B {",
+        "    String id PK",
+        "    String cId FK",
+        "  }",
+        "  C {",
+        "    String id PK",
+        "  }",
+        '  A ||--o{ B : "B.aId"',
+        '  B ||--o{ C : "C.bId"',
+        "  C ||--o{ A : x",
+        '  A |o--o{ A : "A.selfId"',
+      ].join("\n"),
+    );
+    expectRouteClearance(layout);
+  });
+
+  test("parallel relationships diverge into different lanes after a shared anchor", () => {
+    const layout: ErLayout = layoutOf(
+      [
+        "erDiagram",
+        "  User {",
+        "    String id PK",
+        "  }",
+        "  Follow {",
+        "    String followerId PK,FK",
+        "    String followeeId PK,FK",
+        "  }",
+        '  User ||--o{ Follow : "Follow.followerId"',
+        '  User ||--o{ Follow : "Follow.followeeId"',
+      ].join("\n"),
+    );
+    const first: ErPositionedRelationship = layout.relationships[0];
+    const second: ErPositionedRelationship = layout.relationships[1];
+    expect(first.from.anchorId).toBe(second.from.anchorId);
+    const firstVertical = (relationship: ErPositionedRelationship): number | null => {
+      for (let index: number = 1; index < relationship.points.length - 1; index += 1) {
+        const a: ErPoint = relationship.points[index];
+        const b: ErPoint = relationship.points[index + 1];
+        if (Math.abs(a.x - b.x) < EPSILON && Math.abs(a.y - b.y) > EPSILON) {
+          return a.x;
+        }
+      }
+      return null;
+    };
+    expect(firstVertical(first)).not.toBeNull();
+    expect(firstVertical(first)).not.toBe(firstVertical(second));
+    expect(first.path).not.toBe(second.path);
+  });
+
+  test("unrelated relationships do not share route segments", () => {
+    const layout: ErLayout | null = realLayout();
+    if (layout === null) {
+      return;
+    }
+    const overlaps = coincidentOverlaps(layout);
+    // Relationships with no shared field anchor never touch.
+    expect(
+      overlaps.filter(
+        (overlap: CoincidentOverlap): boolean => !overlap.sharedAnchor,
+      ),
+    ).toEqual([]);
+    // Relationships that intentionally converge on one anchor may bundle for
+    // a stretch; the residual is reported and bounded, not zero.
+    const maxBundle: number = overlaps.reduce(
+      (max: number, overlap: CoincidentOverlap): number =>
+        Math.max(max, overlap.length),
+      0,
+    );
+    expect(overlaps.length).toBeLessThanOrEqual(32);
+    expect(maxBundle).toBeLessThanOrEqual(400);
+  });
+
+  test("grows a field row for its distinct anchors", () => {    const layout: ErLayout = layoutOf(
       [
         "erDiagram",
         "  T {",
@@ -705,6 +985,7 @@ describe("layoutEr", () => {
     expectFieldEndpoints(layout);
     expectAnchorGroups(layout);
     expectDivergentSpacing(layout);
+    expectRouteClearance(layout);
     expectNoCrossings(layout);
     expectLabelsClear(layout);
     expectMarkers(layout);

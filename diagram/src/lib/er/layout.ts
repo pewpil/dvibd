@@ -45,9 +45,21 @@ import type {
   ErPositionedEntity,
   ErPositionedLabel,
   ErPositionedRelationship,
+  ErRelationship,
   ErRelationshipEndpoint,
   ErSegment,
 } from "./types";
+
+/** Radius around an anchor row where converged routes may still share track. */
+export const ER_ANCHOR_STUB_DISTANCE: number = 64;
+
+/**
+ * Above this many entities the exact lattice search is too slow for a
+ * capped 256-entity document. Large graphs switch to a deterministic
+ * channel router: every segment still lies on a routing lane, so card
+ * clearance and containment hold, at O(1) routing work per relationship.
+ */
+export const ER_FAST_ROUTING_ENTITY_LIMIT: number = 64;
 
 interface Rect {
   readonly x: number;
@@ -97,12 +109,21 @@ interface QueueEntry {
 }
 
 interface RouteRequest {
+  readonly relationshipId: string;
   readonly start: ErPoint;
   readonly startHorizontal: boolean;
-  readonly startChannel: number;
+  /** Candidate lanes on the start side (one per lane in the adjacent gap). */
+  readonly startChannels: readonly number[];
   readonly end: ErPoint;
   readonly endHorizontal: boolean;
-  readonly endChannel: number;
+  /** Candidate lanes on the end side. */
+  readonly endChannels: readonly number[];
+}
+
+/** Lanes of one axis, flattened and grouped by grid gap. */
+interface LaneSet {
+  readonly all: readonly number[];
+  readonly byGap: readonly (readonly number[])[];
 }
 
 /** Binary min-heap with a stable insertion-order tie-break. */
@@ -170,8 +191,7 @@ function lessEntry(a: QueueEntry, b: QueueEntry): boolean {
   return a.cost < b.cost || (a.cost === b.cost && a.order < b.order);
 }
 
-function clamp(value: number, min: number, max: number): number {
-  if (max < min) {
+function clamp(value: number, min: number, max: number): number {  if (max < min) {
     return min;
   }
   return Math.min(max, Math.max(min, value));
@@ -621,23 +641,131 @@ function placeEntities(
   );
 }
 
-function channelList(
+/**
+ * Routing lanes for one axis: every grid gap (including the outer margins)
+ * gets as many lanes as fit with `routeClearance` from both card boundaries
+ * and `laneSpacing` between them. More lanes let unrelated relationships keep
+ * their own track instead of running together.
+ */
+function laneSet(
   offsets: readonly number[],
   sizes: readonly number[],
-  gap: number,
   margin: number,
-): readonly number[] {
-  const channels: number[] = [margin / 2];
-  for (let index: number = 0; index < offsets.length - 1; index += 1) {
-    channels.push(offsets[index] + sizes[index] + gap / 2);
+  metrics: ErMetrics,
+): LaneSet {
+  interface Interval {
+    readonly start: number;
+    readonly end: number;
   }
-  const last: number = offsets.length === 0 ? margin : offsets[offsets.length - 1] + sizes[sizes.length - 1];
-  channels.push(last + margin / 2);
-  return channels;
+  const intervals: Interval[] = [{ start: 0, end: margin }];
+  for (let index: number = 0; index < offsets.length - 1; index += 1) {
+    intervals.push({
+      start: offsets[index] + sizes[index],
+      end: offsets[index + 1],
+    });
+  }
+  const last: number =
+    offsets.length === 0
+      ? 0
+      : offsets[offsets.length - 1] + sizes[sizes.length - 1];
+  intervals.push({ start: last, end: last + margin });
+
+  const byGap: number[][] = [];
+  const all: number[] = [];
+  for (const interval of intervals) {
+    const lanes: number[] = [];
+    for (
+      let position: number = interval.start + metrics.routeClearance;
+      position <= interval.end - metrics.routeClearance + 1e-9;
+      position += metrics.laneSpacing
+    ) {
+      lanes.push(position);
+    }
+    if (lanes.length === 0) {
+      lanes.push((interval.start + interval.end) / 2);
+    }
+    byGap.push(lanes);
+    all.push(...lanes);
+  }
+  return { all, byGap };
 }
 
-function simplify(points: readonly ErPoint[]): readonly ErPoint[] {
-  const output: ErPoint[] = [];
+/**
+ * Merge coordinate lists into one sorted, de-duplicated axis. Anchor rows are
+ * merged into the routing rows so every port sits exactly on the lattice
+ * instead of being reached by an unpenalized jump.
+ */
+function mergeCoordinates(
+  base: readonly number[],
+  extra: readonly number[],
+): readonly number[] {
+  const sorted: number[] = [...base, ...extra].sort(
+    (a: number, b: number): number => a - b,
+  );
+  const output: number[] = [];
+  for (const value of sorted) {
+    const last: number | undefined = output[output.length - 1];
+    if (last === undefined || value - last > 1e-6) {
+      output.push(value);
+    }
+  }
+  return output;
+}
+
+/**
+ * Mark the lattice edges a polyline covers, so later routes know who owns
+ * them. Partial edges at a stub are counted for the lattice span they cross.
+ */
+function recordOccupancy(
+  points: readonly ErPoint[],
+  xs: readonly number[],
+  ys: readonly number[],
+  owners: Map<string, string[]>,
+  relationshipId: string,
+): void {
+  const claim = (key: string): void => {
+    const list: string[] = owners.get(key) ?? [];
+    if (!list.includes(relationshipId)) {
+      list.push(relationshipId);
+    }
+    owners.set(key, list);
+  };
+  for (let index: number = 0; index < points.length - 1; index += 1) {
+    const a: ErPoint = points[index];
+    const b: ErPoint = points[index + 1];
+    if (Math.abs(a.y - b.y) < 1e-9) {
+      const yi: number = ys.findIndex(
+        (value: number): boolean => Math.abs(value - a.y) < 1e-9,
+      );
+      if (yi === -1) {
+        continue;
+      }
+      const minX: number = Math.min(a.x, b.x);
+      const maxX: number = Math.max(a.x, b.x);
+      for (let xi: number = 0; xi < xs.length - 1; xi += 1) {
+        if (xs[xi] >= minX - 1e-9 && xs[xi + 1] <= maxX + 1e-9) {
+          claim(`H:${yi}:${xi}`);
+        }
+      }
+    } else {
+      const xi: number = xs.findIndex(
+        (value: number): boolean => Math.abs(value - a.x) < 1e-9,
+      );
+      if (xi === -1) {
+        continue;
+      }
+      const minY: number = Math.min(a.y, b.y);
+      const maxY: number = Math.max(a.y, b.y);
+      for (let yi: number = 0; yi < ys.length - 1; yi += 1) {
+        if (ys[yi] >= minY - 1e-9 && ys[yi + 1] <= maxY + 1e-9) {
+          claim(`V:${xi}:${yi}`);
+        }
+      }
+    }
+  }
+}
+
+function simplify(points: readonly ErPoint[]): readonly ErPoint[] {  const output: ErPoint[] = [];
   for (const point of points) {
     const last: ErPoint | undefined = output[output.length - 1];
     if (last !== undefined && Math.abs(last.x - point.x) < 1e-9 && Math.abs(last.y - point.y) < 1e-9) {
@@ -1242,17 +1370,17 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
     cursorY += rowHeights[row] + metrics.gridGapY;
   }
 
-  const verticalChannels: readonly number[] = channelList(
+  const verticalLanes: LaneSet = laneSet(
     columnX,
     columnWidths,
-    metrics.gridGapX,
     metrics.margin,
+    metrics,
   );
-  const horizontalChannels: readonly number[] = channelList(
+  const horizontalLanes: LaneSet = laneSet(
     rowY,
     rowHeights,
-    metrics.gridGapY,
     metrics.margin,
+    metrics,
   );
 
   const entities: readonly ErPositionedEntity[] = placed.map(
@@ -1272,6 +1400,14 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
   for (const entity of entities) {
     entityById.set(entity.id, entity);
   }
+  const cardRects: readonly Rect[] = entities.map(
+    (entity: ErPositionedEntity): Rect => ({
+      x: entity.x,
+      y: entity.y,
+      width: entity.width,
+      height: entity.height,
+    }),
+  );
 
   const anchorAssignment: AnchorAssignment = assignFieldAnchors(
     plan,
@@ -1292,18 +1428,179 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
     return anchorAssignment.byGroupKey.get(groupKey) ?? null;
   };
 
-  const xs: readonly number[] = verticalChannels;
-  const ys: readonly number[] = horizontalChannels;
+  const xs: readonly number[] = mergeCoordinates(
+    verticalLanes.all,
+    entities.flatMap((entity: ErPositionedEntity): readonly number[] =>
+      [0, 1, 2].map(
+        (step: number): number =>
+          entity.x - metrics.routeClearance - step * metrics.laneSpacing,
+      ),
+    ),
+  );
+  const ys: readonly number[] = mergeCoordinates(
+    horizontalLanes.all,
+    fieldAnchors.map((anchor: ErFieldAnchor): number => anchor.y),
+  );
 
-  const occupancy: Map<string, number> = new Map<string, number>();
+  /** Anchor ids owned by each relationship, for intentional bundling. */
+  const anchorIdsByRelationship: Map<string, Set<string>> = new Map<
+    string,
+    Set<string>
+  >();
+  document.relationships.forEach((relationship, index: number): void => {
+    const ids: Set<string> = new Set<string>();
+    const from: ErFieldAnchor | null = anchorFor(index, "from");
+    const to: ErFieldAnchor | null = anchorFor(index, "to");
+    if (from !== null) {
+      ids.add(from.id);
+    }
+    if (to !== null) {
+      ids.add(to.id);
+    }
+    anchorIdsByRelationship.set(relationship.id, ids);
+  });
+  const sharesAnchor = (a: string, b: string): boolean => {
+    const first: Set<string> | undefined = anchorIdsByRelationship.get(a);
+    const second: Set<string> | undefined = anchorIdsByRelationship.get(b);
+    if (first === undefined || second === undefined) {
+      return false;
+    }
+    for (const anchor of first) {
+      if (second.has(anchor)) {
+        return true;
+      }
+    }
+    return false;
+  };
 
-  const route = (request: RouteRequest): readonly ErPoint[] => {
+  /*
+   * Large documents (the capped 256-entity case) cannot afford a full
+   * lattice search per relationship. The fast router keeps every segment on
+   * a lane, so a route still never crosses or crowds a card, but it picks
+   * lanes by relationship index instead of searching.
+   */
+  const fastRouting: boolean =
+    document.entities.length > ER_FAST_ROUTING_ENTITY_LIMIT ||
+    document.relationships.length > ER_FAST_ROUTING_ENTITY_LIMIT * 2;
+
+  const fastRoute = (
+    relationship: ErRelationship,
+    index: number,
+    fromAnchor: ErFieldAnchor,
+    toAnchor: ErFieldAnchor,
+  ): readonly ErPoint[] => {
+    const fromColumn: number = placedById.get(relationship.left)?.column ?? 0;
+    const toColumn: number = placedById.get(relationship.right)?.column ?? 0;
+    const startLanes: readonly number[] = verticalLanes.byGap[fromColumn] ?? [];
+    const endLanes: readonly number[] = verticalLanes.byGap[toColumn] ?? [];
+    const startLane: number =
+      startLanes[index % Math.max(1, startLanes.length)] ??
+      fromAnchor.x - metrics.routeClearance;
+    const endLane: number =
+      endLanes[(index + 1) % Math.max(1, endLanes.length)] ??
+      toAnchor.x - metrics.routeClearance;
+    if (relationship.left === relationship.right) {
+      return simplify([
+        { x: fromAnchor.x, y: fromAnchor.y },
+        { x: startLane, y: fromAnchor.y },
+        { x: startLane, y: toAnchor.y },
+        { x: toAnchor.x, y: toAnchor.y },
+      ]);
+    }
+    const middleY: number = (fromAnchor.y + toAnchor.y) / 2;
+    const rowCandidates: readonly number[] = [...horizontalLanes.all].sort(
+      (a: number, b: number): number =>
+        Math.abs(a - middleY) - Math.abs(b - middleY) || a - b,
+    );
+    const rowLane: number =
+      rowCandidates[
+        index % Math.min(3, Math.max(1, rowCandidates.length))
+      ] ?? middleY;
+    return simplify([
+      { x: fromAnchor.x, y: fromAnchor.y },
+      { x: startLane, y: fromAnchor.y },
+      { x: startLane, y: rowLane },
+      { x: endLane, y: rowLane },
+      { x: endLane, y: toAnchor.y },
+      { x: toAnchor.x, y: toAnchor.y },
+    ]);
+  };
+
+  /*
+   * Precompute which lattice edges are unusable. An edge is blocked when it
+   * passes through a card or comes closer than `routeClearance` to one: anchor
+   * rows sit inside card row bands, so a horizontal move along one can skim a
+   * neighbouring card even when it does not cross it.
+   */
+  const blockedHorizontal: Set<string> = new Set<string>();
+  const blockedVertical: Set<string> = new Set<string>();
+  const tooCloseToCard = (a: ErPoint, b: ErPoint): boolean => {
+    for (const card of cardRects) {
+      const minX: number = Math.min(a.x, b.x);
+      const maxX: number = Math.max(a.x, b.x);
+      const minY: number = Math.min(a.y, b.y);
+      const maxY: number = Math.max(a.y, b.y);
+      const dx: number = Math.max(card.x - maxX, minX - (card.x + card.width), 0);
+      const dy: number = Math.max(card.y - maxY, minY - (card.y + card.height), 0);
+      if (Math.hypot(dx, dy) < metrics.routeClearance - 1e-6) {
+        return true;
+      }
+    }
+    return false;
+  };
+  for (let yi: number = 0; yi < ys.length; yi += 1) {
+    for (let xi: number = 0; xi < xs.length - 1; xi += 1) {
+      if (
+        tooCloseToCard(
+          { x: xs[xi], y: ys[yi] },
+          { x: xs[xi + 1], y: ys[yi] },
+        )
+      ) {
+        blockedHorizontal.add(`H:${yi}:${xi}`);
+      }
+    }
+  }
+  for (let xi: number = 0; xi < xs.length; xi += 1) {
+    for (let yi: number = 0; yi < ys.length - 1; yi += 1) {
+      if (
+        tooCloseToCard(
+          { x: xs[xi], y: ys[yi] },
+          { x: xs[xi], y: ys[yi + 1] },
+        )
+      ) {
+        blockedVertical.add(`V:${xi}:${yi}`);
+      }
+    }
+  }
+
+  /*
+   * Edge ownership: each lattice edge records the relationships that used it.
+   * A route may bundle with an owner only when they share a field anchor.
+   */
+  const occupancy: Map<string, string[]> = new Map<string, string[]>();
+
+  const routeOnce = (
+    request: RouteRequest,
+    mode: number,
+  ): readonly ErPoint[] | null => {
     const nx: number = xs.length;
     const ny: number = ys.length;
-    const startXi: number = nearestIndex(xs, request.startChannel);
-    const startYi: number = nearestIndex(ys, request.startChannel);
-    const endXi: number = nearestIndex(xs, request.endChannel);
-    const endYi: number = nearestIndex(ys, request.endChannel);
+    /*
+     * The horizontal stub always ends at the lane nearest the card. Diverge
+     * into another lane only after a vertical move, so two endpoints that
+     * intentionally share an anchor share exactly the stub, never a lane run.
+     */
+    const startLane: number = nearestIndex(
+      xs,
+      request.startChannels[request.startChannels.length - 1] ??
+        request.start.x,
+    );
+    const endLane: number = nearestIndex(
+      xs,
+      request.endChannels[request.endChannels.length - 1] ?? request.end.x,
+    );
+    const startRowIndex: number = nearestIndex(ys, request.start.y);
+    const endRowIndex: number = nearestIndex(ys, request.end.y);
 
     const stateCount: number = nx * ny * 3;
     const dist: number[] = Array.from(
@@ -1332,18 +1629,20 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
       }
     };
 
+    /*
+     * The stub ends at the nearest lane; a route changes lanes only after a
+     * vertical move, where the hard/occupancy rules apply.
+     */
     if (request.startHorizontal) {
-      for (let yi: number = 0; yi < ny; yi += 1) {
-        relax(
-          stateOf(startXi, yi, 2),
-          Math.abs(ys[yi] - request.start.y),
-          -1,
-        );
-      }
+      relax(
+        stateOf(startLane, startRowIndex, 1),
+        Math.abs(xs[startLane] - request.start.x),
+        -1,
+      );
     } else {
       for (let xi: number = 0; xi < nx; xi += 1) {
         relax(
-          stateOf(xi, startYi, 1),
+          stateOf(xi, startRowIndex, 2),
           Math.abs(xs[xi] - request.start.x),
           -1,
         );
@@ -1367,16 +1666,17 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
       const yi: number = yiOf(entry.state);
       const direction: number = directionOf(entry.state);
 
-      if (
-        request.endHorizontal ? xi === endXi : yi === endYi
-      ) {
+      const goalReached: boolean = request.endHorizontal
+        ? yi === endRowIndex && xi === endLane
+        : xi === nearestIndex(xs, request.end.x) && yi === endRowIndex;
+      if (goalReached) {
         const finalMove: number = request.endHorizontal
-          ? Math.abs(request.end.y - ys[yi])
-          : Math.abs(request.end.x - xs[xi]);
+          ? Math.abs(xs[xi] - request.end.x)
+          : Math.abs(ys[yi] - request.end.y);
         const bend: number =
           direction !== 0 &&
-          ((request.endHorizontal && direction === 1) ||
-            (!request.endHorizontal && direction === 2))
+          ((request.endHorizontal && direction === 2) ||
+            (!request.endHorizontal && direction === 1))
             ? metrics.bendPenalty
             : 0;
         const total: number = entry.cost + finalMove + bend;
@@ -1430,18 +1730,81 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
         });
       }
       for (const move of moves) {
-        const shared: number = occupancy.get(move.key) ?? 0;
+        const blocked: boolean =
+          move.direction === 1
+            ? blockedHorizontal.has(move.key)
+            : blockedVertical.has(move.key);
+        if (blocked) {
+          continue;
+        }
+        const owners: readonly string[] = occupancy.get(move.key) ?? [];
+        /*
+         * Intentional bundling: an edge may be shared with a relationship
+         * that shares a field anchor, and the stub zone around an anchor is
+         * always exempt so converged endpoints can share their exit.
+         */
+        const inStubZone = (
+          anchor: ErPoint,
+          x1: number,
+          x2: number,
+          y1: number,
+          y2: number,
+        ): boolean =>
+          Math.min(x1, x2) >= anchor.x - ER_ANCHOR_STUB_DISTANCE &&
+          Math.max(x1, x2) <= anchor.x + ER_ANCHOR_STUB_DISTANCE &&
+          Math.min(y1, y2) >= anchor.y - ER_ANCHOR_STUB_DISTANCE &&
+          Math.max(y1, y2) <= anchor.y + ER_ANCHOR_STUB_DISTANCE;
+        const nextX: number = xs[move.xi];
+        const nextY: number = ys[move.yi];
+        const stubEdge: boolean =
+          inStubZone(
+            request.start,
+            Math.min(xs[xi], nextX),
+            Math.max(xs[xi], nextX),
+            Math.min(ys[yi], nextY),
+            Math.max(ys[yi], nextY),
+          ) ||
+          inStubZone(
+            request.end,
+            Math.min(xs[xi], nextX),
+            Math.max(xs[xi], nextX),
+            Math.min(ys[yi], nextY),
+            Math.max(ys[yi], nextY),
+          );
+        const unrelatedShared: boolean = owners.some(
+          (owner: string): boolean =>
+            !sharesAnchor(request.relationshipId, owner),
+        );
+        /*
+         * Mode 0 keeps every edge unique, mode 1 allows bundling with
+         * relationships that share an anchor, mode 2 is the last-resort soft
+         * pass. The stub zone is always exempt.
+         */
+        const mustDetour: boolean =
+          (mode === 0 && owners.length > 0) ||
+          ((mode === 1 || mode === 2) && unrelatedShared);
+        if (mustDetour && (mode === 2 || !stubEdge)) {
+          continue;
+        }
+        const sharedCost: number = owners.reduce(
+          (total: number, owner: string): number =>
+            total +
+            (sharesAnchor(request.relationshipId, owner)
+              ? metrics.occupancyPenalty
+              : metrics.occupancyPenalty * 100),
+          0,
+        );
         const cost: number =
           entry.cost +
           move.length +
-          shared * metrics.occupancyPenalty +
+          sharedCost +
           (direction !== 0 && direction !== move.direction ? metrics.bendPenalty : 0);
         relax(stateOf(move.xi, move.yi, move.direction), cost, entry.state);
       }
     }
 
     if (bestState === -1) {
-      return simplify([request.start, request.end]);
+      return null;
     }
 
     const chain: number[] = [];
@@ -1472,41 +1835,20 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
     }
     const simplified: readonly ErPoint[] = simplify(points);
 
-    for (let index: number = 0; index < simplified.length - 1; index += 1) {
-      const a: ErPoint = simplified[index];
-      const b: ErPoint = simplified[index + 1];
-      if (Math.abs(a.y - b.y) < 1e-9) {
-        const yi: number = ys.indexOf(a.y);
-        if (yi === -1) {
-          continue;
-        }
-        const from: number = xs.indexOf(Math.min(a.x, b.x));
-        const to: number = xs.indexOf(Math.max(a.x, b.x));
-        if (from === -1 || to === -1) {
-          continue;
-        }
-        for (let xi: number = from; xi < to; xi += 1) {
-          const key: string = `H:${yi}:${xi}`;
-          occupancy.set(key, (occupancy.get(key) ?? 0) + 1);
-        }
-      } else {
-        const xi: number = xs.indexOf(a.x);
-        if (xi === -1) {
-          continue;
-        }
-        const from: number = ys.indexOf(Math.min(a.y, b.y));
-        const to: number = ys.indexOf(Math.max(a.y, b.y));
-        if (from === -1 || to === -1) {
-          continue;
-        }
-        for (let yi: number = from; yi < to; yi += 1) {
-          const key: string = `V:${xi}:${yi}`;
-          occupancy.set(key, (occupancy.get(key) ?? 0) + 1);
-        }
-      }
-    }
+    recordOccupancy(simplified, xs, ys, occupancy, request.relationshipId);
 
     return simplified;
+  };
+
+  const route = (request: RouteRequest): readonly ErPoint[] => {
+    for (const mode of [0, 1, 2]) {
+      const attempt: readonly ErPoint[] | null = routeOnce(request, mode);
+      if (attempt !== null) {
+        return attempt;
+      }
+    }
+    const soft: readonly ErPoint[] | null = routeOnce(request, 3);
+    return soft ?? simplify([request.start, request.end]);
   };
 
   interface RawRelationshipRoute {
@@ -1526,45 +1868,69 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
       return;
     }
 
-    if (relationship.left === relationship.right) {
-      const loopIndex: number = selfLoopCounter.get(relationship.left) ?? 0;
-      selfLoopCounter.set(relationship.left, loopIndex + 1);
-      const reach: number =
-        metrics.selfLoopSize + loopIndex * metrics.selfLoopOffset;
+    if (fastRouting) {
       routes.push({
         index,
-        selfLoop: true,
-        points: simplify([
-          { x: fromAnchor.x, y: fromAnchor.y },
-          { x: fromAnchor.x - reach, y: fromAnchor.y },
-          { x: toAnchor.x - reach, y: toAnchor.y },
-          { x: toAnchor.x, y: toAnchor.y },
-        ]),
+        selfLoop: relationship.left === relationship.right,
+        points: fastRoute(relationship, index, fromAnchor, toAnchor),
       });
       return;
     }
 
-    const fromColumn: number = placedById.get(relationship.left)?.column ?? 0;
-    const toColumn: number = placedById.get(relationship.right)?.column ?? 0;
+    if (relationship.left === relationship.right) {
+      const loopIndex: number = selfLoopCounter.get(relationship.left) ?? 0;
+      selfLoopCounter.set(relationship.left, loopIndex + 1);
+      const fromColumn: number = placedById.get(relationship.left)?.column ?? 0;
+      const lanes: readonly number[] = verticalLanes.byGap[fromColumn] ?? [];
+      const laneScore = (lane: number): number => {
+        const xi: number = xs.findIndex(
+          (value: number): boolean => Math.abs(value - lane) < 1e-9,
+        );
+        if (xi === -1) {
+          return 0;
+        }
+        let score: number = 0;
+        for (let yi: number = 0; yi < ys.length - 1; yi += 1) {
+          score += (occupancy.get(`V:${xi}:${yi}`) ?? []).length;
+        }
+        return score;
+      };
+      const ordered: readonly number[] = [...lanes].sort(
+        (a: number, b: number): number => laneScore(a) - laneScore(b) || a - b,
+      );
+      const lane: number =
+        ordered[loopIndex % Math.max(1, ordered.length)] ??
+        fromAnchor.x - metrics.selfLoopSize;
+      const points: readonly ErPoint[] = simplify([
+        { x: fromAnchor.x, y: fromAnchor.y },
+        { x: lane, y: fromAnchor.y },
+        { x: lane, y: toAnchor.y },
+        { x: toAnchor.x, y: toAnchor.y },
+      ]);
+      recordOccupancy(points, xs, ys, occupancy, relationship.id);
+      routes.push({ index, selfLoop: true, points });
+      return;
+    }
+
+    const fromEntity: ErPositionedEntity | undefined = entityById.get(
+      relationship.left,
+    );
+    const toEntity: ErPositionedEntity | undefined = entityById.get(
+      relationship.right,
+    );
     const points: readonly ErPoint[] = route({
+      relationshipId: relationship.id,
       start: { x: fromAnchor.x, y: fromAnchor.y },
       startHorizontal: true,
-      startChannel: verticalChannels[fromColumn],
+      startChannels: [
+        (fromEntity?.x ?? fromAnchor.x) - metrics.routeClearance,
+      ],
       end: { x: toAnchor.x, y: toAnchor.y },
       endHorizontal: true,
-      endChannel: verticalChannels[toColumn],
+      endChannels: [(toEntity?.x ?? toAnchor.x) - metrics.routeClearance],
     });
     routes.push({ index, selfLoop: false, points });
   });
-
-  const cardRects: readonly Rect[] = entities.map(
-    (entity: ErPositionedEntity): Rect => ({
-      x: entity.x,
-      y: entity.y,
-      width: entity.width,
-      height: entity.height,
-    }),
-  );
 
   interface PendingLabel {
     readonly index: number;
@@ -1623,7 +1989,7 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
       keepOuts,
       cardRects,
       placedLabels,
-      horizontalChannels,
+      horizontalLanes.all,
       target,
       metrics,
     );

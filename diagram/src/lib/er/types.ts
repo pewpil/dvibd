@@ -143,6 +143,10 @@ export interface ErMetrics {
   readonly fieldAnchorSpacing: number;
   /** Padding kept above and below a row's endpoint anchors. */
   readonly fieldPortPadding: number;
+  /** Distance between adjacent routing lanes inside one grid gap. */
+  readonly laneSpacing: number;
+  /** Minimum distance a routed segment keeps from a card's bounds. */
+  readonly routeClearance: number;
   /** Keep-out distance around a card endpoint for labels. */
   readonly markerZone: number;
   /** Cardinality marker geometry. */
