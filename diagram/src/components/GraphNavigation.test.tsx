@@ -1,5 +1,6 @@
 import { captureArtifact, expectNoDiagnostics } from "@solidjs/diagnostics";
 import { cleanup, fireEvent, render, within } from "@solidjs/testing-library";
+import { readFileSync } from "node:fs";
 import {
   createSignal,
   flush,
@@ -611,7 +612,7 @@ describe("GraphNavigation ER specifics", () => {
 });
 
 describe("GraphNavigation stacked rows", () => {
-  test("stacks a flow connection row as chip, direction, line, arrow, badge, label", () => {
+  test("stacks a flow connection row as chip, one metadata row, badge, and label", () => {
     const { result, setSelection } = renderPanel(flowModel());
     setSelection({ kind: "node", id: "A" });
     flush();
@@ -625,12 +626,20 @@ describe("GraphNavigation stacked rows", () => {
       Array.from(content.children).map((child: Element): string => child.id),
     ).toEqual([
       style.rowChip,
-      style.directionWord,
-      style.rowLine,
-      style.rowArrow,
+      style.rowMetaRow,
       style.rowNeighborBadge,
       style.rowNeighborLabel,
     ]);
+
+    const meta: HTMLElement = content.querySelector(
+      `span[id="${style.rowMetaRow}"]`,
+    ) as HTMLElement;
+    expect(
+      Array.from(meta.children).map((child: Element): string => child.id),
+    ).toEqual([style.directionWord, style.rowLine, style.rowArrow]);
+    // Line and arrow are no longer their own top-level rows.
+    expect(content.querySelector(`:scope > span[id="${style.rowLine}"]`)).toBeNull();
+    expect(content.querySelector(`:scope > span[id="${style.rowArrow}"]`)).toBeNull();
     expect(
       content.querySelector(`span[id="${style.rowNeighborLabel}"]`)?.textContent,
     ).toBe("Decide");
@@ -670,17 +679,73 @@ describe("GraphNavigation stacked rows", () => {
     expect(label.querySelector("*")).toBeNull();
   });
 
-  test("stacks an ER connection row as label, from field, glyph, to field", () => {
+  test("keeps the ER connection row as label plus field/glyph/field block rows", () => {
     const { result, setSelection } = renderPanel(erModel());
     setSelection({ kind: "node", id: "User" });
     flush();
     const row: HTMLElement = result.container.querySelector(
       '[data-edge-id="r0"]',
     ) as HTMLElement;
+    expect(row.classList.contains(style.erRow)).toBe(true);
+    expect(row.classList.contains(style.stackedRow)).toBe(false);
     expect(
       Array.from(row.children).map((child: Element): string => child.id),
     ).toEqual([style.rowChip, style.erField, style.erGlyph, style.erField]);
-    expect(row.querySelector(`span[id="${style.erGlyph}"] svg`)).not.toBeNull();
+    expect(
+      row.querySelector(`span[id="${style.erGlyph}"] svg`),
+    ).not.toBeNull();
+    // The ER row keeps its field/glyph anatomy, not the neighbor-label row.
+    expect(row.querySelector(`span[id="${style.rowNeighborLabel}"]`)).toBeNull();
+  });
+
+  test("shares one label-chip rule between ER and stacked connection rows", () => {
+    const css: string = readFileSync(
+      "src/styles/components/GraphNavigation.module.css",
+      "utf8",
+    );
+    const start: number = css.indexOf("& > span#rowChip,");
+    expect(start).toBeGreaterThanOrEqual(0);
+    const block: string = css.slice(start, css.indexOf("}", start));
+    expect(block).toContain("&.stackedRow > span#rowContent > span#rowChip");
+    expect(block).toContain("border-radius: var(--radius-pill)");
+    expect(block).toContain("background: var(--bg)");
+    expect(block).toContain("color: var(--ink-soft)");
+    expect(block).toContain("overflow-wrap: anywhere");
+  });
+
+  test("marks flow, state, and architecture connection rows as stacked but not ER", () => {
+    for (const model of [flowModel(), stateModel(), architectureModel()]) {
+      const { result, setSelection } = renderPanel(model);
+      const node = model.nodes.find(
+        (candidate): boolean =>
+          model.edges.some(
+            (edge) => edge.from === candidate.id || edge.to === candidate.id,
+          ),
+      );
+      if (node === undefined) {
+        throw new Error("Expected a connected node");
+      }
+      setSelection({ kind: "node", id: node.id });
+      flush();
+      const row: HTMLElement = result.container.querySelector(
+        "[data-edge-id]",
+      ) as HTMLElement;
+      expect(row.classList.contains(style.stackedRow)).toBe(true);
+      expect(
+        row.querySelector(`span[id="${style.rowNeighborLabel}"]`)?.getAttribute(
+          "style",
+        ),
+      ).toBeNull();
+    }
+
+    const er = renderPanel(erModel());
+    er.setSelection({ kind: "node", id: "User" });
+    flush();
+    expect(
+      er.result.container
+        .querySelector('[data-edge-id="r0"]')
+        ?.classList.contains(style.stackedRow),
+    ).toBe(false);
   });
 
   test("stacks endpoint rows as role, badge, full label", () => {

@@ -378,7 +378,7 @@ aside#navigationPanel {
           cursor: default;
         }
 
-        & > span#rowContent {
+        &.stackedRow > span#rowContent {
           display: flex;
           flex-direction: column;
           gap: var(--space-1);
@@ -390,8 +390,10 @@ aside#navigationPanel {
          * Every connection row stacks its parts as full-width rows: label
          * chip, direction, line style, arrow, neighbor badge, neighbor label.
          * Long neighbor labels wrap completely, never clamp or ellipsize.
+         * The ER row keeps its own field/glyph expression but shares the chip.
          */
-        & > span#rowContent > span#rowChip {
+        & > span#rowChip,
+        &.stackedRow > span#rowContent > span#rowChip {
           align-self: flex-start;
           max-width: 100%;
           padding: 1px var(--space-2);
@@ -405,11 +407,21 @@ aside#navigationPanel {
           overflow-wrap: anywhere;
         }
 
-        & > span#rowContent > span#directionWord {
+        &.stackedRow > span#rowContent > span#rowMetaRow {
+          display: flex;
+          flex-direction: row;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: var(--space-2);
+          width: 100%;
+          min-width: 0;
+        }
+
+        &.stackedRow > span#rowContent > span#rowMetaRow > span#directionWord {
           display: inline-flex;
+          flex: none;
           align-items: center;
           gap: var(--space-1);
-          width: 100%;
           min-width: 0;
           color: var(--ink);
           font-size: var(--type-meta);
@@ -426,10 +438,10 @@ aside#navigationPanel {
           }
         }
 
-        & > span#rowContent > span#rowLine,
-        & > span#rowContent > span#rowArrow {
-          display: block;
-          width: 100%;
+        &.stackedRow > span#rowContent > span#rowMetaRow > span#rowLine,
+        &.stackedRow > span#rowContent > span#rowMetaRow > span#rowArrow {
+          display: inline;
+          flex: none;
           min-width: 0;
           color: var(--ink-soft);
           font-size: var(--type-meta);
@@ -437,13 +449,13 @@ aside#navigationPanel {
           overflow-wrap: anywhere;
         }
 
-        & > span#rowContent > span#rowNeighborBadge {
+        &.stackedRow > span#rowContent > span#rowNeighborBadge {
           display: flex;
           width: 100%;
           min-width: 0;
         }
 
-        & > span#rowContent > span#rowNeighborLabel {
+        &.stackedRow > span#rowContent > span#rowNeighborLabel {
           display: block;
           width: 100%;
           min-width: 0;
@@ -455,6 +467,11 @@ aside#navigationPanel {
           white-space: normal;
         }
 
+        /*
+         * ER rows keep their own from-field / oriented glyph / to-field
+         * expression; the stacked-row marker never applies to them. Each part
+         * is its own full-width block row under the shared label chip.
+         */
         & > span#erField {
           display: block;
           width: 100%;

@@ -86,12 +86,14 @@ function RowContent(props: RowContentProps): JSX.Element {
       <Show when={props.edge.label}>
         {(label) => <span id={style.rowChip}>{label()}</span>}
       </Show>
-      <DirectionWord direction={props.direction} />
-      <span id={style.rowLine}>
-        {props.edge.line === "solid" ? "Solid" : "Dashed"}
-      </span>
-      <span id={style.rowArrow}>
-        {props.edge.arrow ? "Arrow" : "No arrow"}
+      <span id={style.rowMetaRow}>
+        <DirectionWord direction={props.direction} />
+        <span id={style.rowLine}>
+          {props.edge.line === "solid" ? "Solid" : "Dashed"}
+        </span>
+        <span id={style.rowArrow}>
+          {props.edge.arrow ? "Arrow" : "No arrow"}
+        </span>
       </span>
       <span id={style.rowNeighborBadge}>
         <ShapeBadge kind={props.neighbor.badge} />
@@ -136,7 +138,10 @@ function ConnectionRow(props: {
       <Match when={neighbor().kind === "group"}>
         <div
           id={style.connectionRow}
-          class={style.rowInformational}
+          class={{
+            [style.rowInformational]: true,
+            [style.stackedRow]: props.model.kind !== "er",
+          }}
           data-edge-id={props.item.edge.id}
           aria-disabled="true"
         >
@@ -150,6 +155,7 @@ function ConnectionRow(props: {
       <Match when={neighbor().kind === "missing"}>
         <button
           id={style.connectionRow}
+          class={{ [style.stackedRow]: props.model.kind !== "er" }}
           type="button"
           data-edge-id={props.item.edge.id}
           disabled
@@ -164,6 +170,7 @@ function ConnectionRow(props: {
       <Match when={neighbor().kind === "node"}>
         <button
           id={style.connectionRow}
+          class={{ [style.stackedRow]: props.model.kind !== "er" }}
           type="button"
           data-edge-id={props.item.edge.id}
           aria-label={rowName(props.item.edge, props.item.direction, neighbor())}
