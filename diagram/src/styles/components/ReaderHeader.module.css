@@ -70,6 +70,18 @@ header#readerHeader {
     display: flex;
     flex: none;
     align-items: center;
+
+    & > span#navigationToggle {
+      display: inline-flex;
+    }
+  }
+}
+
+@media (min-width: 75em) {
+  header#readerHeader {
+    & > div#headerActions > span#navigationToggle {
+      display: none;
+    }
   }
 }
 

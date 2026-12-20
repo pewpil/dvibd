@@ -13,6 +13,7 @@ import type {
   FlowPositionedEdge,
   FlowPositionedNode,
 } from "../lib/flowchart/types";
+import type { GraphSelection } from "../lib/navigation/types";
 import style from "../styles/components/FlowchartView.module.css";
 
 const SOURCE: string = [
@@ -38,9 +39,15 @@ function renderView(
   layout: FlowLayout = layoutOf(SOURCE),
   slug: string = "test-slug",
   title: string = "Test diagram",
+  selection?: GraphSelection,
 ): ReturnType<typeof render> {
   return render(() => (
-    <FlowchartView layout={layout} title={title} slug={slug} />
+    <FlowchartView
+      layout={layout}
+      title={title}
+      slug={slug}
+      selection={selection}
+    />
   ));
 }
 
@@ -381,6 +388,56 @@ describe("FlowchartView", () => {
           expect(value).not.toMatch(/#[0-9a-f]{3,8}/i);
         }
       }
+    }
+  });
+
+  test("exposes selection data and accent styles on the selected node", () => {
+    const layout: FlowLayout = layoutOf(SOURCE);
+    const node: FlowPositionedNode = layout.nodes[0];
+    const { container } = renderView(layout, "selected", "Selected", {
+      kind: "node",
+      id: node.id,
+    });
+    const group: Element | null = container.querySelector(
+      `[data-node-id="${node.id}"]`,
+    );
+    expect(group).not.toBeNull();
+    expect(group?.getAttribute("data-selected")).toBe("true");
+    expect(group?.classList.contains(style.nodeSelected)).toBe(true);
+  });
+
+  test("exposes selection data, an accent arrowhead, and a wide hit stroke on the selected edge", () => {
+    const layout: FlowLayout = layoutOf(SOURCE);
+    const edge: FlowPositionedEdge = layout.edges[0];
+    const { container } = renderView(layout, "selected", "Selected", {
+      kind: "edge",
+      id: edge.id,
+    });
+    const group: Element | null = container.querySelector(
+      `[data-edge-id="${edge.id}"]`,
+    );
+    expect(group).not.toBeNull();
+    expect(group?.getAttribute("data-selected")).toBe("true");
+    const visible: Element | null | undefined = group?.querySelector(
+      `path[id="${style.edge}"]`,
+    );
+    expect(visible?.classList.contains(style.edgeSelected)).toBe(true);
+    expect(visible?.getAttribute("marker-end")).toContain("accent");
+    expect(group?.querySelector(`path[id="${style.edgeHit}"]`)).not.toBeNull();
+  });
+
+  test("keeps every node and edge addressable by data id", () => {
+    const layout: FlowLayout = layoutOf(SOURCE);
+    const { container } = renderView(layout);
+    for (const node of layout.nodes) {
+      expect(
+        container.querySelector(`[data-node-id="${node.id}"]`),
+      ).not.toBeNull();
+    }
+    for (const edge of layout.edges) {
+      expect(
+        container.querySelector(`[data-edge-id="${edge.id}"]`),
+      ).not.toBeNull();
     }
   });
 

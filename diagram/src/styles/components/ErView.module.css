@@ -8,14 +8,33 @@ figure#er {
     display: block;
     overflow: visible;
 
-    & > g#relationships > path#relationship {
-      fill: none;
-      stroke: var(--ink-soft);
-      stroke-width: 1.5;
-      stroke-linejoin: round;
+    & > g#relationships > g#relationshipGroup {
+      & > path#relationship {
+        fill: none;
+        stroke: var(--ink-soft);
+        stroke-width: 1.5;
+        stroke-linejoin: round;
 
-      &.relationshipDashed {
-        stroke-dasharray: 6 4;
+        &.relationshipDashed {
+          stroke-dasharray: 6 4;
+        }
+
+        &.relationshipSelected {
+          stroke: var(--accent);
+          stroke-width: 2;
+        }
+      }
+
+      & > path#relationshipHit {
+        fill: none;
+        stroke: transparent;
+        stroke-width: 12;
+        pointer-events: stroke;
+        vector-effect: non-scaling-stroke;
+      }
+
+      &:hover > path#relationship:not(.relationshipSelected) {
+        stroke: var(--ink);
       }
     }
 
@@ -32,6 +51,12 @@ figure#er {
         stroke: var(--ink-soft);
         stroke-width: 1.5;
       }
+
+      &.markerSelected > path#markerLines,
+      &.markerSelected > circle#markerCircle {
+        stroke: var(--accent);
+        stroke-width: 2;
+      }
     }
 
     & > g#relationshipLabels > g#relationshipLabel {
@@ -39,6 +64,11 @@ figure#er {
         fill: var(--bg);
         stroke: var(--line);
         stroke-width: 1;
+
+        &.labelChipSelected {
+          stroke: var(--accent);
+          stroke-width: 2;
+        }
       }
 
       & > text#labelText {
@@ -50,6 +80,8 @@ figure#er {
     }
 
     & > g#entities > g#entity {
+      pointer-events: auto;
+
       /*
        * Opaque underlay so the translucent paper fill does not let
        * relationship lines, markers or labels show through a card.
@@ -63,6 +95,20 @@ figure#er {
         fill: var(--surface-strong);
         stroke: var(--ink-soft);
         stroke-width: 1.5;
+      }
+
+      &:hover:not(.entitySelected) > rect#entitySurface {
+        stroke: var(--ink);
+      }
+
+      &.entitySelected > rect#entitySurface {
+        stroke: var(--accent);
+        stroke-width: 2;
+      }
+
+      &.entitySelected > line#entityDivider {
+        stroke: var(--accent);
+        stroke-width: 2;
       }
 
       & > text#entityName {
@@ -144,5 +190,11 @@ figure#er {
         }
       }
     }
+  }
+}
+
+@media (pointer: coarse) {
+  figure#er > svg#svg > g#relationships > g#relationshipGroup > path#relationshipHit {
+    stroke-width: 24;
   }
 }

@@ -13,6 +13,7 @@ import type {
   ErParseResult,
   ErPositionedEntity,
 } from "../lib/er/types";
+import type { GraphSelection } from "../lib/navigation/types";
 import style from "../styles/components/ErView.module.css";
 
 const REAL_SOURCE: string = "../docs/diagrams/mermaid/src/shared-data-model.mmd";
@@ -54,8 +55,16 @@ function renderView(
   layout: ErLayout = layoutOf(SOURCE),
   slug: string = "er-test",
   title: string = "Shared model",
+  selection?: GraphSelection,
 ): ReturnType<typeof render> {
-  return render(() => <ErView layout={layout} title={title} slug={slug} />);
+  return render(() => (
+    <ErView
+      layout={layout}
+      title={title}
+      slug={slug}
+      selection={selection}
+    />
+  ));
 }
 
 function svgOf(container: HTMLElement): SVGSVGElement {
@@ -331,6 +340,52 @@ describe("ErView", () => {
         }
       }
     }
+  });
+
+  test("marks a selected entity with an accent outline", () => {
+    const layout: ErLayout = layoutOf(SOURCE);
+    const entity: ErPositionedEntity = layout.entities[0];
+    const { container } = renderView(layout, "er-test", "Shared model", {
+      kind: "node",
+      id: entity.id,
+    });
+    const group: Element | null = container.querySelector(
+      `[data-node-id="${entity.id}"]`,
+    );
+    expect(group).not.toBeNull();
+    expect(group?.getAttribute("data-selected")).toBe("true");
+    expect(group?.classList.contains(style.entitySelected)).toBe(true);
+  });
+
+  test("marks a selected relationship, its markers, and its label chip", () => {
+    const layout: ErLayout = layoutOf(SOURCE);
+    const relationship = layout.relationships[0];
+    const { container } = renderView(layout, "er-test", "Shared model", {
+      kind: "edge",
+      id: relationship.id,
+    });
+    const group: Element | null = container.querySelector(
+      `[data-edge-id="${relationship.id}"]`,
+    );
+    expect(group).not.toBeNull();
+    expect(
+      group
+        ?.querySelector(`path[id="${style.relationship}"]`)
+        ?.classList.contains(style.relationshipSelected),
+    ).toBe(true);
+    expect(
+      group?.querySelector(`path[id="${style.relationshipHit}"]`),
+    ).not.toBeNull();
+    expect(
+      container.querySelectorAll(
+        `g[id="${style.marker}"][data-selected="true"]`,
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(
+      container.querySelector(
+        `rect[id="${style.labelChip}"].${style.labelChipSelected}`,
+      ),
+    ).not.toBeNull();
   });
 
   test("renders the local shared data model when it is present", () => {

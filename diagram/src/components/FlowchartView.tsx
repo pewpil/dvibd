@@ -13,6 +13,7 @@ import {
   GROUP_TITLE_FONT_SIZE,
 } from "../lib/flowchart/metrics";
 import { truncateText } from "../lib/flowchart/text";
+import type { GraphSelection } from "../lib/navigation/types";
 import style from "../styles/components/FlowchartView.module.css";
 
 export interface FlowchartViewProps {
@@ -22,6 +23,16 @@ export interface FlowchartViewProps {
   /** Stable per-diagram key for marker ids. */
   slug: string;
   metrics?: FlowMetrics;
+  /** Shared Navigation selection; only node and edge kinds apply here. */
+  selection?: GraphSelection;
+}
+
+function nodeSelected(selection: GraphSelection | undefined, id: string): boolean {
+  return selection !== undefined && selection.kind === "node" && selection.id === id;
+}
+
+function edgeSelected(selection: GraphSelection | undefined, id: string): boolean {
+  return selection !== undefined && selection.kind === "edge" && selection.id === id;
 }
 
 function diamondPoints(node: FlowPositionedNode): string {
@@ -87,20 +98,38 @@ function GroupTitle(props: { group: FlowPositionedGroup; metrics: FlowMetrics })
 function EdgeShape(props: {
   edge: FlowPositionedEdge;
   markerId: string;
+  accentMarkerId: string;
+  selected: boolean;
 }): JSX.Element {
   return (
-    <path
-      id={style.edge}
-      class={{ [style.edgeDotted]: props.edge.line === "dotted" }}
-      d={props.edge.path}
-      marker-end={props.edge.arrow ? `url(#${props.markerId})` : undefined}
-    />
+    <g
+      id={style.edgeGroup}
+      data-edge-id={props.edge.id}
+      data-selected={props.selected ? "true" : undefined}
+    >
+      <path
+        id={style.edge}
+        class={{
+          [style.edgeDotted]: props.edge.line === "dotted",
+          [style.edgeSelected]: props.selected,
+        }}
+        d={props.edge.path}
+        marker-end={
+          props.edge.arrow
+            ? `url(#${props.selected ? props.accentMarkerId : props.markerId})`
+            : undefined
+        }
+      />
+      {/* Wide transparent hit stroke; the visible line stays 1.5px. */}
+      <path id={style.edgeHit} d={props.edge.path} />
+    </g>
   );
 }
 
 function EdgeLabelShape(props: {
   edge: FlowPositionedEdge;
   metrics: FlowMetrics;
+  selected: boolean;
 }): JSX.Element {
   return (
     <Show when={props.edge.label}>
@@ -108,6 +137,7 @@ function EdgeLabelShape(props: {
         <g>
           <rect
             id={style.edgeLabelChip}
+            class={{ [style.edgeLabelChipSelected]: props.selected }}
             x={label().x}
             y={label().y}
             width={label().width}
@@ -141,6 +171,7 @@ function EdgeLabelShape(props: {
 function NodeShape(props: {
   node: FlowPositionedNode;
   metrics: FlowMetrics;
+  selected: boolean;
 }): JSX.Element {
   const cx = (): number => props.node.x + props.node.width / 2;
   const textTop = (): number =>
@@ -151,7 +182,12 @@ function NodeShape(props: {
     );
 
   return (
-    <g id={style.node}>
+    <g
+      id={style.node}
+      data-node-id={props.node.id}
+      data-selected={props.selected ? "true" : undefined}
+      class={{ [style.nodeSelected]: props.selected }}
+    >
       <Switch>
         <Match when={props.node.shape === "rectangle"}>
           <rect
@@ -246,6 +282,7 @@ function NodeShape(props: {
 export default function FlowchartView(props: FlowchartViewProps): JSX.Element {
   const metrics = (): FlowMetrics => props.metrics ?? DEFAULT_FLOW_METRICS;
   const markerId = (): string => `flow-arrow-${props.slug}`;
+  const accentMarkerId = (): string => `flow-arrow-accent-${props.slug}`;
   const titleId = (): string => `flow-title-${props.slug}`;
   const descriptionId = (): string => `flow-desc-${props.slug}`;
 
@@ -278,6 +315,18 @@ export default function FlowchartView(props: FlowchartViewProps): JSX.Element {
           >
             <path id={style.arrowHead} d="M0,0 L8,3 L0,6 Z" />
           </marker>
+          <marker
+            id={accentMarkerId()}
+            viewBox="0 0 8 6"
+            refX="8"
+            refY="3"
+            markerWidth={metrics().arrowLength}
+            markerHeight={metrics().arrowWidth}
+            markerUnits="userSpaceOnUse"
+            orient="auto"
+          >
+            <path id={style.arrowHeadAccent} d="M0,0 L8,3 L0,6 Z" />
+          </marker>
         </defs>
         <g id={style.groups}>
           <For each={props.layout.groups}>
@@ -286,12 +335,25 @@ export default function FlowchartView(props: FlowchartViewProps): JSX.Element {
         </g>
         <g id={style.edges}>
           <For each={props.layout.edges}>
-            {(edge) => <EdgeShape edge={edge} markerId={markerId()} />}
+            {(edge) => (
+              <EdgeShape
+                edge={edge}
+                markerId={markerId()}
+                accentMarkerId={accentMarkerId()}
+                selected={edgeSelected(props.selection, edge.id)}
+              />
+            )}
           </For>
         </g>
         <g id={style.edgeLabels}>
           <For each={props.layout.edges}>
-            {(edge) => <EdgeLabelShape edge={edge} metrics={metrics()} />}
+            {(edge) => (
+              <EdgeLabelShape
+                edge={edge}
+                metrics={metrics()}
+                selected={edgeSelected(props.selection, edge.id)}
+              />
+            )}
           </For>
         </g>
         <g id={style.groupTitles}>
@@ -301,7 +363,13 @@ export default function FlowchartView(props: FlowchartViewProps): JSX.Element {
         </g>
         <g id={style.nodes}>
           <For each={props.layout.nodes}>
-            {(node) => <NodeShape node={node} metrics={metrics()} />}
+            {(node) => (
+              <NodeShape
+                node={node}
+                metrics={metrics()}
+                selected={nodeSelected(props.selection, node.id)}
+              />
+            )}
           </For>
         </g>
       </svg>

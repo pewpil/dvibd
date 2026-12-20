@@ -2,6 +2,7 @@ import type { JSX } from "@solidjs/web";
 import { Title } from "@solidjs/meta";
 import { revalidate, useNavigate } from "@solidjs/router";
 import {
+  createEffect,
   createMemo,
   createSignal,
   Loading,
@@ -58,15 +59,36 @@ import type {
   StateIssue,
   StateParseResult,
 } from "../lib/state/types";
+import {
+  erSelectionBox,
+  flowSelectionBox,
+  stateSelectionBox,
+} from "../lib/navigation/boxes";
+import { fromErDocument } from "../lib/navigation/er";
+import { fromFlowDocument } from "../lib/navigation/flow";
+import { fromStateDocument } from "../lib/navigation/state";
+import {
+  type GraphBox,
+  type GraphSelection,
+  type GraphViewEdge,
+  type GraphViewNode,
+  type GraphViewModel,
+} from "../lib/navigation/types";
 import ArchitectureView from "./ArchitectureView";
 import DiagramCanvas from "./DiagramCanvas";
 import ErView from "./ErView";
 import FlowchartView from "./FlowchartView";
+import GraphNavigation from "./GraphNavigation";
+import NavigationDrawer, {
+  NAVIGATION_DRAWER_ID,
+  NAVIGATION_PREFIX,
+} from "./NavigationDrawer";
 import ReaderHeader from "./ReaderHeader";
 import SequenceView from "./SequenceView";
 import SourceView, { SOURCE_REGION_ID } from "./SourceView";
 import StatePanel from "./StatePanel";
 import StateView from "./StateView";
+import { useGraphSelection } from "./useGraphSelection";
 import style from "../styles/components/DiagramReader.module.css";
 
 export interface DiagramReaderProps {
@@ -99,7 +121,16 @@ interface GraphRender {
   readonly canvasNoun: string;
   /** Non-null when the document parsed but has nothing to draw. */
   readonly emptyState: EmptyStateCopy | null;
-  readonly renderContent: () => JSX.Element;
+  /** The shared Navigation model, or null for renderers without a panel. */
+  readonly navigation: GraphViewModel | null;
+  /** Bounding box of a selection, for panel-originated centring. */
+  readonly boxOf: (selection: GraphSelection) => GraphBox | null;
+  /**
+   * Builds the renderer. `selection` is an accessor handed to the renderer as a
+   * reactive value prop, so a selection change updates attributes without
+   * recreating the SVG.
+   */
+  readonly renderContent: (selection: () => GraphSelection) => JSX.Element;
 }
 
 const MIN_ZOOM: number = 0.5;
@@ -165,8 +196,16 @@ function parseGraph(entry: DiagramEntry, source: string): GraphRender | null {
         height: layout.height,
         canvasNoun: "Flowchart",
         emptyState: null,
-        renderContent: (): JSX.Element => (
-          <FlowchartView layout={layout} title={title} slug={entry.slug} />
+        navigation: fromFlowDocument(result.document),
+        boxOf: (selection: GraphSelection): GraphBox | null =>
+          flowSelectionBox(layout, selection),
+        renderContent: (selection: () => GraphSelection): JSX.Element => (
+          <FlowchartView
+            layout={layout}
+            title={title}
+            slug={entry.slug}
+            selection={selection()}
+          />
         ),
       };
     }
@@ -198,6 +237,8 @@ function parseGraph(entry: DiagramEntry, source: string): GraphRender | null {
               body: "This architecture diagram has no groups or services yet.",
             }
           : null,
+        navigation: null,
+        boxOf: (): GraphBox | null => null,
         renderContent: (): JSX.Element => (
           <ArchitectureView layout={layout} title={title} slug={entry.slug} />
         ),
@@ -229,6 +270,8 @@ function parseGraph(entry: DiagramEntry, source: string): GraphRender | null {
         height: layout.height,
         canvasNoun: "Sequence diagram",
         emptyState: null,
+        navigation: null,
+        boxOf: (): GraphBox | null => null,
         renderContent: (): JSX.Element => (
           <SequenceView layout={layout} title={title} slug={entry.slug} />
         ),
@@ -260,8 +303,16 @@ function parseGraph(entry: DiagramEntry, source: string): GraphRender | null {
         height: layout.height,
         canvasNoun: "State diagram",
         emptyState: null,
-        renderContent: (): JSX.Element => (
-          <StateView layout={layout} title={title} slug={entry.slug} />
+        navigation: fromStateDocument(result.document),
+        boxOf: (selection: GraphSelection): GraphBox | null =>
+          stateSelectionBox(layout, selection),
+        renderContent: (selection: () => GraphSelection): JSX.Element => (
+          <StateView
+            layout={layout}
+            title={title}
+            slug={entry.slug}
+            selection={selection()}
+          />
         ),
       };
     }
@@ -290,8 +341,16 @@ function parseGraph(entry: DiagramEntry, source: string): GraphRender | null {
               body: "Entity blocks in this ER diagram will show up here.",
             }
           : null,
-        renderContent: (): JSX.Element => (
-          <ErView layout={layout} title={title} slug={entry.slug} />
+        navigation: fromErDocument(result.document),
+        boxOf: (selection: GraphSelection): GraphBox | null =>
+          erSelectionBox(layout, selection),
+        renderContent: (selection: () => GraphSelection): JSX.Element => (
+          <ErView
+            layout={layout}
+            title={title}
+            slug={entry.slug}
+            selection={selection()}
+          />
         ),
       };
     }
@@ -447,14 +506,73 @@ interface MermaidGraphReaderProps {
 function MermaidGraphReader(props: MermaidGraphReaderProps): JSX.Element {
   const [zoom, setZoom] = createSignal<number>(1);
   const [sourceOpen, setSourceOpen] = createSignal<boolean>(false);
+  const [navigationOpen, setNavigationOpen] = createSignal<boolean>(false);
   let viewport: HTMLDivElement | undefined;
   let sourceToggle: HTMLButtonElement | undefined;
+  let navigationToggle: HTMLButtonElement | undefined;
 
   const graph = createMemo<GraphRender | null>(() =>
     parseGraph(props.entry, props.source),
   );
 
   const title = createMemo<string>(() => graph()?.title ?? props.entry.title);
+
+  const navigation = createMemo<GraphViewModel | null>(
+    () => graph()?.navigation ?? null,
+  );
+
+  const boxOf = (selection: GraphSelection): GraphBox | null =>
+    graph()?.boxOf(selection) ?? null;
+
+  const isValidSelection = (selection: GraphSelection): boolean => {
+    const model: GraphViewModel | null = navigation();
+    if (model === null) {
+      return false;
+    }
+    if (selection.kind === "node") {
+      return model.nodes.some(
+        (node: GraphViewNode): boolean => node.id === selection.id,
+      );
+    }
+    if (selection.kind === "edge") {
+      return model.edges.some(
+        (edge: GraphViewEdge): boolean => edge.id === selection.id,
+      );
+    }
+    return true;
+  };
+
+  const {
+    activeSelection,
+    selectNode,
+    selectEdge,
+    clear,
+    centerOn,
+  } = useGraphSelection({
+    viewport: () => viewport,
+    zoom,
+    boxOf,
+    isValid: isValidSelection,
+  });
+
+  // A new diagram starts with no selection and a closed drawer.
+  createEffect(
+    () => props.entry.slug,
+    (): void => {
+      clear();
+      setNavigationOpen(false);
+    },
+  );
+
+  // The drawer is not part of the source surface.
+  createEffect(
+    () => sourceOpen(),
+    (open: boolean): void => {
+      if (open) {
+        setNavigationOpen(false);
+      }
+    },
+  );
 
   const fitEnabled = (): boolean => {
     const current: GraphRender | null = graph();
@@ -541,6 +659,41 @@ function MermaidGraphReader(props: MermaidGraphReaderProps): JSX.Element {
   const hideSource = (): void => {
     setSourceOpen(false);
     sourceToggle?.focus();
+    const current: GraphSelection = activeSelection();
+    // The canvas remounts when the source closes; centre the kept selection.
+    onSettled(() => centerOn(boxOf(current)));
+  };
+
+  const toggleSource = (): void => {
+    if (sourceOpen()) {
+      hideSource();
+    } else {
+      setSourceOpen(true);
+    }
+  };
+
+  /** Panel-originated selection: select, then centre the target. */
+  const activateNode = (id: string): void => {
+    selectNode(id);
+    centerOn(boxOf({ kind: "node", id }));
+  };
+
+  const activateEdge = (id: string): void => {
+    selectEdge(id);
+    centerOn(boxOf({ kind: "edge", id }));
+  };
+
+  const closeNavigation = (): void => {
+    setNavigationOpen(false);
+    navigationToggle?.focus();
+  };
+
+  const toggleNavigation = (): void => {
+    if (navigationOpen()) {
+      closeNavigation();
+    } else {
+      setNavigationOpen(true);
+    }
   };
 
   return (
@@ -554,11 +707,18 @@ function MermaidGraphReader(props: MermaidGraphReaderProps): JSX.Element {
           sourceOpen={sourceOpen()}
           sourceEnabled={true}
           fitEnabled={fitEnabled()}
-          onToggleSource={() => setSourceOpen((open: boolean): boolean => !open)}
+          onToggleSource={toggleSource}
           onFit={fit}
           sourceRegionId={SOURCE_REGION_ID}
           sourceButtonRef={(element: HTMLButtonElement) => {
             sourceToggle = element;
+          }}
+          navigationEnabled={navigation() !== null && !sourceOpen()}
+          navigationOpen={navigationOpen()}
+          onToggleNavigation={toggleNavigation}
+          navigationRegionId={NAVIGATION_DRAWER_ID}
+          navigationButtonRef={(element: HTMLButtonElement) => {
+            navigationToggle = element;
           }}
         />
       }
@@ -574,39 +734,57 @@ function MermaidGraphReader(props: MermaidGraphReaderProps): JSX.Element {
         </Match>
         <Match when={graph()}>
           {(current) => (
-            <Switch>
-              <Match when={current().emptyState}>
-                {(copy) => (
-                  <PanelSlot>
-                    <StatePanel
-                      tone="empty"
-                      title={copy().title}
-                      body={copy().body}
-                    />
-                  </PanelSlot>
+            <div id={style.graphStage}>
+              <Switch>
+                <Match when={current().emptyState}>
+                  {(copy) => (
+                    <PanelSlot>
+                      <StatePanel
+                        tone="empty"
+                        title={copy().title}
+                        body={copy().body}
+                      />
+                    </PanelSlot>
+                  )}
+                </Match>
+                <Match when={current().emptyState === null}>
+                  <DiagramCanvas
+                    width={current().width}
+                    height={current().height}
+                    canvasLabel={`${current().canvasNoun} canvas for ${title()}`}
+                    zoom={zoom()}
+                    canZoomIn={zoom() < MAX_ZOOM}
+                    canZoomOut={zoom() > MIN_ZOOM}
+                    onZoomIn={() => zoomByStep(1)}
+                    onZoomOut={() => zoomByStep(-1)}
+                    onZoom={applyZoom}
+                    onReset={reset}
+                    onFit={fit}
+                    viewportRef={(element: HTMLDivElement) => {
+                      viewport = element;
+                    }}
+                    onSelectNode={selectNode}
+                    onSelectEdge={selectEdge}
+                    onClearSelection={clear}
+                  >
+                    {current().renderContent(activeSelection)}
+                  </DiagramCanvas>
+                </Match>
+              </Switch>
+              <Show when={navigation()}>
+                {(model) => (
+                  <GraphNavigation
+                    model={model()}
+                    selection={activeSelection()}
+                    idPrefix={`${NAVIGATION_PREFIX}-aside`}
+                    variant="aside"
+                    onActivateNode={activateNode}
+                    onActivateEdge={activateEdge}
+                    onClear={clear}
+                  />
                 )}
-              </Match>
-              <Match when={current().emptyState === null}>
-                <DiagramCanvas
-                  width={current().width}
-                  height={current().height}
-                  canvasLabel={`${current().canvasNoun} canvas for ${title()}`}
-                  zoom={zoom()}
-                  canZoomIn={zoom() < MAX_ZOOM}
-                  canZoomOut={zoom() > MIN_ZOOM}
-                  onZoomIn={() => zoomByStep(1)}
-                  onZoomOut={() => zoomByStep(-1)}
-                  onZoom={applyZoom}
-                  onReset={reset}
-                  onFit={fit}
-                  viewportRef={(element: HTMLDivElement) => {
-                    viewport = element;
-                  }}
-                >
-                  {current().renderContent()}
-                </DiagramCanvas>
-              </Match>
-            </Switch>
+              </Show>
+            </div>
           )}
         </Match>
         <Match when={graph() === null}>
@@ -621,6 +799,19 @@ function MermaidGraphReader(props: MermaidGraphReaderProps): JSX.Element {
           </PanelSlot>
         </Match>
       </Switch>
+      <Show when={navigation()}>
+        {(model) => (
+          <NavigationDrawer
+            open={navigationOpen()}
+            model={model()}
+            selection={activeSelection()}
+            onActivateNode={activateNode}
+            onActivateEdge={activateEdge}
+            onClear={clear}
+            onClose={closeNavigation}
+          />
+        )}
+      </Show>
     </ReaderFrame>
   );
 }

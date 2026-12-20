@@ -11,6 +11,8 @@ export interface CanvasControlProps {
   /** Set for disclosure controls such as the Source toggle. */
   expanded?: boolean;
   controls?: string;
+  /** Keep `aria-controls` while collapsed, for toggles that always own a region. */
+  controlsAlways?: boolean;
   buttonRef?: (element: HTMLButtonElement) => void;
 }
 
@@ -28,7 +30,9 @@ export default function CanvasControl(props: CanvasControlProps): JSX.Element {
             ? "true"
             : "false"
       }
-      aria-controls={props.expanded ? props.controls : undefined}
+      aria-controls={
+        props.expanded || props.controlsAlways ? props.controls : undefined
+      }
       disabled={props.disabled ?? false}
       ref={(element: HTMLButtonElement) => props.buttonRef?.(element)}
       onClick={() => props.onClick?.()}

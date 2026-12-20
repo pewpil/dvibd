@@ -12,11 +12,34 @@ figure#stateView {
       fill: var(--ink-soft);
     }
 
-    & > g#edges > path#edge {
-      fill: none;
-      stroke: var(--ink-soft);
-      stroke-width: 1.5;
-      stroke-linejoin: round;
+    & > defs > marker > path#arrowHeadAccent {
+      fill: var(--accent);
+    }
+
+    & > g#edges > g#edgeGroup {
+      & > path#edge {
+        fill: none;
+        stroke: var(--ink-soft);
+        stroke-width: 1.5;
+        stroke-linejoin: round;
+
+        &.edgeSelected {
+          stroke: var(--accent);
+          stroke-width: 2;
+        }
+      }
+
+      & > path#edgeHit {
+        fill: none;
+        stroke: transparent;
+        stroke-width: 12;
+        pointer-events: stroke;
+        vector-effect: non-scaling-stroke;
+      }
+
+      &:hover > path#edge:not(.edgeSelected) {
+        stroke: var(--ink);
+      }
     }
 
     & > g#edgeLabels > g#edgeLabel {
@@ -24,6 +47,11 @@ figure#stateView {
         fill: var(--bg);
         stroke: var(--line);
         stroke-width: 1;
+
+        &.edgeLabelChipSelected {
+          stroke: var(--accent);
+          stroke-width: 2;
+        }
       }
 
       & > text#edgeLabelText {
@@ -56,6 +84,8 @@ figure#stateView {
     }
 
     & > g#states > g#state {
+      pointer-events: auto;
+
       /*
        * Opaque underlay so the translucent paper fill does not let edges or
        * labels show through a state.
@@ -85,6 +115,17 @@ figure#stateView {
         fill: var(--wash);
         stroke: var(--ink-soft);
         stroke-width: 1.5;
+      }
+
+      &:hover:not(.stateSelected) > rect#stateCard,
+      &:hover:not(.stateSelected) > polygon#stateChoice {
+        stroke: var(--ink);
+      }
+
+      &.stateSelected > rect#stateCard,
+      &.stateSelected > polygon#stateChoice {
+        stroke: var(--accent);
+        stroke-width: 2;
       }
 
       & > text#stateLabel {
@@ -119,6 +160,18 @@ figure#stateView {
       & > circle#markerFinalInner {
         fill: var(--accent);
       }
+
+      &.markerSelected > circle#markerSelectionRing {
+        fill: none;
+        stroke: var(--accent);
+        stroke-width: 2;
+      }
     }
+  }
+}
+
+@media (pointer: coarse) {
+  figure#stateView > svg#svg > g#edges > g#edgeGroup > path#edgeHit {
+    stroke-width: 24;
   }
 }

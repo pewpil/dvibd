@@ -22,6 +22,12 @@ export interface DiagramCanvasProps {
   onFit: () => void;
   /** Hands the scroll viewport to the owner so Fit can measure it. */
   viewportRef?: (element: HTMLDivElement) => void;
+  /** A press that ended on a node without a drag. */
+  onSelectNode?: (id: string) => void;
+  /** A press that ended on an edge hit target without a drag. */
+  onSelectEdge?: (id: string) => void;
+  /** A press that ended on the background without a drag. */
+  onClearSelection?: () => void;
 }
 
 interface PointerPosition {
@@ -41,6 +47,19 @@ interface PinchState {
   readonly zoom: number;
 }
 
+/** The element a press started on, remembered across pointer capture. */
+type PointerTarget =
+  | { readonly kind: "node"; readonly id: string }
+  | { readonly kind: "edge"; readonly id: string };
+
+interface PendingSelection {
+  readonly target: PointerTarget | null;
+  readonly x: number;
+  readonly y: number;
+  readonly pointerType: string;
+  readonly moved: boolean;
+}
+
 type ViewportPointerEvent = PointerEvent & {
   readonly currentTarget: HTMLDivElement;
 };
@@ -50,6 +69,32 @@ type ViewportKeyEvent = KeyboardEvent & {
 };
 
 const PAN_STEP: number = 32;
+
+/** A press may travel this far and still count as a click. */
+const MOUSE_SLOP: number = 5;
+const TOUCH_SLOP: number = 10;
+
+function slopFor(pointerType: string): number {
+  return pointerType === "touch" ? TOUCH_SLOP : MOUSE_SLOP;
+}
+
+/** Resolve the pressed element to a selectable node or edge, if any. */
+function targetAt(target: EventTarget | null): PointerTarget | null {
+  if (!(target instanceof Element)) {
+    return null;
+  }
+  const node: Element | null = target.closest("[data-node-id]");
+  if (node !== null) {
+    const id: string | null = node.getAttribute("data-node-id");
+    return id === null ? null : { kind: "node", id };
+  }
+  const edge: Element | null = target.closest("[data-edge-id]");
+  if (edge !== null) {
+    const id: string | null = edge.getAttribute("data-edge-id");
+    return id === null ? null : { kind: "edge", id };
+  }
+  return null;
+}
 
 /**
  * The pan and zoom viewport plus its floating toolbar, shared by every Mermaid
@@ -63,6 +108,7 @@ export default function DiagramCanvas(props: DiagramCanvasProps): JSX.Element {
   const [dragging, setDragging] = createSignal<boolean>(false);
   let drag: DragState | null = null;
   let pinch: PinchState | null = null;
+  let pending: PendingSelection | null = null;
 
   /*
    * The first view is centered across the graph so a wide diagram is visible
@@ -96,7 +142,39 @@ export default function DiagramCanvas(props: DiagramCanvasProps): JSX.Element {
     return () => element.removeEventListener("wheel", handleWheel);
   });
 
+  const dispatchSelection = (target: PointerTarget | null): void => {
+    if (target === null) {
+      props.onClearSelection?.();
+      return;
+    }
+    if (target.kind === "node") {
+      props.onSelectNode?.(target.id);
+    } else {
+      props.onSelectEdge?.(target.id);
+    }
+  };
+
+  /**
+   * A press on the viewport's own scrollbar is a scroll, not a graph click.
+   * The offset comparison is the only portable way to tell them apart.
+   */
+  const isScrollbarPress = (event: ViewportPointerEvent): boolean => {
+    const element: HTMLDivElement = event.currentTarget;
+    if (event.target !== element) {
+      return false;
+    }
+    const width: number = element.clientWidth;
+    const height: number = element.clientHeight;
+    return (
+      (width > 0 && event.offsetX >= width) ||
+      (height > 0 && event.offsetY >= height)
+    );
+  };
+
   const handlePointerDown = (event: ViewportPointerEvent): void => {
+    if (isScrollbarPress(event)) {
+      return;
+    }
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     setDragging(true);
     if (pointers.size === 1) {
@@ -107,8 +185,16 @@ export default function DiagramCanvas(props: DiagramCanvasProps): JSX.Element {
         top: event.currentTarget.scrollTop,
       };
       pinch = null;
+      pending = {
+        target: targetAt(event.target),
+        x: event.clientX,
+        y: event.clientY,
+        pointerType: event.pointerType,
+        moved: false,
+      };
     } else if (pointers.size === 2) {
       drag = null;
+      pending = null;
       const positions: PointerPosition[] = Array.from<PointerPosition>(
         pointers.values(),
       );
@@ -119,6 +205,8 @@ export default function DiagramCanvas(props: DiagramCanvasProps): JSX.Element {
         ),
         zoom: props.zoom,
       };
+    } else {
+      pending = null;
     }
     event.currentTarget.setPointerCapture(event.pointerId);
   };
@@ -128,6 +216,16 @@ export default function DiagramCanvas(props: DiagramCanvasProps): JSX.Element {
       return;
     }
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+
+    if (pending !== null && !pending.moved) {
+      const distance: number = Math.hypot(
+        event.clientX - pending.x,
+        event.clientY - pending.y,
+      );
+      if (distance > slopFor(pending.pointerType)) {
+        pending = { ...pending, moved: true };
+      }
+    }
 
     if (pointers.size >= 2 && pinch !== null) {
       const positions: PointerPosition[] = Array.from<PointerPosition>(
@@ -150,12 +248,27 @@ export default function DiagramCanvas(props: DiagramCanvasProps): JSX.Element {
   };
 
   const handlePointerEnd = (event: ViewportPointerEvent): void => {
+    const finished: PendingSelection | null = pending;
     pointers.delete(event.pointerId);
     if (pointers.size < 2) {
       pinch = null;
     }
     if (pointers.size === 0) {
       drag = null;
+      setDragging(false);
+      pending = null;
+      if (finished !== null && !finished.moved) {
+        dispatchSelection(finished.target);
+      }
+    }
+  };
+
+  const handlePointerCancel = (event: ViewportPointerEvent): void => {
+    pointers.delete(event.pointerId);
+    pending = null;
+    if (pointers.size === 0) {
+      drag = null;
+      pinch = null;
       setDragging(false);
     }
   };
@@ -197,6 +310,10 @@ export default function DiagramCanvas(props: DiagramCanvasProps): JSX.Element {
         props.onFit();
         event.preventDefault();
         break;
+      case "Escape":
+        props.onClearSelection?.();
+        event.preventDefault();
+        break;
       default:
         break;
     }
@@ -217,7 +334,7 @@ export default function DiagramCanvas(props: DiagramCanvasProps): JSX.Element {
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerEnd}
-        onPointerCancel={handlePointerEnd}
+        onPointerCancel={handlePointerCancel}
       >
         <div
           id={style.sizer}

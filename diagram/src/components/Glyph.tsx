@@ -13,7 +13,11 @@ export type GlyphName =
   | "zoom-in"
   | "zoom-out"
   | "fit"
-  | "source";
+  | "source"
+  | "navigation"
+  | "travel-in"
+  | "travel-out"
+  | "travel-self";
 
 export interface GlyphProps {
   name: GlyphName;
@@ -74,6 +78,19 @@ export default function Glyph(props: GlyphProps): JSX.Element {
         </Match>
         <Match when={props.name === "source"}>
           <path d="M9 6l-5 6 5 6M15 6l5 6-5 6" />
+        </Match>
+        <Match when={props.name === "navigation"}>
+          <rect x="3" y="4" width="18" height="16" rx="2" />
+          <path d="M15 4v16M7 9l3 3-3 3" />
+        </Match>
+        <Match when={props.name === "travel-out"}>
+          <path d="M4 12h14M13 7l5 5-5 5" />
+        </Match>
+        <Match when={props.name === "travel-in"}>
+          <path d="M20 12H6M11 7l-5 5 5 5" />
+        </Match>
+        <Match when={props.name === "travel-self"}>
+          <path d="M8 16a4 4 0 0 1 0-8h8a4 4 0 0 1 0 8h-1M14 13l3 3-3 3" />
         </Match>
       </Switch>
     </svg>

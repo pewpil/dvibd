@@ -12,6 +12,10 @@ figure#flowchart {
       fill: var(--ink-soft);
     }
 
+    & > defs > marker > path#arrowHeadAccent {
+      fill: var(--accent);
+    }
+
     & > g#groups > g#group {
       & > rect#groupFrame {
         fill: var(--wash);
@@ -28,14 +32,34 @@ figure#flowchart {
       font-weight: 600;
     }
 
-    & > g#edges > path#edge {
-      fill: none;
-      stroke: var(--ink-soft);
-      stroke-width: 1.5;
-      stroke-linejoin: round;
+    & > g#edges > g#edgeGroup {
+      & > path#edge {
+        fill: none;
+        stroke: var(--ink-soft);
+        stroke-width: 1.5;
+        stroke-linejoin: round;
 
-      &.edgeDotted {
-        stroke-dasharray: 6 4;
+        &.edgeDotted {
+          stroke-dasharray: 6 4;
+        }
+
+        &.edgeSelected {
+          stroke: var(--accent);
+          stroke-width: 2;
+        }
+      }
+
+      /* Transparent wide hit stroke; non-scaling so zoom never thins it. */
+      & > path#edgeHit {
+        fill: none;
+        stroke: transparent;
+        stroke-width: 12;
+        pointer-events: stroke;
+        vector-effect: non-scaling-stroke;
+      }
+
+      &:hover > path#edge:not(.edgeSelected) {
+        stroke: var(--ink);
       }
     }
 
@@ -44,6 +68,11 @@ figure#flowchart {
         fill: var(--bg);
         stroke: var(--line);
         stroke-width: 1;
+
+        &.edgeLabelChipSelected {
+          stroke: var(--accent);
+          stroke-width: 2;
+        }
       }
 
       & > text#edgeLabelText {
@@ -55,6 +84,8 @@ figure#flowchart {
     }
 
     & > g#nodes > g#node {
+      pointer-events: auto;
+
       /*
        * Opaque underlay so the translucent paper fill does not let group
        * washes, edges or labels show through a node.
@@ -85,6 +116,21 @@ figure#flowchart {
         stroke-width: 1.5;
       }
 
+      &:hover:not(.nodeSelected) > rect#nodeProcess,
+      &:hover:not(.nodeSelected) > polygon#nodeDecision,
+      &:hover:not(.nodeSelected) > path#nodeDatabase,
+      &:hover:not(.nodeSelected) > path#nodeDatabaseRim {
+        stroke: var(--ink);
+      }
+
+      &.nodeSelected > rect#nodeProcess,
+      &.nodeSelected > polygon#nodeDecision,
+      &.nodeSelected > path#nodeDatabase,
+      &.nodeSelected > path#nodeDatabaseRim {
+        stroke: var(--accent);
+        stroke-width: 2;
+      }
+
       & > text#nodeLabel {
         fill: var(--ink);
         font-family: var(--font-body);
@@ -92,5 +138,11 @@ figure#flowchart {
         font-weight: 500;
       }
     }
+  }
+}
+
+@media (pointer: coarse) {
+  figure#flowchart > svg#svg > g#edges > g#edgeGroup > path#edgeHit {
+    stroke-width: 24;
   }
 }

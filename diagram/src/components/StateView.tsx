@@ -10,6 +10,8 @@ import type {
 } from "../lib/state/layout";
 import type { StateMetrics } from "../lib/state/metrics";
 import { DEFAULT_STATE_METRICS } from "../lib/state/metrics";
+import { markerNodeId, stateNodeId } from "../lib/navigation/state";
+import type { GraphSelection } from "../lib/navigation/types";
 import style from "../styles/components/StateView.module.css";
 
 export interface StateViewProps {
@@ -19,6 +21,41 @@ export interface StateViewProps {
   /** Stable per-diagram key for marker and title ids. */
   slug: string;
   metrics?: StateMetrics;
+  /** Shared Navigation selection; states and markers are nodes. */
+  selection?: GraphSelection;
+}
+
+function stateSelected(
+  selection: GraphSelection | undefined,
+  id: string,
+): boolean {
+  return (
+    selection !== undefined &&
+    selection.kind === "node" &&
+    selection.id === stateNodeId(id)
+  );
+}
+
+function markerSelected(
+  selection: GraphSelection | undefined,
+  id: string,
+): boolean {
+  return (
+    selection !== undefined &&
+    selection.kind === "node" &&
+    selection.id === markerNodeId(id)
+  );
+}
+
+function transitionSelected(
+  selection: GraphSelection | undefined,
+  id: string,
+): boolean {
+  return (
+    selection !== undefined &&
+    selection.kind === "edge" &&
+    selection.id === id
+  );
 }
 
 function diamondPoints(state: StatePositionedNode): string {
@@ -82,9 +119,15 @@ function StateLabel(props: {
 function StateShape(props: {
   state: StatePositionedNode;
   metrics: StateMetrics;
+  selected: boolean;
 }): JSX.Element {
   return (
-    <g id={style.state}>
+    <g
+      id={style.state}
+      data-node-id={stateNodeId(props.state.id)}
+      data-selected={props.selected ? "true" : undefined}
+      class={{ [style.stateSelected]: props.selected }}
+    >
       <Switch>
         <Match when={props.state.kind === "choice"}>
           <polygon
@@ -124,14 +167,23 @@ function StateShape(props: {
   );
 }
 
-function MarkerShape(props: { marker: StatePositionedMarker }): JSX.Element {
+function MarkerShape(props: {
+  marker: StatePositionedMarker;
+  selected: boolean;
+}): JSX.Element {
   const cx = (): number => props.marker.x + props.marker.width / 2;
   const cy = (): number => props.marker.y + props.marker.height / 2;
   const radius = (): number =>
     Math.max(0, Math.min(props.marker.width, props.marker.height) / 2 - 1);
 
   return (
-    <g id={style.marker} aria-hidden="true">
+    <g
+      id={style.marker}
+      aria-hidden="true"
+      data-node-id={markerNodeId(props.marker.id)}
+      data-selected={props.selected ? "true" : undefined}
+      class={{ [style.markerSelected]: props.selected }}
+    >
       <Switch>
         <Match when={props.marker.kind === "start"}>
           <circle id={style.markerInitial} cx={cx()} cy={cy()} r={radius()} />
@@ -146,6 +198,14 @@ function MarkerShape(props: { marker: StatePositionedMarker }): JSX.Element {
           />
         </Match>
       </Switch>
+      <Show when={props.selected}>
+        <circle
+          id={style.markerSelectionRing}
+          cx={cx()}
+          cy={cy()}
+          r={radius() + 3}
+        />
+      </Show>
     </g>
   );
 }
@@ -153,24 +213,36 @@ function MarkerShape(props: { marker: StatePositionedMarker }): JSX.Element {
 function TransitionShape(props: {
   transition: StatePositionedTransition;
   markerId: string;
+  accentMarkerId: string;
+  selected: boolean;
 }): JSX.Element {
   return (
-    <path
-      id={style.edge}
-      d={props.transition.path}
-      marker-end={`url(#${props.markerId})`}
-    />
+    <g
+      id={style.edgeGroup}
+      data-edge-id={props.transition.id}
+      data-selected={props.selected ? "true" : undefined}
+    >
+      <path
+        id={style.edge}
+        class={{ [style.edgeSelected]: props.selected }}
+        d={props.transition.path}
+        marker-end={`url(#${props.selected ? props.accentMarkerId : props.markerId})`}
+      />
+      <path id={style.edgeHit} d={props.transition.path} />
+    </g>
   );
 }
 
 function TransitionLabel(props: {
   label: StatePositionedLabel;
   metrics: StateMetrics;
+  selected: boolean;
 }): JSX.Element {
   return (
     <g id={style.edgeLabel}>
       <rect
         id={style.edgeLabelChip}
+        class={{ [style.edgeLabelChipSelected]: props.selected }}
         x={props.label.x}
         y={props.label.y}
         width={props.label.width}
@@ -252,6 +324,7 @@ function NoteShape(props: {
 export default function StateView(props: StateViewProps): JSX.Element {
   const metrics = (): StateMetrics => props.metrics ?? DEFAULT_STATE_METRICS;
   const markerId = (): string => `state-arrow-${props.slug}`;
+  const accentMarkerId = (): string => `state-arrow-accent-${props.slug}`;
   const titleId = (): string => `state-title-${props.slug}`;
   const descriptionId = (): string => `state-desc-${props.slug}`;
 
@@ -320,6 +393,18 @@ export default function StateView(props: StateViewProps): JSX.Element {
           >
             <path id={style.arrowHead} d="M0,0 L8,3 L0,6 Z" />
           </marker>
+          <marker
+            id={accentMarkerId()}
+            viewBox="0 0 8 6"
+            refX="8"
+            refY="3"
+            markerWidth={metrics().flow.arrowLength}
+            markerHeight={metrics().flow.arrowWidth}
+            markerUnits="userSpaceOnUse"
+            orient="auto"
+          >
+            <path id={style.arrowHeadAccent} d="M0,0 L8,3 L0,6 Z" />
+          </marker>
         </defs>
         <g id={style.edges}>
           <For each={props.layout.transitions}>
@@ -327,6 +412,8 @@ export default function StateView(props: StateViewProps): JSX.Element {
               <TransitionShape
                 transition={transition}
                 markerId={markerId()}
+                accentMarkerId={accentMarkerId()}
+                selected={transitionSelected(props.selection, transition.id)}
               />
             )}
           </For>
@@ -336,7 +423,11 @@ export default function StateView(props: StateViewProps): JSX.Element {
             {(transition) => (
               <Show when={transition.label}>
                 {(label) => (
-                  <TransitionLabel label={label()} metrics={metrics()} />
+                  <TransitionLabel
+                    label={label()}
+                    metrics={metrics()}
+                    selected={transitionSelected(props.selection, transition.id)}
+                  />
                 )}
               </Show>
             )}
@@ -349,12 +440,23 @@ export default function StateView(props: StateViewProps): JSX.Element {
         </g>
         <g id={style.states}>
           <For each={props.layout.states}>
-            {(state) => <StateShape state={state} metrics={metrics()} />}
+            {(state) => (
+              <StateShape
+                state={state}
+                metrics={metrics()}
+                selected={stateSelected(props.selection, state.id)}
+              />
+            )}
           </For>
         </g>
         <g id={style.markers} aria-hidden="true">
           <For each={props.layout.markers}>
-            {(marker) => <MarkerShape marker={marker} />}
+            {(marker) => (
+              <MarkerShape
+                marker={marker}
+                selected={markerSelected(props.selection, marker.id)}
+              />
+            )}
           </For>
         </g>
       </svg>

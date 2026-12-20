@@ -1,0 +1,26 @@
+span#shapeBadge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: 1.25rem;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--wash);
+  color: var(--ink-soft);
+  font-family: var(--font-body);
+  font-size: var(--type-meta);
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+
+  &[data-kind="start"],
+  &[data-kind="end"] {
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+  }
+
+  &[data-kind="table"] {
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+  }
+}

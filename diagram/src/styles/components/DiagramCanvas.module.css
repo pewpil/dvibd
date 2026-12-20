@@ -2,11 +2,13 @@ div#diagramCanvas {
   position: relative;
   display: flex;
   flex: 1;
+  min-width: 0;
   min-height: 0;
 
   & > div#viewport {
     display: flex;
     flex: 1;
+    min-width: 0;
     min-height: 0;
     overflow: auto;
     touch-action: none;

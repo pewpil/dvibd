@@ -14,6 +14,7 @@ import type {
 } from "../lib/er/types";
 import { DEFAULT_ER_METRICS } from "../lib/er/metrics";
 import { describeErLayout } from "../lib/er/layout";
+import type { GraphSelection } from "../lib/navigation/types";
 import style from "../styles/components/ErView.module.css";
 
 export interface ErViewProps {
@@ -23,6 +24,37 @@ export interface ErViewProps {
   /** Stable per-diagram key for title and description ids. */
   slug: string;
   metrics?: ErMetrics;
+  /** Shared Navigation selection; tables are nodes, relationships edges. */
+  selection?: GraphSelection;
+}
+
+function entitySelected(
+  selection: GraphSelection | undefined,
+  id: string,
+): boolean {
+  return (
+    selection !== undefined && selection.kind === "node" && selection.id === id
+  );
+}
+
+function relationshipSelected(
+  selection: GraphSelection | undefined,
+  id: string,
+): boolean {
+  return (
+    selection !== undefined && selection.kind === "edge" && selection.id === id
+  );
+}
+
+function anchorSelected(
+  selection: GraphSelection | undefined,
+  relationshipIds: readonly string[],
+): boolean {
+  return (
+    selection !== undefined &&
+    selection.kind === "edge" &&
+    relationshipIds.includes(selection.id)
+  );
 }
 
 function segmentsPath(segments: readonly ErSegment[]): string {
@@ -151,6 +183,7 @@ function AttributeRow(props: {
 function EntityCard(props: {
   entity: ErPositionedEntity;
   metrics: ErMetrics;
+  selected: boolean;
 }): JSX.Element {
   const headerBaseline = (index: number): number =>
     props.entity.y +
@@ -159,7 +192,13 @@ function EntityCard(props: {
     index * props.metrics.headerLineHeight;
 
   return (
-    <g id={style.entity} data-entity={props.entity.id}>
+    <g
+      id={style.entity}
+      data-entity={props.entity.id}
+      data-node-id={props.entity.id}
+      data-selected={props.selected ? "true" : undefined}
+      class={{ [style.entitySelected]: props.selected }}
+    >
       <rect
         id={style.entityUnderlay}
         data-underlay="true"
@@ -210,17 +249,25 @@ function EntityCard(props: {
 
 function RelationshipShape(props: {
   relationship: ErPositionedRelationship;
+  selected: boolean;
 }): JSX.Element {
   return (
-    <path
-      id={style.relationship}
-      class={{
-        [style.relationshipDashed]:
-          props.relationship.lineStyle === "non-identifying",
-      }}
-      d={props.relationship.path}
-      data-relationship={props.relationship.id}
-    />
+    <g
+      id={style.relationshipGroup}
+      data-edge-id={props.relationship.id}
+      data-selected={props.selected ? "true" : undefined}
+    >
+      <path
+        id={style.relationship}
+        class={{
+          [style.relationshipDashed]:
+            props.relationship.lineStyle === "non-identifying",
+          [style.relationshipSelected]: props.selected,
+        }}
+        d={props.relationship.path}
+      />
+      <path id={style.relationshipHit} d={props.relationship.path} />
+    </g>
   );
 }
 
@@ -228,6 +275,7 @@ function MarkerShape(props: {
   marker: ErMarker;
   field: string;
   role: string;
+  selected: boolean;
 }): JSX.Element {
   return (
     <g
@@ -235,6 +283,8 @@ function MarkerShape(props: {
       data-kind={props.marker.kind}
       data-field={props.field}
       data-role={props.role}
+      data-selected={props.selected ? "true" : undefined}
+      class={{ [style.markerSelected]: props.selected }}
     >
       <Show when={props.marker.circle}>
         {(circle) => (
@@ -254,11 +304,13 @@ function MarkerShape(props: {
 function LabelChip(props: {
   label: ErPositionedLabel;
   metrics: ErMetrics;
+  selected: boolean;
 }): JSX.Element {
   return (
     <g id={style.relationshipLabel}>
       <rect
         id={style.labelChip}
+        class={{ [style.labelChipSelected]: props.selected }}
         x={props.label.x}
         y={props.label.y}
         width={props.label.width}
@@ -313,7 +365,13 @@ export default function ErView(props: ErViewProps): JSX.Element {
         <g id={style.relationships}>
           <For each={props.layout.relationships}>
             {(relationship) => (
-              <RelationshipShape relationship={relationship} />
+              <RelationshipShape
+                relationship={relationship}
+                selected={relationshipSelected(
+                  props.selection,
+                  relationship.id,
+                )}
+              />
             )}
           </For>
         </g>
@@ -324,6 +382,10 @@ export default function ErView(props: ErViewProps): JSX.Element {
                 marker={anchor.marker}
                 field={anchor.display}
                 role={anchor.role}
+                selected={anchorSelected(
+                  props.selection,
+                  anchor.relationshipIds,
+                )}
               />
             )}
           </For>
@@ -336,6 +398,10 @@ export default function ErView(props: ErViewProps): JSX.Element {
                   <LabelChip
                     label={label()}
                     metrics={props.metrics ?? DEFAULT_ER_METRICS}
+                    selected={relationshipSelected(
+                      props.selection,
+                      relationship.id,
+                    )}
                   />
                 )}
               </Show>
@@ -348,6 +414,7 @@ export default function ErView(props: ErViewProps): JSX.Element {
               <EntityCard
                 entity={entity}
                 metrics={props.metrics ?? DEFAULT_ER_METRICS}
+                selected={entitySelected(props.selection, entity.id)}
               />
             )}
           </For>

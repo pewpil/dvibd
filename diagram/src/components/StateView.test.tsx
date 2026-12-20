@@ -8,6 +8,8 @@ import { layoutState } from "../lib/state/layout";
 import type { StateLayout } from "../lib/state/layout";
 import { parseMermaidState } from "../lib/state/parse-mermaid";
 import type { StateDocument, StateParseResult } from "../lib/state/types";
+import { markerNodeId, stateNodeId } from "../lib/navigation/state";
+import type { GraphSelection } from "../lib/navigation/types";
 import style from "../styles/components/StateView.module.css";
 
 const SOURCE: string = [
@@ -53,9 +55,15 @@ function renderView(
   layout: StateLayout = layoutOf(),
   slug: string = "test-slug",
   title: string = "Test state diagram",
+  selection?: GraphSelection,
 ): ReturnType<typeof render> {
   return render(() => (
-    <StateView layout={layout} title={title} slug={slug} />
+    <StateView
+      layout={layout}
+      title={title}
+      slug={slug}
+      selection={selection}
+    />
   ));
 }
 
@@ -243,6 +251,61 @@ describe("StateView", () => {
         }
       }
     }
+  });
+
+  test("marks a selected state without changing its shape", () => {
+    const layout: StateLayout = layoutOf();
+    const { container } = renderView(
+      layout,
+      "selected",
+      "Selected",
+      { kind: "node", id: stateNodeId("Idle") },
+    );
+    const group: Element | null = container.querySelector(
+      `[data-node-id="${stateNodeId("Idle")}"]`,
+    );
+    expect(group).not.toBeNull();
+    expect(group?.getAttribute("data-selected")).toBe("true");
+    expect(group?.classList.contains(style.stateSelected)).toBe(true);
+  });
+
+  test("marks a selected marker with an accent ring", () => {
+    const layout: StateLayout = layoutOf();
+    const marker = layout.markers[0];
+    const { container } = renderView(
+      layout,
+      "selected",
+      "Selected",
+      { kind: "node", id: markerNodeId(marker.id) },
+    );
+    const group: Element | null = container.querySelector(
+      `[data-node-id="${markerNodeId(marker.id)}"]`,
+    );
+    expect(group?.getAttribute("data-selected")).toBe("true");
+    expect(
+      group?.querySelector(`circle[id="${style.markerSelectionRing}"]`),
+    ).not.toBeNull();
+  });
+
+  test("marks a selected transition with accent stroke and arrowhead", () => {
+    const layout: StateLayout = layoutOf();
+    const transition = layout.transitions[0];
+    const { container } = renderView(
+      layout,
+      "selected",
+      "Selected",
+      { kind: "edge", id: transition.id },
+    );
+    const group: Element | null = container.querySelector(
+      `[data-edge-id="${transition.id}"]`,
+    );
+    expect(group).not.toBeNull();
+    const path: Element | null | undefined = group?.querySelector(
+      `path[id="${style.edge}"]`,
+    );
+    expect(path?.classList.contains(style.edgeSelected)).toBe(true);
+    expect(path?.getAttribute("marker-end")).toContain("accent");
+    expect(group?.querySelector(`path[id="${style.edgeHit}"]`)).not.toBeNull();
   });
 
   test("keeps the stylesheet on tokens without raw colours", () => {

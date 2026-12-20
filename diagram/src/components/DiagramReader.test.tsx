@@ -1,8 +1,15 @@
 import { captureArtifact, expectNoDiagnostics } from "@solidjs/diagnostics";
 import { cleanup, fireEvent, render, within } from "@solidjs/testing-library";
-import { flush } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { DiagramSourceView } from "../server/diagramSource";
+import { layoutFlowchart } from "../lib/flowchart/layout";
+import { DEFAULT_FLOW_METRICS } from "../lib/flowchart/metrics";
+import { parseMermaidFlowchart } from "../lib/flowchart/parse-mermaid";
+import type { FlowLayout } from "../lib/flowchart/types";
+import { flowSelectionBox } from "../lib/navigation/boxes";
+import { centeredScroll } from "../lib/navigation/center";
+import type { GraphBox } from "../lib/navigation/types";
 import { route } from "../routes/(gui)/d/[slug]";
 import DiagramReader from "./DiagramReader";
 
@@ -967,8 +974,16 @@ describe("DiagramReader ER view", () => {
         result.getByRole("heading", { name: "No entities yet" }),
       ).toBeInTheDocument(),
     );
+    const emptyPanel: HTMLElement | null = result.container.querySelector(
+      '[data-tone="empty"]',
+    );
+    if (emptyPanel === null) {
+      throw new Error("Expected the ER empty state panel");
+    }
     expect(
-      result.getByText("Entity blocks in this ER diagram will show up here."),
+      within(emptyPanel).getByText(
+        "Entity blocks in this ER diagram will show up here.",
+      ),
     ).toBeInTheDocument();
     expect(result.queryByRole("toolbar")).toBeNull();
     expect(
@@ -1277,6 +1292,415 @@ describe("DiagramReader zoom and pan", () => {
   });
 });
 
+describe("DiagramReader navigation panel", () => {
+  function asideOf(result: ReturnType<typeof render>): HTMLElement {
+    return result.getByRole("complementary", { name: "Navigation" });
+  }
+
+  function viewportOf(result: ReturnType<typeof render>): HTMLElement {
+    const viewport: HTMLElement = result.getByLabelText(
+      `Flowchart canvas for ${CATALOG_TITLE}`,
+    );
+    Object.defineProperty(viewport, "setPointerCapture", {
+      configurable: true,
+      value: vi.fn(),
+    });
+    return viewport;
+  }
+
+  function clickOn(
+    result: ReturnType<typeof render>,
+    target: Element,
+    options: { dx?: number; dy?: number } = {},
+  ): void {
+    const viewport: HTMLElement = viewportOf(result);
+    const startX: number = 100;
+    const startY: number = 100;
+    fireEvent.pointerDown(target, {
+      pointerId: 1,
+      clientX: startX,
+      clientY: startY,
+    });
+    if (options.dx !== undefined || options.dy !== undefined) {
+      fireEvent.pointerMove(viewport, {
+        pointerId: 1,
+        clientX: startX + (options.dx ?? 0),
+        clientY: startY + (options.dy ?? 0),
+      });
+    }
+    fireEvent.pointerUp(target, {
+      pointerId: 1,
+      clientX: startX + (options.dx ?? 0),
+      clientY: startY + (options.dy ?? 0),
+    });
+    flush();
+  }
+
+  test("renders the Navigation panel for flowchart, state, and ER readers", async () => {
+    const flow: ReturnType<typeof render> = renderedReader();
+    await vi.waitFor(() =>
+      expect(flow.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    expect(asideOf(flow)).toBeInTheDocument();
+    expect(
+      within(asideOf(flow)).getByText(
+        "Select a node or edge to preview it here.",
+      ),
+    ).toBeInTheDocument();
+    cleanup();
+
+    const state: ReturnType<typeof render> = renderedStateReader();
+    await vi.waitFor(() =>
+      expect(state.getByRole("img", { name: STATE_TITLE })).toBeInTheDocument(),
+    );
+    expect(
+      within(asideOf(state)).getByText(
+        "Select a state or transition to preview it here.",
+      ),
+    ).toBeInTheDocument();
+    cleanup();
+
+    const er: ReturnType<typeof render> = renderedErReader();
+    await vi.waitFor(() =>
+      expect(er.getByRole("img", { name: ER_TITLE })).toBeInTheDocument(),
+    );
+    expect(
+      within(asideOf(er)).getByText(
+        "Select a table or relationship to preview it here.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  test("has no Navigation panel or toggle for architecture and sequence readers", async () => {
+    const architecture: ReturnType<typeof render> = renderedArchitectureReader();
+    await vi.waitFor(() =>
+      expect(
+        architecture.getByRole("img", { name: ARCH_TITLE }),
+      ).toBeInTheDocument(),
+    );
+    expect(
+      architecture.queryByRole("button", { name: /navigation/i }),
+    ).toBeNull();
+    expect(
+      architecture.queryByRole("complementary", { name: "Navigation" }),
+    ).toBeNull();
+    cleanup();
+
+    const sequence: ReturnType<typeof render> = renderedSequenceReader();
+    await vi.waitFor(() =>
+      expect(
+        sequence.getByRole("img", { name: SEQ_TITLE }),
+      ).toBeInTheDocument(),
+    );
+    expect(
+      sequence.queryByRole("button", { name: /navigation/i }),
+    ).toBeNull();
+    expect(
+      sequence.queryByRole("complementary", { name: "Navigation" }),
+    ).toBeNull();
+  });
+
+  test("clicking a node selects it without scrolling the canvas", async () => {
+    const result: ReturnType<typeof render> = renderedReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    const viewport: HTMLElement = viewportOf(result);
+    const before: number = viewport.scrollLeft;
+    const node: Element = result.container.querySelector(
+      '[data-node-id="A"]',
+    ) as Element;
+
+    clickOn(result, node);
+
+    expect(node.getAttribute("data-selected")).toBe("true");
+    expect(
+      within(asideOf(result)).getByRole("button", { name: /^Outgoing, Done/ }),
+    ).toBeInTheDocument();
+    expect(viewport.scrollLeft).toBe(before);
+  });
+
+  test("clicking an edge selects it and shows the edge preview", async () => {
+    const result: ReturnType<typeof render> = renderedReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    const edge: Element = result.container.querySelector(
+      "[data-edge-id]",
+    ) as Element;
+
+    clickOn(result, edge);
+
+    expect(edge.getAttribute("data-selected")).toBe("true");
+    expect(within(asideOf(result)).getByText("Endpoints")).toBeInTheDocument();
+    expect(
+      within(asideOf(result)).getByRole("button", { name: "From Start" }),
+    ).toBeInTheDocument();
+  });
+
+  test("clicking a connection row re-roots the selection and centres it", async () => {
+    const result: ReturnType<typeof render> = renderedReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    const viewport: HTMLElement = viewportOf(result);
+    stubViewport(viewport, 300, 200, 2000, 1000);
+
+    clickOn(
+      result,
+      result.container.querySelector('[data-node-id="A"]') as Element,
+    );
+    fireEvent.click(
+      within(asideOf(result)).getByRole("button", {
+        name: /^Outgoing, Done/,
+      }),
+    );
+    flush();
+
+    const parsed = parseMermaidFlowchart(VALID_SOURCE);
+    if (parsed.document === null) {
+      throw new Error("Expected a parsed flowchart");
+    }
+    const layout: FlowLayout = layoutFlowchart(
+      parsed.document,
+      DEFAULT_FLOW_METRICS,
+    );
+    const box: GraphBox | null = flowSelectionBox(layout, {
+      kind: "node",
+      id: "B",
+    });
+    if (box === null) {
+      throw new Error("Expected a box for node B");
+    }
+    const expected = centeredScroll(box, 1, viewport);
+    expect(viewport.scrollLeft).toBeCloseTo(expected.left, 6);
+    expect(viewport.scrollTop).toBeCloseTo(expected.top, 6);
+    expect(
+      result.container
+        .querySelector('[data-node-id="B"]')
+        ?.getAttribute("data-selected"),
+    ).toBe("true");
+  });
+
+  test("clicking the background clears the selection", async () => {
+    const result: ReturnType<typeof render> = renderedReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    clickOn(
+      result,
+      result.container.querySelector('[data-node-id="A"]') as Element,
+    );
+    expect(
+      within(asideOf(result)).getByText("Preview"),
+    ).toBeInTheDocument();
+
+    clickOn(result, viewportOf(result));
+
+    expect(
+      within(asideOf(result)).getByText(
+        "Select a node or edge to preview it here.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(asideOf(result)).queryByText("Preview")).toBeNull();
+  });
+
+  test("a drag beyond slop does not select", async () => {
+    const result: ReturnType<typeof render> = renderedReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    clickOn(
+      result,
+      result.container.querySelector('[data-node-id="A"]') as Element,
+      { dx: 30 },
+    );
+    expect(
+      within(asideOf(result)).queryByText("Preview"),
+    ).toBeNull();
+  });
+
+  test("a multi-pointer gesture does not select", async () => {
+    const result: ReturnType<typeof render> = renderedReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    const viewport: HTMLElement = viewportOf(result);
+    const node: Element = result.container.querySelector(
+      '[data-node-id="A"]',
+    ) as Element;
+    fireEvent.pointerDown(node, { pointerId: 1, clientX: 100, clientY: 100 });
+    fireEvent.pointerDown(viewport, { pointerId: 2, clientX: 140, clientY: 100 });
+    fireEvent.pointerMove(viewport, { pointerId: 2, clientX: 180, clientY: 100 });
+    fireEvent.pointerUp(viewport, { pointerId: 2, clientX: 180, clientY: 100 });
+    fireEvent.pointerUp(node, { pointerId: 1, clientX: 100, clientY: 100 });
+    flush();
+    expect(
+      within(asideOf(result)).queryByText("Preview"),
+    ).toBeNull();
+  });
+
+  test("pointer cancel does not select", async () => {
+    const result: ReturnType<typeof render> = renderedReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    const viewport: HTMLElement = viewportOf(result);
+    const node: Element = result.container.querySelector(
+      '[data-node-id="A"]',
+    ) as Element;
+    fireEvent.pointerDown(node, { pointerId: 1, clientX: 100, clientY: 100 });
+    fireEvent.pointerCancel(viewport, { pointerId: 1 });
+    fireEvent.pointerUp(viewport, { pointerId: 1, clientX: 100, clientY: 100 });
+    flush();
+    expect(
+      within(asideOf(result)).queryByText("Preview"),
+    ).toBeNull();
+  });
+
+  test("Escape on the canvas clears the selection", async () => {
+    const result: ReturnType<typeof render> = renderedReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    clickOn(
+      result,
+      result.container.querySelector('[data-node-id="A"]') as Element,
+    );
+    fireEvent.keyDown(viewportOf(result), { key: "Escape" });
+    flush();
+    expect(
+      within(asideOf(result)).queryByText("Preview"),
+    ).toBeNull();
+  });
+
+  test("the source view hides the panel and keeps the selection", async () => {
+    const result: ReturnType<typeof render> = renderedReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    clickOn(
+      result,
+      result.container.querySelector('[data-node-id="A"]') as Element,
+    );
+
+    fireEvent.click(result.getByRole("button", { name: "Show source" }));
+    flush();
+    expect(
+      result.queryByRole("complementary", { name: "Navigation" }),
+    ).toBeNull();
+    expect(
+      result.queryByRole("button", { name: /navigation/i }),
+    ).toBeNull();
+
+    fireEvent.click(result.getAllByRole("button", { name: "Hide source" })[0]);
+    flush();
+    expect(
+      within(asideOf(result)).getByRole("button", { name: /^Outgoing, Done/ }),
+    ).toBeInTheDocument();
+  });
+
+  test("the header toggle opens a trapped drawer and Escape returns focus", async () => {
+    const result: ReturnType<typeof render> = renderedReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    const toggle: HTMLElement = result.getByRole("button", {
+      name: "Show navigation",
+    });
+    fireEvent.click(toggle);
+    flush();
+
+    expect(toggle).toHaveAccessibleName("Hide navigation");
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const dialog: HTMLElement = result.getByRole("dialog", {
+      name: "Navigation",
+    });
+    const close: HTMLElement = within(dialog).getByRole("button", {
+      name: "Close navigation",
+    });
+    expect(document.activeElement).toBe(close);
+    expect(document.body.style.overflow).toBe("hidden");
+
+    const focusable: readonly HTMLElement[] = Array.from(
+      dialog.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+      ),
+    );
+    expect(focusable.length).toBeGreaterThan(1);
+    fireEvent.keyDown(close, { key: "Tab", shiftKey: true });
+    const last: HTMLElement = document.activeElement as HTMLElement;
+    expect(last).not.toBe(close);
+    expect(dialog.contains(last)).toBe(true);
+    fireEvent.keyDown(last, { key: "Tab" });
+    expect(document.activeElement).toBe(close);
+
+    fireEvent.keyDown(close, { key: "Escape" });
+    flush();
+    expect(result.queryByRole("dialog", { name: "Navigation" })).toBeNull();
+    expect(toggle).toHaveAccessibleName("Show navigation");
+    expect(document.activeElement).toBe(toggle);
+    expect(document.body.style.overflow).toBe("");
+  });
+
+  test("a new slug resets the selection", async () => {
+    const [slug, setSlug] = createSignal<string>(SLUG);
+    queueSource({ status: "ok", slug: SLUG, source: VALID_SOURCE });
+    queueSource({ status: "ok", slug: STATE_SLUG, source: STATE_SOURCE });
+    const result: ReturnType<typeof render> = render(() => (
+      <DiagramReader slug={slug()} />
+    ));
+    flush();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    clickOn(
+      result,
+      result.container.querySelector('[data-node-id="A"]') as Element,
+    );
+    expect(
+      within(asideOf(result)).getByText("Preview"),
+    ).toBeInTheDocument();
+
+    setSlug(STATE_SLUG);
+    flush();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: STATE_TITLE })).toBeInTheDocument(),
+    );
+    expect(
+      within(asideOf(result)).getByText(
+        "Select a state or transition to preview it here.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(asideOf(result)).queryByText("Preview")).toBeNull();
+  });
+
+  test("selecting from the panel produces no reactive diagnostics", async () => {
+    const { artifact } = await captureArtifact(
+      async (): Promise<void> => {
+        const result: ReturnType<typeof render> = renderedReader();
+        await vi.waitFor(() =>
+          expect(
+            result.getByRole("img", { name: CATALOG_TITLE }),
+          ).toBeInTheDocument(),
+        );
+        clickOn(
+          result,
+          result.container.querySelector('[data-node-id="A"]') as Element,
+        );
+        fireEvent.click(
+          within(asideOf(result)).getByRole("button", {
+            name: /^Outgoing, Done/,
+          }),
+        );
+        flush();
+      },
+      { scenario: "reader-navigation", attribution: false },
+    );
+    expectNoDiagnostics(artifact);
+  });
+});
+
 describe("DiagramReader reactivity", () => {
   test("opening the source view produces no reactive diagnostics", async () => {
     const { artifact } = await captureArtifact(
@@ -1380,5 +1804,23 @@ function stubViewportSize(
   Object.defineProperty(element, "clientHeight", {
     configurable: true,
     value: height,
+  });
+}
+
+function stubViewport(
+  element: HTMLElement,
+  width: number,
+  height: number,
+  scrollWidth: number,
+  scrollHeight: number,
+): void {
+  stubViewportSize(element, width, height);
+  Object.defineProperty(element, "scrollWidth", {
+    configurable: true,
+    value: scrollWidth,
+  });
+  Object.defineProperty(element, "scrollHeight", {
+    configurable: true,
+    value: scrollHeight,
   });
 }

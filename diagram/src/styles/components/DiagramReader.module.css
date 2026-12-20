@@ -34,6 +34,28 @@ main#readerFrame {
       }
     }
 
+    /* Canvas plus the persistent Navigation aside at 75em and up. */
+    & > div#graphStage {
+      display: flex;
+      flex: 1;
+      min-width: 0;
+      min-height: 0;
+
+      & > div#stateSlot {
+        display: grid;
+        flex: 1;
+        place-items: center;
+        min-height: 0;
+        padding: var(--space-4) var(--space-4) 3.5rem;
+        overflow: auto;
+
+        & > div#panelWidth {
+          width: 18rem;
+          max-width: 100%;
+        }
+      }
+    }
+
     & > div#loadingBlock {
       display: flex;
       flex: 1;

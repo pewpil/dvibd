@@ -1,0 +1,29 @@
+svg#erEdgeGlyph {
+  display: block;
+  flex: none;
+  width: 4rem;
+  height: 1rem;
+  overflow: visible;
+
+  & > g > line#edgeLine {
+    stroke: var(--ink-soft);
+    stroke-width: 1.5;
+  }
+
+  & > g > line,
+  & > g > path {
+    stroke: var(--ink-soft);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+  }
+
+  & > g > circle {
+    fill: var(--bg);
+    stroke: var(--ink-soft);
+    stroke-width: 1.5;
+  }
+
+  &.dashed > g > line#edgeLine {
+    stroke-dasharray: 4 3;
+  }
+}

@@ -16,6 +16,13 @@ export interface ReaderHeaderProps {
   /** DOM id of the source region controlled by the Source toggle. */
   sourceRegionId: string;
   sourceButtonRef?: (element: HTMLButtonElement) => void;
+  /** True when the current graph has a Navigation panel below 75em. */
+  navigationEnabled?: boolean;
+  navigationOpen?: boolean;
+  onToggleNavigation?: () => void;
+  /** DOM id of the drawer dialog controlled by the navigation toggle. */
+  navigationRegionId?: string;
+  navigationButtonRef?: (element: HTMLButtonElement) => void;
 }
 
 /**
@@ -37,6 +44,19 @@ export default function ReaderHeader(props: ReaderHeaderProps): JSX.Element {
         </div>
       </div>
       <div id={style.headerActions}>
+        <Show when={props.navigationEnabled}>
+          <span id={style.navigationToggle}>
+            <CanvasControl
+              icon="navigation"
+              label={props.navigationOpen ? "Hide navigation" : "Show navigation"}
+              expanded={props.navigationOpen ?? false}
+              controls={props.navigationRegionId}
+              controlsAlways={true}
+              onClick={props.onToggleNavigation}
+              buttonRef={props.navigationButtonRef}
+            />
+          </span>
+        </Show>
         <CanvasControl
           icon="source"
           label={props.sourceOpen ? "Hide source" : "Show source"}
