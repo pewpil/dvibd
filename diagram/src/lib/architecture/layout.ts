@@ -881,6 +881,17 @@ export function layoutArchitecture(
       Math.min(columns, count, metrics.maxColumns),
     );
 
+    /*
+     * Portrait groups: a group reads as a tall block, so never keep more
+     * columns than rows. Row hints are best effort; a hint longer than the
+     * portrait column count is dropped by alignRows below.
+     */
+    let rows: number = Math.ceil(count / columns);
+    while (columns > 1 && columns > rows) {
+      columns -= 1;
+      rows = Math.ceil(count / columns);
+    }
+
     const locked: Set<string> = new Set<string>();
     for (const hint of arrangement.rowHints) {
       for (const member of hint) {
@@ -896,7 +907,6 @@ export function layoutArchitecture(
     );
     order = alignRows(order, arrangement.rowHints, columns);
 
-    const rows: number = Math.ceil(count / columns);
     const zeroes = (length: number): number[] => {
       const values: number[] = [];
       for (let i: number = 0; i < length; i += 1) {

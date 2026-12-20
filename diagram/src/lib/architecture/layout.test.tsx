@@ -309,6 +309,23 @@ function firstHoppedEdge(
   return found;
 }
 
+interface GridShape {
+  readonly columns: number;
+  readonly rows: number;
+}
+
+/** The grid shape of a group, read from its children's distinct x and y. */
+function groupGrid(layout: ArchitectureLayout, groupId: string): GridShape {
+  const children: readonly Frame[] = childrenOfGroup(layout, groupAt(layout, groupId));
+  const xs: ReadonlySet<number> = new Set<number>(
+    children.map((child: Frame): number => Math.round(child.x)),
+  );
+  const ys: ReadonlySet<number> = new Set<number>(
+    children.map((child: Frame): number => Math.round(child.y)),
+  );
+  return { columns: xs.size, rows: ys.size };
+}
+
 function expectOrthogonal(edge: ArchitecturePositionedEdge): void {
   expect(edge.points.length).toBeGreaterThanOrEqual(2);
   for (let i: number = 1; i < edge.points.length; i += 1) {
@@ -710,18 +727,24 @@ describe("layoutArchitecture ordering", () => {
         "  group g(cloud)[G]",
         "  service a(server)[A] in g",
         "  service b(server)[B] in g",
+        "  service c(server)[C] in g",
+        "  service d(server)[D] in g",
         "  a:R -- L:b",
       ].join("\n"),
     );
+    // Four children make a 2 x 2 portrait grid, so a and b share the first row.
+    expect(serviceAt(layout, "a").y).toBeCloseTo(serviceAt(layout, "b").y, 3);
     expect(serviceAt(layout, "a").x).toBeLessThan(serviceAt(layout, "b").x);
   });
 
-  test("puts align row members on one row", () => {
-    const layout: ArchitectureLayout = layoutOf(
-      "architecture-beta\n  service a(server)[A]\n  service b(server)[B]\n  service c(server)[C]\n  align row a b c\n",
-    );
+  test("keeps align row members on one row when the portrait grid allows it", () => {
+    const lines: string[] = ["architecture-beta", "  group g(cloud)[G]"];
+    for (const id of ["a", "b", "c", "d", "e", "f"]) {
+      lines.push(`  service ${id}(server)[Service ${id}] in g`);
+    }
+    lines.push("  align row a b");
+    const layout: ArchitectureLayout = layoutOf(lines.join("\n"));
     expect(serviceAt(layout, "a").y).toBeCloseTo(serviceAt(layout, "b").y, 3);
-    expect(serviceAt(layout, "b").y).toBeCloseTo(serviceAt(layout, "c").y, 3);
   });
 
   test("puts align column members in one column", () => {
@@ -744,6 +767,24 @@ describe("layoutArchitecture ordering", () => {
 });
 
 describe("layoutArchitecture sizing", () => {
+  test("orients every group grid to portrait: columns <= rows", () => {
+    const cases: readonly (readonly [number, GridShape])[] = [
+      [3, { columns: 2, rows: 2 }],
+      [5, { columns: 2, rows: 3 }],
+      [10, { columns: 3, rows: 4 }],
+    ];
+    for (const [count, expected] of cases) {
+      const lines: string[] = ["architecture-beta", "  group g(cloud)[G]"];
+      for (let i: number = 0; i < count; i += 1) {
+        lines.push(`  service s${i}(server)[Service ${i}] in g`);
+      }
+      const layout: ArchitectureLayout = layoutOf(lines.join("\n"));
+      const grid: GridShape = groupGrid(layout, "g");
+      expect(grid.columns).toBeLessThanOrEqual(grid.rows);
+      expect(grid).toEqual(expected);
+    }
+  });
+
   test("wraps a long label and never exceeds the maximum card width", () => {
     const layout: ArchitectureLayout = layoutOf(
       "architecture-beta\n  service a(server)[A very long service label that must wrap across several lines in the card]\n",
@@ -866,6 +907,12 @@ const CROSSING_SOURCE: string = [
   "  junction j in g",
   "  service b(server)[B service with a long wrapping label] in g",
   "  service c(server)[C] in g",
+  "  service d(server)[D] in g",
+  "  service e(server)[E] in g",
+  "  service f(server)[F] in g",
+  "  service h(server)[H] in g",
+  "  service i(server)[I] in g",
+  "  service k(server)[K] in g",
   "  align row a j b",
   "  a:R -- L:b",
   "  j:B -- T:c",
@@ -1005,6 +1052,10 @@ describe("layoutArchitecture on the local system-topology source", () => {
         DEFAULT_ARCHITECTURE_METRICS.groupGap,
       );
       expectNoTitleBandCrossings(layout);
+      for (const group of layout.groups) {
+        const grid: GridShape = groupGrid(layout, group.id);
+        expect(grid.columns).toBeLessThanOrEqual(grid.rows);
+      }
       const hopCount: number = layout.edges.reduce(
         (total: number, edge: ArchitecturePositionedEdge): number =>
           total + (edge.hops?.length ?? 0),
