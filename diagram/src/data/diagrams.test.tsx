@@ -82,12 +82,16 @@ describe("diagram catalog", () => {
     expect(entry("shared-data-model").typeLabel).toBe("ER diagram");
   });
 
-  test("marks only implemented renderers as readable", () => {
-    expect(READABLE_TYPES.has("flowchart")).toBe(true);
-    expect(READABLE_TYPES.has("architecture-beta")).toBe(true);
-    expect(READABLE_TYPES.has("sequenceDiagram")).toBe(true);
-    expect(READABLE_TYPES.has("stateDiagram-v2")).toBe(true);
-    expect(READABLE_TYPES.has("erDiagram")).toBe(false);
+  test("marks every catalog Mermaid type as readable", () => {
+    for (const type of [
+      "flowchart",
+      "architecture-beta",
+      "sequenceDiagram",
+      "stateDiagram-v2",
+      "erDiagram",
+    ] as const) {
+      expect(READABLE_TYPES.has(type)).toBe(true);
+    }
 
     expect(isReadableEntry(entry("system-topology"))).toBe(true);
     expect(isReadableEntry(entry("verification-workflow"))).toBe(true);
@@ -99,7 +103,10 @@ describe("diagram catalog", () => {
       expect(isReadableEntry(entry(slug))).toBe(true);
     }
     expect(isReadableEntry(entry("message-realtime-sse"))).toBe(true);
-    expect(isReadableEntry(entry("shared-data-model"))).toBe(false);
+    expect(isReadableEntry(entry("shared-data-model"))).toBe(true);
+    for (const diagram of DIAGRAMS) {
+      expect(isReadableEntry(diagram), diagram.slug).toBe(true);
+    }
   });
 
   test("includes the diagram app entries and the retitled topology", () => {

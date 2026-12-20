@@ -1,0 +1,148 @@
+figure#er {
+  display: block;
+  margin: 0;
+  /* The canvas owns pointer interaction; the drawing never intercepts it. */
+  pointer-events: none;
+
+  & > svg#svg {
+    display: block;
+    overflow: visible;
+
+    & > g#relationships > path#relationship {
+      fill: none;
+      stroke: var(--ink-soft);
+      stroke-width: 1.5;
+      stroke-linejoin: round;
+
+      &.relationshipDashed {
+        stroke-dasharray: 6 4;
+      }
+    }
+
+    & > g#markers > g#marker {
+      & > path#markerLines {
+        fill: none;
+        stroke: var(--ink-soft);
+        stroke-width: 1.5;
+        stroke-linecap: round;
+      }
+
+      & > circle#markerCircle {
+        fill: var(--bg);
+        stroke: var(--ink-soft);
+        stroke-width: 1.5;
+      }
+    }
+
+    & > g#relationshipLabels > g#relationshipLabel {
+      & > rect#labelChip {
+        fill: var(--bg);
+        stroke: var(--line);
+        stroke-width: 1;
+      }
+
+      & > text#labelText {
+        fill: var(--ink-soft);
+        font-family: var(--font-body);
+        font-size: 12px;
+        font-weight: 500;
+      }
+    }
+
+    & > g#entities > g#entity {
+      /*
+       * Opaque underlay so the translucent paper fill does not let
+       * relationship lines, markers or labels show through a card.
+       */
+      & > rect#entityUnderlay {
+        fill: var(--bg);
+        stroke: none;
+      }
+
+      & > rect#entitySurface {
+        fill: var(--surface-strong);
+        stroke: var(--ink-soft);
+        stroke-width: 1.5;
+      }
+
+      & > text#entityName {
+        fill: var(--ink);
+        font-family: var(--font-heading);
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      & > line#entityDivider {
+        stroke: var(--line);
+        stroke-width: 1;
+      }
+
+      & > g#attributeRow {
+        & > text#attributeName {
+          fill: var(--ink);
+          font-family: var(--font-body);
+          font-size: 12px;
+          font-weight: 500;
+        }
+
+        & > text#attributeType {
+          fill: var(--ink-soft);
+          font-family: var(--font-body);
+          font-size: 12px;
+          font-weight: 400;
+        }
+
+        & > text#attributeComment {
+          fill: var(--ink-soft);
+          font-family: var(--font-body);
+          font-size: 12px;
+          font-weight: 400;
+        }
+
+        & > g#keyBadge {
+          & > rect#keyBadgeBox {
+            stroke: none;
+          }
+
+          & > text#keyBadgeText {
+            font-family: var(--font-body);
+            font-size: 12px;
+            font-weight: 600;
+          }
+
+          &.keyPk {
+            & > rect#keyBadgeBox {
+              fill: var(--accent-soft);
+            }
+
+            & > text#keyBadgeText {
+              fill: var(--accent-strong);
+            }
+          }
+
+          &.keyFk {
+            & > rect#keyBadgeBox {
+              fill: var(--wash);
+            }
+
+            & > text#keyBadgeText {
+              fill: var(--ink-soft);
+            }
+          }
+
+          &.keyUk {
+            & > rect#keyBadgeBox {
+              fill: transparent;
+              stroke: var(--line-strong);
+              stroke-width: 1;
+            }
+
+            & > text#keyBadgeText {
+              fill: var(--ink-soft);
+            }
+          }
+        }
+      }
+    }
+  }
+}

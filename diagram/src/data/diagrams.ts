@@ -65,14 +65,15 @@ export const MERMAID_TYPE_LABELS: Record<MermaidDiagramType, string> = {
 };
 
 /**
- * The Mermaid types the reader can draw today. Add a type here when its
- * renderer lands; every other row stays inert in the library.
+ * The Mermaid types the reader can draw today. Every Mermaid type in the
+ * catalog is readable; add a type here when its renderer lands.
  */
 export const READABLE_TYPES: ReadonlySet<string> = new Set<string>([
   "flowchart",
   "architecture-beta",
   "sequenceDiagram",
   "stateDiagram-v2",
+  "erDiagram",
 ]);
 
 /** Whether the reader has a renderer for this entry's Mermaid type. */

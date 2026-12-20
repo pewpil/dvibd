@@ -26,6 +26,14 @@ import type {
   ArchitectureLayout,
   ArchitectureParseResult,
 } from "../lib/architecture/types";
+import { isErEmpty, layoutEr } from "../lib/er/layout";
+import { DEFAULT_ER_METRICS } from "../lib/er/metrics";
+import { parseMermaidEr } from "../lib/er/parse-mermaid";
+import type {
+  ErIssue,
+  ErLayout,
+  ErParseResult,
+} from "../lib/er/types";
 import { layoutFlowchart } from "../lib/flowchart/layout";
 import { DEFAULT_FLOW_METRICS } from "../lib/flowchart/metrics";
 import { parseMermaidFlowchart } from "../lib/flowchart/parse-mermaid";
@@ -52,6 +60,7 @@ import type {
 } from "../lib/state/types";
 import ArchitectureView from "./ArchitectureView";
 import DiagramCanvas from "./DiagramCanvas";
+import ErView from "./ErView";
 import FlowchartView from "./FlowchartView";
 import ReaderHeader from "./ReaderHeader";
 import SequenceView from "./SequenceView";
@@ -79,7 +88,7 @@ interface EmptyStateCopy {
 /**
  * One parsed and laid-out Mermaid graph. `renderContent` builds the renderer's
  * SVG on demand, so the reader stays generic over flowchart, architecture,
- * sequence, state, and later renderers instead of branching on the type in
+ * sequence, state, ER, and later renderers instead of branching on the type in
  * its JSX.
  */
 interface GraphRender {
@@ -256,6 +265,36 @@ function parseGraph(entry: DiagramEntry, source: string): GraphRender | null {
         ),
       };
     }
+    case "erDiagram": {
+      const result: ErParseResult = parseMermaidEr(source);
+      if (result.document === null) {
+        return null;
+      }
+      const failed: boolean = result.issues.some(
+        (issue: ErIssue): boolean => issue.severity === "error",
+      );
+      if (failed) {
+        return null;
+      }
+      const layout: ErLayout = layoutEr(result.document, DEFAULT_ER_METRICS);
+      const title: string = result.document.title ?? entry.title;
+      const empty: boolean = isErEmpty(layout);
+      return {
+        title,
+        width: layout.width,
+        height: layout.height,
+        canvasNoun: "ER diagram",
+        emptyState: empty
+          ? {
+              title: "No entities yet",
+              body: "Entity blocks in this ER diagram will show up here.",
+            }
+          : null,
+        renderContent: (): JSX.Element => (
+          <ErView layout={layout} title={title} slug={entry.slug} />
+        ),
+      };
+    }
     default:
       return null;
   }
@@ -402,8 +441,8 @@ interface MermaidGraphReaderProps {
 /**
  * The shared Mermaid graph reader: parse, lay out, and draw one source with its
  * pan/zoom canvas, toolbar, source view, and empty state. Flowchart,
- * architecture, sequence, and state only differ by the `parseGraph` branch;
- * later renderers add one branch each and reuse this whole surface.
+ * architecture, sequence, state, and ER only differ by the `parseGraph`
+ * branch; later renderers add one branch each and reuse this whole surface.
  */
 function MermaidGraphReader(props: MermaidGraphReaderProps): JSX.Element {
   const [zoom, setZoom] = createSignal<number>(1);

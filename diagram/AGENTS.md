@@ -115,9 +115,9 @@ Also:
   `../docs/diagrams`), for the local source reader. Session and database values
   arrive with persistence; do not add them speculatively.
 - Scope: the menu (`/`) and the Mermaid reader (`/d/:slug`) are implemented,
-  with flowchart, architecture, sequence, and state renderers sharing one
-  reader and canvas. The ER renderer, the create/editor, and the 404 page are
-  pending. The app is Mermaid-only: Archify diagrams are not part of it.
+  with flowchart, architecture, sequence, state, and ER renderers sharing one
+  reader and canvas. The create/editor and the 404 page are pending. The app is
+  Mermaid-only: Archify diagrams are not part of it.
 - Reader source access: `getDiagramSource` (`src/server/diagramSource.ts`)
   validates the slug with Zod, checks the static catalog, then
   `readMermaidSource` (`src/server/localSource.ts`) reads only

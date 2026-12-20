@@ -158,8 +158,7 @@ describe("LibraryPanel default menu", () => {
         name: /System topology for dvibd, social, message, and diagram/,
       }),
     ).toHaveAttribute("href", "/d/system-topology");
-    // The architecture entry, three flowcharts, and the sequence entry are all
-    // readable now; only unreadable types stay inert.
+    // Every type in this category has a renderer now, so every row is a link.
     expect(within(region).getAllByRole("link")).toHaveLength(
       FIRST_CATEGORY_ROWS.length,
     );
@@ -173,7 +172,7 @@ describe("LibraryPanel default menu", () => {
     );
   });
 
-  test("links every sequence and state row and keeps the ER row inert", () => {
+  test("links every sequence, state, and ER row", () => {
     const { getByRole } = renderSidebar();
 
     const expand = (category: string): HTMLElement => {
@@ -187,7 +186,7 @@ describe("LibraryPanel default menu", () => {
       return controlledRegion(header);
     };
 
-    for (const type of ["sequenceDiagram", "stateDiagram-v2"] as const) {
+    for (const type of ["sequenceDiagram", "stateDiagram-v2", "erDiagram"] as const) {
       const entries: readonly DiagramEntry[] = DIAGRAMS.filter(
         (diagram: DiagramEntry): boolean => diagram.type === type,
       );
@@ -219,32 +218,40 @@ describe("LibraryPanel default menu", () => {
       ).getByRole("link"),
     ).toHaveAttribute("href", "/d/message-realtime-sse");
 
-    // ER is the only catalog type without a renderer: its row stays inert.
     const erRegion: HTMLElement = expand("Data and database");
     const erRow: HTMLElement = rowFor(
       erRegion,
       "Shared 23-model Prisma data model",
     );
-    expect(within(erRow).queryByRole("link")).toBeNull();
-    expect(within(erRow).queryByRole("button")).toBeNull();
+    expect(within(erRow).getByRole("link")).toHaveAttribute(
+      "href",
+      "/d/shared-data-model",
+    );
   });
 
-  test("keeps an unreadable Mermaid row inert", () => {
+  test("links every Mermaid row in the catalog", () => {
     const { getByRole } = renderSidebar();
-    fireEvent.click(getByRole("button", { name: /Data and database/ }));
-    flush();
-    const region: HTMLElement = controlledRegion(
-      getByRole("button", { name: /Data and database/ }),
-    );
+    const expand = (category: string): HTMLElement => {
+      const header: HTMLElement = getByRole("button", {
+        name: new RegExp(category),
+      });
+      if (header.getAttribute("aria-expanded") !== "true") {
+        fireEvent.click(header);
+        flush();
+      }
+      return controlledRegion(header);
+    };
 
-    const erRow: HTMLElement = rowFor(region, "Shared 23-model Prisma data model");
-    expect(within(erRow).queryByRole("link")).toBeNull();
-    expect(within(erRow).queryByRole("button")).toBeNull();
-    expect(
-      within(region).getByRole("link", {
-        name: /Database development and migration workflow/,
-      }),
-    ).toHaveAttribute("href", "/d/database-migration-workflow");
+    const seen: Set<string> = new Set<string>();
+    for (const diagram of DIAGRAMS) {
+      const region: HTMLElement = expand(diagram.category ?? "");
+      const link: HTMLElement = within(rowFor(region, diagram.title)).getByRole(
+        "link",
+      );
+      expect(link).toHaveAttribute("href", `/d/${diagram.slug}`);
+      seen.add(diagram.slug);
+    }
+    expect(seen.size).toBe(18);
   });
 
   test("marks the selected diagram row with aria-current", () => {

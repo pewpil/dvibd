@@ -1,0 +1,301 @@
+import { existsSync, readFileSync } from "node:fs";
+import { captureArtifact, expectNoDiagnostics } from "@solidjs/diagnostics";
+import { cleanup, render } from "@solidjs/testing-library";
+import { flush } from "solid-js";
+import { afterEach, describe, expect, test } from "vitest";
+import ErView from "./ErView";
+import { layoutEr } from "../lib/er/layout";
+import { DEFAULT_ER_METRICS } from "../lib/er/metrics";
+import { parseMermaidEr } from "../lib/er/parse-mermaid";
+import type { ErDocument, ErLayout, ErParseResult } from "../lib/er/types";
+import style from "../styles/components/ErView.module.css";
+
+const REAL_SOURCE: string = "../docs/diagrams/mermaid/src/shared-data-model.mmd";
+
+const SOURCE: string = [
+  "erDiagram",
+  "  User {",
+  '    String id PK "cuid"',
+  '    String email UK "unique"',
+  '    String role FK "optional <script>alert(1)</script>"',
+  "  }",
+  "  Post {",
+  "    String id PK,FK",
+  "  }",
+  '  User ||--o{ Post : "Post.authorId"',
+  '  User |o..o| Post : "optional link"',
+].join("\n");
+
+function documentOf(source: string): ErDocument {
+  const result: ErParseResult = parseMermaidEr(source);
+  if (result.document === null) {
+    throw new Error(`Expected a parsed document; issues: ${JSON.stringify(result.issues)}`);
+  }
+  return result.document;
+}
+
+function layoutOf(source: string): ErLayout {
+  return layoutEr(documentOf(source), DEFAULT_ER_METRICS);
+}
+
+function realLayout(): ErLayout | null {
+  if (!existsSync(REAL_SOURCE)) {
+    return null;
+  }
+  return layoutOf(readFileSync(REAL_SOURCE, "utf8"));
+}
+
+function renderView(
+  layout: ErLayout = layoutOf(SOURCE),
+  slug: string = "er-test",
+  title: string = "Shared model",
+): ReturnType<typeof render> {
+  return render(() => <ErView layout={layout} title={title} slug={slug} />);
+}
+
+function svgOf(container: HTMLElement): SVGSVGElement {
+  const svg: SVGSVGElement | null = container.querySelector("svg");
+  if (svg === null) {
+    throw new Error("Expected the ER SVG");
+  }
+  return svg;
+}
+
+function layerOf(svg: SVGSVGElement, name: string): SVGGElement {
+  const layer: SVGGElement | null = svg.querySelector<SVGGElement>(`g[id="${name}"]`);
+  if (layer === null) {
+    throw new Error(`Expected the ${name} layer`);
+  }
+  return layer;
+}
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("ErView", () => {
+  test("renders an accessible image with a title and a described summary", () => {
+    const layout: ErLayout = layoutOf(SOURCE);
+    const { getByRole } = renderView(layout);
+    const image: SVGSVGElement = getByRole("img", {
+      name: "Shared model",
+    }) as unknown as SVGSVGElement;
+
+    expect(image.tagName.toLowerCase()).toBe("svg");
+    expect(image).toHaveAttribute("width", String(layout.bounds.width));
+    expect(image).toHaveAttribute("height", String(layout.bounds.height));
+    expect(image.querySelector("title")).toHaveTextContent("Shared model");
+    const description: string = image.querySelector("desc")?.textContent ?? "";
+    expect(description).toContain("2 entities and 2 relationships");
+    expect(description).toContain("PK is primary key");
+    expect(description).toContain("User has zero or more Post (Post.authorId).");
+  });
+
+  test("uses unique title and description ids per slug", () => {
+    const first = renderView(layoutOf(SOURCE), "alpha", "Alpha");
+    const second = renderView(layoutOf(SOURCE), "beta", "Beta");
+    const firstSvg: SVGSVGElement = svgOf(first.container);
+    const secondSvg: SVGSVGElement = svgOf(second.container);
+    expect(firstSvg.querySelector("title")?.id).toBe("er-title-alpha");
+    expect(secondSvg.querySelector("title")?.id).toBe("er-title-beta");
+    expect(firstSvg.querySelector("desc")?.id).not.toBe(secondSvg.querySelector("desc")?.id);
+  });
+
+  test("renders a figure root around the SVG", () => {
+    const { container } = renderView();
+    const figure: HTMLElement | null = container.querySelector("figure");
+    expect(figure).not.toBeNull();
+    expect(figure?.id).toBe(style.er);
+    expect(figure?.querySelector(":scope > svg")).not.toBeNull();
+  });
+
+  test("paints relationships, markers, labels, and entities in that order", () => {
+    const { container } = renderView();
+    const svg: SVGSVGElement = svgOf(container);
+    const order: readonly SVGGElement[] = [
+      layerOf(svg, style.relationships),
+      layerOf(svg, style.markers),
+      layerOf(svg, style.relationshipLabels),
+      layerOf(svg, style.entities),
+    ];
+    for (let index: number = 1; index < order.length; index += 1) {
+      expect(
+        order[index - 1].compareDocumentPosition(order[index]) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+  });
+
+  test("renders entity headers, attributes, types, comments, and key badges", () => {
+    const { container } = renderView();
+    const svg: SVGSVGElement = svgOf(container);
+    const entities: readonly SVGGElement[] = Array.from(
+      svg.querySelectorAll<SVGGElement>(`g[id="${style.entity}"]`),
+    );
+    expect(entities).toHaveLength(2);
+
+    const user: SVGGElement = entities[0];
+    expect(user.getAttribute("data-entity")).toBe("User");
+    expect(user.textContent).toContain("User");
+    expect(user.textContent).toContain("id");
+    expect(user.textContent).toContain("String");
+    expect(user.textContent).toContain("cuid");
+    expect(user.textContent).toContain("PK");
+    expect(user.textContent).toContain("FK");
+    expect(user.textContent).toContain("UK");
+
+    const pk: Element | null = user.querySelector(`g[data-key="PK"]`);
+    const fk: Element | null = user.querySelector(`g[data-key="FK"]`);
+    const uk: Element | null = user.querySelector(`g[data-key="UK"]`);
+    expect(pk?.classList.contains(style.keyPk)).toBe(true);
+    expect(fk?.classList.contains(style.keyFk)).toBe(true);
+    expect(uk?.classList.contains(style.keyUk)).toBe(true);
+    expect(pk?.querySelector("rect")?.id).toBe(style.keyBadgeBox);
+    expect(pk?.querySelector("text")).toHaveTextContent("PK");
+  });
+
+  test("puts an opaque underlay behind every entity card", () => {
+    const { container } = renderView();
+    const svg: SVGSVGElement = svgOf(container);
+    const underlays: readonly Element[] = Array.from(
+      svg.querySelectorAll('[data-underlay="true"]'),
+    );
+    expect(underlays).toHaveLength(2);
+    for (const underlay of underlays) {
+      expect(underlay.nextElementSibling?.id).toBe(style.entitySurface);
+    }
+  });
+
+  test("renders multi-line comments as separate tspans", () => {
+    const layout: ErLayout = layoutOf(
+      ["erDiagram", "  A {", '    String id "first<br/>second"', "  }"].join("\n"),
+    );
+    const { container } = renderView(layout);
+    const commentLines: readonly SVGTSpanElement[] = Array.from(
+      svgOf(container).querySelectorAll<SVGTSpanElement>(
+        `text[id="${style.attributeComment}"] tspan`,
+      ),
+    );
+    expect(commentLines.map((line: SVGTSpanElement): string => line.textContent ?? "")).toEqual([
+      "first",
+      "second",
+    ]);
+  });
+
+  test("renders comments as escaped text, never markup", () => {
+    const { container } = renderView();
+    const svg: SVGSVGElement = svgOf(container);
+    expect(svg.querySelector("script")).toBeNull();
+    const comments: readonly SVGTextElement[] = Array.from(
+      svg.querySelectorAll<SVGTextElement>(`text[id="${style.attributeComment}"]`),
+    );
+    const escaped: SVGTextElement | undefined = comments.find(
+      (comment: SVGTextElement): boolean =>
+        (comment.textContent ?? "").includes("<script>"),
+    );
+    expect(escaped).toBeDefined();
+    expect(escaped?.textContent).toContain("<script>alert(1)</script>");
+  });
+
+  test("renders a cardinality marker for every relationship end", () => {
+    const layout: ErLayout = layoutOf(SOURCE);
+    const { container } = renderView(layout);
+    const svg: SVGSVGElement = svgOf(container);
+    const markers: readonly SVGGElement[] = Array.from(
+      svg.querySelectorAll<SVGGElement>(`g[id="${style.marker}"]`),
+    );
+    expect(markers).toHaveLength(layout.relationships.length * 2);
+    const kinds: readonly (string | null)[] = markers.map(
+      (marker: SVGGElement): string | null => marker.getAttribute("data-kind"),
+    );
+    expect(kinds).toContain("exactly-one");
+    expect(kinds).toContain("zero-or-more");
+    expect(kinds).toContain("zero-or-one");
+  });
+
+  test("draws identifying lines solid and non-identifying lines dashed", () => {
+    const { container } = renderView();
+    const svg: SVGSVGElement = svgOf(container);
+    const paths: readonly SVGPathElement[] = Array.from(
+      svg.querySelectorAll<SVGPathElement>(`path[id="${style.relationship}"]`),
+    );
+    expect(paths).toHaveLength(2);
+    expect(paths[0].classList.contains(style.relationshipDashed)).toBe(false);
+    expect(paths[1].classList.contains(style.relationshipDashed)).toBe(true);
+  });
+
+  test("renders relationship label chips with their text", () => {
+    const { container } = renderView();
+    const svg: SVGSVGElement = svgOf(container);
+    const labels: readonly SVGGElement[] = Array.from(
+      svg.querySelectorAll<SVGGElement>(`g[id="${style.relationshipLabel}"]`),
+    );
+    expect(labels).toHaveLength(2);
+    expect(labels[0].querySelector("rect")?.id).toBe(style.labelChip);
+    expect(labels[0].textContent).toContain("Post.authorId");
+    expect(labels[1].textContent).toContain("optional link");
+  });
+
+  test("renders attribute rows without any event handlers", () => {
+    const { container } = renderView();
+    const svg: SVGSVGElement = svgOf(container);
+    const rows: readonly SVGGElement[] = Array.from(
+      svg.querySelectorAll<SVGGElement>(`g[id="${style.attributeRow}"]`),
+    );
+    expect(rows).toHaveLength(4);
+    for (const element of Array.from(svg.querySelectorAll("*"))) {
+      for (const attribute of Array.from(element.attributes)) {
+        expect(attribute.name.startsWith("on")).toBe(false);
+      }
+    }
+  });
+
+  test("writes no raw colour attributes", () => {
+    const { container } = renderView();
+    const svg: SVGSVGElement = svgOf(container);
+    for (const element of Array.from(svg.querySelectorAll("*"))) {
+      for (const attribute of ["fill", "stroke", "color"]) {
+        const value: string | null = element.getAttribute(attribute);
+        if (value !== null) {
+          expect(value).not.toMatch(/#[0-9a-f]{3,8}/i);
+        }
+      }
+    }
+  });
+
+  test("renders the local shared data model when it is present", () => {
+    const layout: ErLayout | null = realLayout();
+    if (layout === null) {
+      return;
+    }
+    const { container } = renderView(
+      layout,
+      "shared-data-model",
+      "Shared 23-model Prisma data model",
+    );
+    const svg: SVGSVGElement = svgOf(container);
+    expect(
+      svg.querySelectorAll(`g[id="${style.entity}"]`),
+    ).toHaveLength(23);
+    expect(
+      svg.querySelectorAll(`path[id="${style.relationship}"]`),
+    ).toHaveLength(36);
+    expect(
+      svg.querySelectorAll(`g[id="${style.relationshipLabel}"]`),
+    ).toHaveLength(36);
+    expect(
+      svg.querySelectorAll(`g[id="${style.keyBadge}"]`).length,
+    ).toBeGreaterThan(0);
+  });
+
+  test("renders without reactive diagnostics", async () => {
+    const { artifact } = await captureArtifact(
+      (): void => {
+        renderView();
+        flush();
+      },
+      { scenario: "er-view", attribution: false },
+    );
+    expectNoDiagnostics(artifact);
+  });
+});

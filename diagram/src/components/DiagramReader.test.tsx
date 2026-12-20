@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   getDiagramSource: vi.fn(),
   revalidate: vi.fn(),
   navigate: vi.fn(),
+  unreadableSlugs: [] as string[],
 }));
 
 vi.mock("../server/diagramSource", () => ({
@@ -17,6 +18,24 @@ vi.mock("../server/diagramSource", () => ({
     keyFor: (slug: string): string => `diagramSource:${slug}`,
   }),
 }));
+
+/*
+ * Every catalog type has a renderer, so the Unsupported surface can only be
+ * reached by simulating a future type. The override defaults to the real
+ * predicate; a test pushes a slug to make that entry unreadable.
+ */
+vi.mock("../data/diagrams", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../data/diagrams")>();
+  return {
+    ...actual,
+    isReadableEntry: (
+      diagram: Parameters<typeof actual.isReadableEntry>[0],
+    ): boolean =>
+      mocks.unreadableSlugs.includes(diagram.slug)
+        ? false
+        : actual.isReadableEntry(diagram),
+  };
+});
 
 vi.mock("@solidjs/router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@solidjs/router")>();
@@ -97,6 +116,23 @@ const STATE_SOURCE: string = [
   "  Busy --> [*]",
 ].join("\n");
 
+const ER_SLUG: string = "shared-data-model";
+
+const ER_TITLE: string = "Shared 23-model Prisma data model";
+
+const ER_SOURCE: string = [
+  "erDiagram",
+  "  User {",
+  '    String id PK "cuid"',
+  "    String email UK",
+  "  }",
+  "  Post {",
+  "    String id PK",
+  "    String authorId FK",
+  "  }",
+  '  User ||--o{ Post : "Post.authorId"',
+].join("\n");
+
 function queueSource(view: DiagramSourceView): void {
   mocks.getDiagramSource.mockResolvedValueOnce(view);
 }
@@ -135,6 +171,13 @@ function renderedStateReader(
   return renderReader(STATE_SLUG);
 }
 
+function renderedErReader(
+  source: string = ER_SOURCE,
+): ReturnType<typeof render> {
+  queueSource({ status: "ok", slug: ER_SLUG, source });
+  return renderReader(ER_SLUG);
+}
+
 function zoomStatus(result: ReturnType<typeof render>): string {
   return result.getByRole("status").textContent ?? "";
 }
@@ -143,6 +186,7 @@ beforeEach(() => {
   mocks.getDiagramSource.mockReset();
   mocks.revalidate.mockReset();
   mocks.navigate.mockReset();
+  mocks.unreadableSlugs.length = 0;
 });
 
 afterEach(() => {
@@ -292,34 +336,28 @@ describe("DiagramReader error and unavailable states", () => {
     expect(mocks.navigate).toHaveBeenCalledWith("/");
   });
 
-  test("shows the unsupported type state for Mermaid types without a renderer", () => {
-    const cases: readonly (readonly [string, string])[] = [
-      ["shared-data-model", "ER diagram"],
-    ];
-    for (const [slug, chip] of cases) {
-      mocks.getDiagramSource.mockClear();
-      const result: ReturnType<typeof render> = renderReader(slug);
+  test("keeps the unsupported type state for a future Mermaid type", () => {
+    // Every catalog type is readable now; simulate a future type without a
+    // renderer by overriding readability for the ER entry.
+    mocks.unreadableSlugs.push(ER_SLUG);
+    const result: ReturnType<typeof render> = renderReader(ER_SLUG);
 
-      expect(
-        result.getByRole("heading", {
-          name: "This diagram type is not supported yet",
-        }),
-      ).toBeInTheDocument();
-      expect(
-        result.getByText(
-          "The reader cannot draw this diagram type yet. Open the gallery to read its Mermaid source.",
-        ),
-      ).toBeInTheDocument();
-      expect(result.getByText(chip)).toBeInTheDocument();
-      expect(
-        result.getByText(`docs/diagrams/mermaid/src/${slug}.mmd`),
-      ).toBeInTheDocument();
-      expect(
-        result.getByRole("button", { name: "Show source" }),
-      ).toBeDisabled();
-      expect(mocks.getDiagramSource).not.toHaveBeenCalled();
-      cleanup();
-    }
+    expect(
+      result.getByRole("heading", {
+        name: "This diagram type is not supported yet",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      result.getByText(
+        "The reader cannot draw this diagram type yet. Open the gallery to read its Mermaid source.",
+      ),
+    ).toBeInTheDocument();
+    expect(result.getByText("ER diagram")).toBeInTheDocument();
+    expect(
+      result.getByText(`docs/diagrams/mermaid/src/${ER_SLUG}.mmd`),
+    ).toBeInTheDocument();
+    expect(result.getByRole("button", { name: "Show source" })).toBeDisabled();
+    expect(mocks.getDiagramSource).not.toHaveBeenCalled();
   });
 
   test("shows the not found state for an unknown slug with a way back", () => {
@@ -831,6 +869,149 @@ describe("DiagramReader state view", () => {
         flush();
       },
       { scenario: "reader-state", attribution: false },
+    );
+
+    expectNoDiagnostics(artifact);
+  });
+});
+
+describe("DiagramReader ER view", () => {
+  test("renders the ER view with the catalog title, ER diagram chip, source path, and controls", async () => {
+    const result: ReturnType<typeof render> = renderedErReader();
+
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: ER_TITLE })).toBeInTheDocument(),
+    );
+
+    expect(result.getByRole("heading", { level: 1 })).toHaveTextContent(
+      ER_TITLE,
+    );
+    expect(result.getByText("ER diagram")).toBeInTheDocument();
+    expect(
+      result.getByText(`docs/diagrams/mermaid/src/${ER_SLUG}.mmd`),
+    ).toBeInTheDocument();
+    expect(
+      result.getByRole("button", { name: "Show source" }),
+    ).toBeEnabled();
+    expect(
+      within(result.getByRole("banner")).getByRole("button", {
+        name: "Fit diagram",
+      }),
+    ).toBeEnabled();
+    expect(
+      result.getByRole("toolbar", { name: "Canvas controls" }),
+    ).toBeInTheDocument();
+    expect(
+      result.getByLabelText(`ER diagram canvas for ${ER_TITLE}`),
+    ).toBeInTheDocument();
+    expect(zoomStatus(result)).toBe("100%");
+
+    const toolbar: HTMLElement = result.getByRole("toolbar", {
+      name: "Canvas controls",
+    });
+    fireEvent.click(within(toolbar).getByRole("button", { name: "Zoom in" }));
+    flush();
+    expect(zoomStatus(result)).toBe("125%");
+    fireEvent.click(within(toolbar).getByRole("button", { name: "Zoom out" }));
+    flush();
+    expect(zoomStatus(result)).toBe("100%");
+  });
+
+  test("prefers the ER frontmatter title", async () => {
+    const result: ReturnType<typeof render> = renderedErReader(
+      "---\ntitle: ER source title\n---\nerDiagram\n  User {\n    String id PK\n  }\n",
+    );
+
+    await vi.waitFor(() =>
+      expect(
+        result.getByRole("img", { name: "ER source title" }),
+      ).toBeInTheDocument(),
+    );
+    expect(result.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "ER source title",
+    );
+  });
+
+  test("shows the generalized render error for unparseable ER source and retries", async () => {
+    const result: ReturnType<typeof render> = renderedErReader(
+      "this is not mermaid",
+    );
+
+    await vi.waitFor(() =>
+      expect(
+        result.getByRole("heading", { name: "Could not render this diagram" }),
+      ).toBeInTheDocument(),
+    );
+    expect(
+      result.getByText(
+        "The diagram source could not be parsed. Check the Mermaid syntax and try again.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      result.getByRole("button", { name: "Fit diagram" }),
+    ).toBeDisabled();
+    expect(
+      result.getByRole("button", { name: "Show source" }),
+    ).toBeEnabled();
+
+    fireEvent.click(result.getByRole("button", { name: "Try again" }));
+
+    expect(mocks.revalidate).toHaveBeenCalledWith(`diagramSource:${ER_SLUG}`);
+  });
+
+  test("shows the designed empty state when an ER document has no entities", async () => {
+    const result: ReturnType<typeof render> = renderedErReader("erDiagram\n");
+
+    await vi.waitFor(() =>
+      expect(
+        result.getByRole("heading", { name: "No entities yet" }),
+      ).toBeInTheDocument(),
+    );
+    expect(
+      result.getByText("Entity blocks in this ER diagram will show up here."),
+    ).toBeInTheDocument();
+    expect(result.queryByRole("toolbar")).toBeNull();
+    expect(
+      result.getByRole("button", { name: "Fit diagram" }),
+    ).toBeDisabled();
+    expect(
+      result.getByRole("button", { name: "Show source" }),
+    ).toBeEnabled();
+    expect(result.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  test("opens the ER source view and hides the canvas", async () => {
+    const result: ReturnType<typeof render> = renderedErReader();
+
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: ER_TITLE })).toBeInTheDocument(),
+    );
+    fireEvent.click(result.getByRole("button", { name: "Show source" }));
+    flush();
+
+    expect(result.getByRole("region", { name: "Source" })).toBeInTheDocument();
+    expect(result.getByText(`${ER_SLUG}.mmd`)).toBeInTheDocument();
+    const code: HTMLElement = result.getByLabelText(
+      `Mermaid source for ${ER_TITLE}`,
+    );
+    expect(code.textContent).toBe(ER_SOURCE);
+    expect(result.queryByRole("img")).toBeNull();
+    expect(result.queryByRole("toolbar")).toBeNull();
+  });
+
+  test("rendering the ER view produces no reactive diagnostics", async () => {
+    const { artifact } = await captureArtifact(
+      async (): Promise<void> => {
+        const result: ReturnType<typeof render> = renderedErReader();
+        await vi.waitFor(() =>
+          expect(
+            result.getByRole("img", { name: ER_TITLE }),
+          ).toBeInTheDocument(),
+        );
+        fireEvent.click(result.getByRole("button", { name: "Show source" }));
+        flush();
+      },
+      { scenario: "reader-er", attribution: false },
     );
 
     expectNoDiagnostics(artifact);
