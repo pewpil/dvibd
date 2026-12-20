@@ -178,6 +178,42 @@ function expectNoSiblingOverlap(frames: readonly Frame[]): void {
   }
 }
 
+/**
+ * Every pair of frames in one container keeps at least `minGap` on the axis
+ * they share: frames that overlap vertically are horizontally separated, and
+ * frames that overlap horizontally are vertically separated. Diagonal pairs
+ * have no constraint.
+ */
+function expectMinimumSeparation(
+  frames: readonly Frame[],
+  minGap: number,
+): void {
+  for (let i: number = 0; i < frames.length; i += 1) {
+    for (let j: number = i + 1; j < frames.length; j += 1) {
+      const a: Frame = frames[i];
+      const b: Frame = frames[j];
+      const overlapY: boolean =
+        a.y < b.y + b.height - EPSILON && b.y < a.y + a.height - EPSILON;
+      const overlapX: boolean =
+        a.x < b.x + b.width - EPSILON && b.x < a.x + a.width - EPSILON;
+      if (overlapY) {
+        const left: Frame = a.x <= b.x ? a : b;
+        const right: Frame = a.x <= b.x ? b : a;
+        expect(right.x - (left.x + left.width)).toBeGreaterThanOrEqual(
+          minGap - EPSILON,
+        );
+      }
+      if (overlapX) {
+        const top: Frame = a.y <= b.y ? a : b;
+        const bottom: Frame = a.y <= b.y ? b : a;
+        expect(bottom.y - (top.y + top.height)).toBeGreaterThanOrEqual(
+          minGap - EPSILON,
+        );
+      }
+    }
+  }
+}
+
 function expectContained(
   layout: ArchitectureLayout,
   metrics: ArchitectureMetrics = DEFAULT_ARCHITECTURE_METRICS,
@@ -393,6 +429,63 @@ describe("layoutArchitecture containment", () => {
       expect(service.width).toBeLessThanOrEqual(180 + EPSILON);
     }
     expectContained(layout, metrics);
+  });
+});
+
+describe("layoutArchitecture spacing", () => {
+  test("keeps the designed grid gap between sibling cells inside a group", () => {
+    expect(DEFAULT_ARCHITECTURE_METRICS.gridGap).toBe(48);
+    const layout: ArchitectureLayout = layoutOf(NESTED_SOURCE);
+    for (const group of layout.groups) {
+      expectMinimumSeparation(
+        childrenOfGroup(layout, group),
+        DEFAULT_ARCHITECTURE_METRICS.gridGap,
+      );
+    }
+  });
+
+  test("keeps the designed group gap between root-level items", () => {
+    expect(DEFAULT_ARCHITECTURE_METRICS.groupGap).toBe(48);
+    const layout: ArchitectureLayout = layoutOf(NESTED_SOURCE);
+    expectMinimumSeparation(
+      rootChildren(layout),
+      DEFAULT_ARCHITECTURE_METRICS.groupGap,
+    );
+  });
+
+  test("keeps the designed padding between a group frame and its content", () => {
+    expect(DEFAULT_ARCHITECTURE_METRICS.groupPadding).toBe(20);
+    const metrics: ArchitectureMetrics = DEFAULT_ARCHITECTURE_METRICS;
+    const layout: ArchitectureLayout = layoutOf(NESTED_SOURCE);
+    for (const group of layout.groups) {
+      for (const child of childrenOfGroup(layout, group)) {
+        expect(child.x - group.x).toBeGreaterThanOrEqual(
+          metrics.groupPadding - EPSILON,
+        );
+        expect(group.x + group.width - (child.x + child.width)).toBeGreaterThanOrEqual(
+          metrics.groupPadding - EPSILON,
+        );
+        expect(child.y - group.y).toBeGreaterThanOrEqual(
+          metrics.groupTitleHeight - EPSILON,
+        );
+        expect(
+          group.y + group.height - (child.y + child.height),
+        ).toBeGreaterThanOrEqual(metrics.groupPadding - EPSILON);
+      }
+    }
+  });
+
+  test("nested groups inherit the same grid gap and padding", () => {
+    const layout: ArchitectureLayout = layoutOf(NESTED_SOURCE);
+    const outer: ArchitecturePositionedGroup = groupAt(layout, "outer");
+    const inner: ArchitecturePositionedGroup = groupAt(layout, "inner");
+    expect(inner.x - outer.x).toBeGreaterThanOrEqual(
+      DEFAULT_ARCHITECTURE_METRICS.groupPadding - EPSILON,
+    );
+    expectMinimumSeparation(
+      childrenOfGroup(layout, outer),
+      DEFAULT_ARCHITECTURE_METRICS.gridGap,
+    );
   });
 });
 
@@ -669,6 +762,16 @@ describe("layoutArchitecture on the local system-topology source", () => {
       expect(layout.edges.length).toBeGreaterThan(0);
       expectFinite(layout);
       expectContained(layout);
+      for (const group of layout.groups) {
+        expectMinimumSeparation(
+          childrenOfGroup(layout, group),
+          DEFAULT_ARCHITECTURE_METRICS.gridGap,
+        );
+      }
+      expectMinimumSeparation(
+        rootChildren(layout),
+        DEFAULT_ARCHITECTURE_METRICS.groupGap,
+      );
       for (const edge of layout.edges) {
         expectOrthogonal(edge);
       }
