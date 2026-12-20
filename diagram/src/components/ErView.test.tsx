@@ -7,7 +7,12 @@ import ErView from "./ErView";
 import { layoutEr } from "../lib/er/layout";
 import { DEFAULT_ER_METRICS } from "../lib/er/metrics";
 import { parseMermaidEr } from "../lib/er/parse-mermaid";
-import type { ErDocument, ErLayout, ErParseResult } from "../lib/er/types";
+import type {
+  ErDocument,
+  ErLayout,
+  ErParseResult,
+  ErPositionedEntity,
+} from "../lib/er/types";
 import style from "../styles/components/ErView.module.css";
 
 const REAL_SOURCE: string = "../docs/diagrams/mermaid/src/shared-data-model.mmd";
@@ -197,20 +202,85 @@ describe("ErView", () => {
     expect(escaped?.textContent).toContain("<script>alert(1)</script>");
   });
 
-  test("renders a cardinality marker for every relationship end", () => {
+  test("renders one cardinality marker per distinct field anchor", () => {
     const layout: ErLayout = layoutOf(SOURCE);
     const { container } = renderView(layout);
     const svg: SVGSVGElement = svgOf(container);
     const markers: readonly SVGGElement[] = Array.from(
       svg.querySelectorAll<SVGGElement>(`g[id="${style.marker}"]`),
     );
-    expect(markers).toHaveLength(layout.relationships.length * 2);
+    expect(markers).toHaveLength(layout.fieldAnchors.length);
+    const anchorKeys: readonly string[] = markers.map(
+      (marker: SVGGElement): string =>
+        `${marker.getAttribute("data-field")}|${marker.getAttribute("data-role")}|${marker.getAttribute("data-kind")}`,
+    );
+    expect(new Set(anchorKeys).size).toBe(anchorKeys.length);
     const kinds: readonly (string | null)[] = markers.map(
       (marker: SVGGElement): string | null => marker.getAttribute("data-kind"),
     );
     expect(kinds).toContain("exactly-one");
     expect(kinds).toContain("zero-or-more");
     expect(kinds).toContain("zero-or-one");
+    for (const marker of markers) {
+      expect(marker.getAttribute("data-field")).toMatch(/^[A-Za-z0-9_]+\.[A-Za-z0-9_]+$/);
+      expect(marker.getAttribute("data-role")).toMatch(/^(from|to)$/);
+    }
+  });
+
+  test("draws one marker for converged endpoints", () => {
+    const layout: ErLayout = layoutOf(
+      [
+        "erDiagram",
+        "  User {",
+        "    String id PK",
+        "  }",
+        "  Notification {",
+        "    String recipientId FK",
+        "    String actorId FK",
+        "  }",
+        '  User ||--o{ Notification : "Notification.recipientId"',
+        '  User ||--o{ Notification : "Notification.actorId"',
+      ].join("\n"),
+    );
+    const { container } = renderView(layout);
+    const markers: readonly SVGGElement[] = Array.from(
+      svgOf(container).querySelectorAll<SVGGElement>(`g[id="${style.marker}"]`),
+    );
+    expect(markers).toHaveLength(layout.fieldAnchors.length);
+    expect(markers.length).toBeLessThan(layout.relationships.length * 2);
+    expect(
+      markers.filter(
+        (marker: SVGGElement): boolean =>
+          marker.getAttribute("data-field") === "User.id",
+      ),
+    ).toHaveLength(1);
+  });
+
+  test("anchors every endpoint on a field left border and grows the row", () => {
+    const layout: ErLayout = layoutOf(SOURCE);
+    const { container } = renderView(layout);
+    const svg: SVGSVGElement = svgOf(container);
+    for (const relationship of layout.relationships) {
+      for (const endpoint of [relationship.from, relationship.to]) {
+        const entity: ErPositionedEntity | undefined = layout.entities.find(
+          (candidate: ErPositionedEntity): boolean =>
+            candidate.id === endpoint.entityId,
+        );
+        if (entity === undefined) {
+          throw new Error(`Expected entity ${endpoint.entityId}`);
+        }
+        expect(endpoint.x).toBeCloseTo(entity.x, 6);
+      }
+    }
+    const grown: readonly SVGGElement[] = Array.from(
+      svg.querySelectorAll<SVGGElement>(`g[id="${style.attributeRow}"]`),
+    ).filter(
+      (row: SVGGElement): boolean => Number(row.getAttribute("data-anchors")) > 0,
+    );
+    expect(grown.length).toBeGreaterThan(0);
+    for (const row of grown) {
+      expect(Number(row.getAttribute("data-anchors"))).toBeGreaterThan(0);
+    }
   });
 
   test("draws identifying lines solid and non-identifying lines dashed", () => {

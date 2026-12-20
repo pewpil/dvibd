@@ -243,6 +243,98 @@ function expectAttached(layout: ErLayout): void {
     }
     expect(onBoundary(first, entityRect(left)), `${relationship.id} starts on ${left.id}`).toBe(true);
     expect(onBoundary(last, entityRect(right)), `${relationship.id} ends on ${right.id}`).toBe(true);
+    expect(first.x).toBeCloseTo(relationship.from.x, 6);
+    expect(first.y).toBeCloseTo(relationship.from.y, 6);
+    expect(last.x).toBeCloseTo(relationship.to.x, 6);
+    expect(last.y).toBeCloseTo(relationship.to.y, 6);
+    expect(relationship.left).toBe(relationship.from.entityId);
+    expect(relationship.right).toBe(relationship.to.entityId);
+  }
+}
+
+function expectFieldEndpoints(layout: ErLayout): void {
+  for (const relationship of layout.relationships) {
+    for (const endpoint of [relationship.from, relationship.to]) {
+      const entity: ErPositionedEntity = entityById(layout, endpoint.entityId);
+      // Only the field's left border, never the outer card perimeter.
+      expect(endpoint.x).toBeCloseTo(entity.x, 6);
+      expect(endpoint.display).toBe(`${entity.name}.${endpoint.field}`);
+      const row = entity.attributes.find(
+        (attribute): boolean => attribute.name === endpoint.field,
+      );
+      if (row !== undefined) {
+        expect(endpoint.y).toBeGreaterThanOrEqual(
+          row.y + DEFAULT_ER_METRICS.fieldPortPadding - EPSILON,
+        );
+        expect(endpoint.y).toBeLessThanOrEqual(
+          row.y + row.height - DEFAULT_ER_METRICS.fieldPortPadding + EPSILON,
+        );
+      } else {
+        // Header-only fallback: still the card's left border.
+        expect(endpoint.y).toBeGreaterThanOrEqual(entity.y - EPSILON);
+        expect(endpoint.y).toBeLessThanOrEqual(
+          entity.y + entity.headerHeight + EPSILON,
+        );
+      }
+    }
+  }
+}
+
+function expectAnchorGroups(layout: ErLayout): void {
+  const seen: Set<string> = new Set<string>();
+  for (const anchor of layout.fieldAnchors) {
+    const key: string = `${anchor.entityId}\u0000${anchor.field}\u0000${anchor.role}\u0000${anchor.cardinality}`;
+    expect(seen.has(key), `duplicate anchor group ${key}`).toBe(false);
+    seen.add(key);
+    expect(anchor.id).toBe(
+      `${anchor.entityId}.${anchor.field}:${anchor.role}:${anchor.cardinality}`,
+    );
+    expect(anchor.relationshipIds.length).toBeGreaterThan(0);
+    expect(anchor.marker.x).toBeCloseTo(anchor.x, 6);
+    expect(anchor.marker.y).toBeCloseTo(anchor.y, 6);
+  }
+  for (const relationship of layout.relationships) {
+    const endpoints = [
+      [relationship.from, relationship.leftCardinality],
+      [relationship.to, relationship.rightCardinality],
+    ] as const;
+    for (const [endpoint, cardinality] of endpoints) {
+      const anchor = layout.fieldAnchors.find(
+        (candidate): boolean => candidate.id === endpoint.anchorId,
+      );
+      expect(anchor).toBeDefined();
+      expect(anchor?.x).toBeCloseTo(endpoint.x, 6);
+      expect(anchor?.y).toBeCloseTo(endpoint.y, 6);
+      expect(anchor?.role).toBe(endpoint.role);
+      expect(anchor?.field).toBe(endpoint.field);
+      expect(anchor?.cardinality).toBe(cardinality);
+      expect(anchor?.relationshipIds).toContain(relationship.id);
+    }
+  }
+}
+
+function expectDivergentSpacing(layout: ErLayout): void {
+  const byField: Map<string, number[]> = new Map<string, number[]>();
+  for (const anchor of layout.fieldAnchors) {
+    const entity: ErPositionedEntity = entityById(layout, anchor.entityId);
+    const hasRow: boolean = entity.attributes.some(
+      (attribute): boolean => attribute.name === anchor.field,
+    );
+    if (!hasRow) {
+      continue;
+    }
+    const key: string = `${anchor.entityId}\u0000${anchor.field}`;
+    const list: number[] = byField.get(key) ?? [];
+    list.push(anchor.y);
+    byField.set(key, list);
+  }
+  for (const list of byField.values()) {
+    const sorted: number[] = [...list].sort((a: number, b: number): number => a - b);
+    for (let index: number = 1; index < sorted.length; index += 1) {
+      expect(sorted[index] - sorted[index - 1]).toBeGreaterThanOrEqual(
+        DEFAULT_ER_METRICS.fieldAnchorSpacing - EPSILON,
+      );
+    }
   }
 }
 
@@ -255,6 +347,9 @@ function expectMarkers(layout: ErLayout): void {
         expect(Number.isFinite(segment.y2)).toBe(true);
       }
       expect(Math.abs(Math.hypot(marker.ux, marker.uy) - 1)).toBeLessThan(1e-9);
+      // Every marker faces its field from the left border.
+      expect(marker.ux).toBeCloseTo(-1, 9);
+      expect(marker.uy).toBeCloseTo(0, 9);
     }
   }
 }
@@ -332,10 +427,22 @@ describe("layoutEr", () => {
     const layout: ErLayout = layoutOf(
       [
         "erDiagram",
-        "  User ||--o{ Follow : follower",
-        "  User ||--o{ Follow : followee",
-        "  Post |o--o{ Post : parent",
-        "  Post |o--o{ Post : repost",
+        "  User {",
+        "    String id PK",
+        "  }",
+        "  Follow {",
+        "    String followerId PK,FK",
+        "    String followeeId PK,FK",
+        "  }",
+        "  Post {",
+        "    String id PK",
+        "    String parentId FK",
+        "    String repostOfId FK",
+        "  }",
+        "  User ||--o{ Follow : \"Follow.followerId\"",
+        "  User ||--o{ Follow : \"Follow.followeeId\"",
+        "  Post |o--o{ Post : \"Post.parentId\"",
+        "  Post |o--o{ Post : \"Post.repostOfId\"",
       ].join("\n"),
     );
     const paths: readonly string[] = layout.relationships.map(
@@ -405,7 +512,184 @@ describe("layoutEr", () => {
     expect(description).toContain("Shared model.");
     expect(description).toContain("2 entities and 1 relationship");
     expect(description).toContain("PK is primary key");
-    expect(description).toContain("User has zero or more Post (author).");  });
+    expect(description).toContain("User has zero or more Post (author).");
+  });
+
+  test("resolves label fields and referenced keys", () => {
+    const layout: ErLayout = layoutOf(
+      [
+        "erDiagram",
+        "  User {",
+        "    String id PK",
+        "  }",
+        "  RefreshToken {",
+        "    String id PK",
+        "    String userId FK",
+        "  }",
+        '  User ||--o{ RefreshToken : "RefreshToken.userId"',
+      ].join("\n"),
+    );
+    const relationship: ErPositionedRelationship = layout.relationships[0];
+    expect(relationship.from.display).toBe("User.id");
+    expect(relationship.to.display).toBe("RefreshToken.userId");
+    expect(relationship.from.role).toBe("from");
+    expect(relationship.to.role).toBe("to");
+    expect(relationship.from.cardinality).toBe("exactly-one");
+    expect(relationship.to.cardinality).toBe("zero-or-more");
+  });
+
+  test("falls back deterministically when a label names nothing declared", () => {
+    const layout: ErLayout = layoutOf(
+      [
+        "erDiagram",
+        "  A {",
+        "    String code PK",
+        "  }",
+        "  B {",
+        "    String name",
+        "  }",
+        "  C {",
+        "    String id",
+        "  }",
+        '  A ||--o{ B : "B.name"',
+        '  A ||--o{ B : "B.missing"',
+        "  A ||--o{ B",
+        '  A ||--o{ C : "C.missing"',
+        '  A ||--o{ B : "b.NAME"',
+      ].join("\n"),
+    );
+    // A declared non-key field is used literally.
+    expect(layout.relationships[0].from.display).toBe("A.code");
+    expect(layout.relationships[0].to.display).toBe("B.name");
+    // A stale field falls back to the table key; B has neither a key nor id.
+    expect(layout.relationships[1].to.display).toBe("B.none");
+    // No Entity.field prefix: both sides use their keys.
+    expect(layout.relationships[2].from.display).toBe("A.code");
+    expect(layout.relationships[2].to.display).toBe("B.none");
+    // No key but a declared id: the fallback is Table.id.
+    expect(layout.relationships[3].to.display).toBe("C.id");
+    // Entity and field matching tolerate case differences.
+    expect(layout.relationships[4].to.display).toBe("B.name");
+  });
+
+  test("matches a label entity by display name as well as id", () => {
+    const layout: ErLayout = layoutOf(
+      [
+        "erDiagram",
+        '  p["Person"] {',
+        "    String id PK",
+        "  }",
+        '  o["Order"] {',
+        "    String id PK",
+        "    String personId FK",
+        "  }",
+        '  p ||--o{ o : "Order.personId"',
+      ].join("\n"),
+    );
+    expect(layout.relationships[0].from.display).toBe("Person.id");
+    expect(layout.relationships[0].to.display).toBe("Order.personId");
+  });
+
+  test("converges endpoints with the same field, role, and marker type", () => {
+    const layout: ErLayout = layoutOf(
+      [
+        "erDiagram",
+        "  User {",
+        "    String id PK",
+        "  }",
+        "  Notification {",
+        "    String recipientId FK",
+        "    String actorId FK",
+        "  }",
+        '  User ||--o{ Notification : "Notification.recipientId"',
+        '  User ||--o{ Notification : "Notification.actorId"',
+      ].join("\n"),
+    );
+    const first: ErPositionedRelationship = layout.relationships[0];
+    const second: ErPositionedRelationship = layout.relationships[1];
+    expect(first.from.anchorId).toBe(second.from.anchorId);
+    expect(first.from.y).toBeCloseTo(second.from.y, 6);
+    expect(first.to.anchorId).not.toBe(second.to.anchorId);
+    expect(Math.abs(first.to.y - second.to.y)).toBeGreaterThanOrEqual(
+      DEFAULT_ER_METRICS.fieldAnchorSpacing - EPSILON,
+    );
+  });
+
+  test("diverges endpoints that differ by marker type or role", () => {
+    const byType: ErLayout = layoutOf(
+      [
+        "erDiagram",
+        "  T {",
+        "    String id PK",
+        "  }",
+        "  U {",
+        "    String ua PK",
+        "    String t",
+        "  }",
+        '  T ||--o{ U : "U.t"',
+        '  T ||--o| U : "U.t"',
+      ].join("\n"),
+    );
+    expect(byType.relationships[0].to.field).toBe(
+      byType.relationships[1].to.field,
+    );
+    expect(byType.relationships[0].to.anchorId).not.toBe(
+      byType.relationships[1].to.anchorId,
+    );
+
+    const self: ErLayout = layoutOf(
+      [
+        "erDiagram",
+        "  P {",
+        "    String id PK",
+        "    String parentId FK",
+        "  }",
+        '  P |o--o{ P : "P.parentId"',
+      ].join("\n"),
+    );
+    expect(self.relationships[0].from.field).toBe("parentId");
+    expect(self.relationships[0].to.field).toBe("id");
+    expect(self.relationships[0].from.anchorId).not.toBe(
+      self.relationships[0].to.anchorId,
+    );
+  });
+
+  test("grows a field row for its distinct anchors", () => {
+    const layout: ErLayout = layoutOf(
+      [
+        "erDiagram",
+        "  T {",
+        "    String id PK",
+        "  }",
+        "  U {",
+        "    String ua PK",
+        "    String t",
+        "  }",
+        '  T ||--o{ U : "U.t"',
+        '  T ||--o| U : "U.t"',
+        '  T }o--o{ U : "U.t"',
+        '  T ||--o{ U : "U.t"',
+      ].join("\n"),
+    );
+    const u: ErPositionedEntity = entityById(layout, "U");
+    const row = u.attributes.find((attribute): boolean => attribute.name === "t");
+    expect(row?.anchorCount).toBe(2);
+    expect(row?.height).toBeGreaterThanOrEqual(
+      2 * DEFAULT_ER_METRICS.fieldAnchorSpacing +
+        DEFAULT_ER_METRICS.fieldPortPadding * 2,
+    );
+    const t: ErPositionedEntity = entityById(layout, "T");
+    const idRow = t.attributes.find((attribute): boolean => attribute.name === "id");
+    expect(idRow?.anchorCount).toBe(2);
+
+    const plain: ErLayout = layoutOf(
+      ["erDiagram", "  X {", "    String a", "  }"].join("\n"),
+    );
+    expect(plain.entities[0].attributes[0].anchorCount).toBe(0);
+    expect(plain.entities[0].attributes[0].height).toBe(
+      DEFAULT_ER_METRICS.attributeRowHeight,
+    );
+  });
 
   test("lays out the local shared data model with every invariant", () => {
     const layout: ErLayout | null = realLayout();
@@ -418,6 +702,9 @@ describe("layoutEr", () => {
     expectContained(layout);
     expectNoEntityOverlap(layout);
     expectAttached(layout);
+    expectFieldEndpoints(layout);
+    expectAnchorGroups(layout);
+    expectDivergentSpacing(layout);
     expectNoCrossings(layout);
     expectLabelsClear(layout);
     expectMarkers(layout);
@@ -454,6 +741,62 @@ describe("layoutEr", () => {
         distance(a) <= distance(b) ? a : b,
     );
     expect(closest.id).toBe("User");
+  });
+
+  test("resolves the local shared data model's field endpoints", () => {
+    const layout: ErLayout | null = realLayout();
+    if (layout === null) {
+      return;
+    }
+    for (const relationship of layout.relationships) {
+      expect(relationship.from.field).not.toBe("none");
+      expect(relationship.to.field).not.toBe("none");
+    }
+    const labelled = (
+      left: string,
+      right: string,
+      prefix: string,
+    ): ErPositionedRelationship | undefined =>
+      layout.relationships.find(
+        (relationship: ErPositionedRelationship): boolean =>
+          relationship.left === left &&
+          relationship.right === right &&
+          (relationship.label?.text.startsWith(prefix) ?? false),
+      );
+    const refresh: ErPositionedRelationship | undefined = labelled(
+      "User",
+      "RefreshToken",
+      "RefreshToken.userId",
+    );
+    expect(refresh?.from.display).toBe("User.id");
+    expect(refresh?.to.display).toBe("RefreshToken.userId");
+
+    const self: ErPositionedRelationship | undefined = labelled(
+      "Post",
+      "Post",
+      "Post.parentId",
+    );
+    expect(self?.from.display).toBe("Post.parentId");
+    expect(self?.to.display).toBe("Post.id");
+
+    // The parallel Notification pairs diverge by field on the Notification
+    // side and converge on the shared User.id anchor.
+    const notifications: readonly ErPositionedRelationship[] =
+      layout.relationships.filter(
+        (relationship: ErPositionedRelationship): boolean =>
+          relationship.left === "User" && relationship.right === "Notification",
+      );
+    expect(notifications).toHaveLength(2);
+    expect(
+      notifications
+        .map((relationship: ErPositionedRelationship): string => relationship.to.field)
+        .sort(),
+    ).toEqual(["actorId", "recipientId"]);
+    expect(notifications[0].from.anchorId).toBe(notifications[1].from.anchorId);
+    expect(notifications[0].to.anchorId).not.toBe(notifications[1].to.anchorId);
+    expect(layout.fieldAnchors.length).toBeLessThan(
+      layout.relationships.length * 2,
+    );
   });
 
   test("uses integer-stable card widths inside the design clamp", () => {

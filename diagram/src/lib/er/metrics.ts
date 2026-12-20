@@ -34,6 +34,8 @@ export const DEFAULT_ER_METRICS: ErMetrics = {
   gridGapY: 48,
   channelWidth: 16,
   parallelOffset: 8,
+  fieldAnchorSpacing: 12,
+  fieldPortPadding: 6,
   markerZone: 20,
   markerTickGap: 4,
   markerTickLength: 10,

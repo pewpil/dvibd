@@ -2,12 +2,14 @@
  * Deterministic ER layout: measured entity cards on a hub-centred grid and
  * orthogonal relationship routing through the grid's channels.
  *
- * Pipeline: measure every card (header plus attribute rows, width clamped) ->
- * order entities by degree and assign them to grid cells from the centre
- * outwards -> size the columns and rows from their cards -> derive one channel
- * per grid gap -> choose attachment sides and ports -> route each relationship
- * through the channel lattice with a bend- and occupancy-aware shortest path ->
- * place cardinality markers at the ports -> place label chips on clear straight
+ * Pipeline: resolve every relationship endpoint to `Table.field` and group
+ * anchors by `(field, role, marker type)` -> measure every card (header plus
+ * attribute rows, width clamped, field rows grown for their anchors) -> order
+ * entities by degree and assign them to grid cells from the centre outwards ->
+ * size the columns and rows from their cards -> derive one channel per grid gap
+ * -> place anchors on field left borders -> route each relationship through the
+ * channel lattice with a bend- and occupancy-aware shortest path -> place
+ * cardinality markers at the anchors -> place label chips on clear straight
  * runs, longest first -> compute the content bounds.
  *
  * The whole algorithm is pure and deterministic: no DOM, no randomness, no
@@ -21,11 +23,18 @@ import {
   wrapLines,
 } from "../flowchart/text";
 import { ER_LIMITS } from "./types";
+import { resolveErFields } from "./fields";
+import type {
+  ErResolvedEndpoint,
+  ErResolvedRelationship,
+} from "./fields";
 import type {
   ErAttribute,
   ErBounds,
   ErCardinality,
   ErDocument,
+  ErEndpointRole,
+  ErFieldAnchor,
   ErKey,
   ErLayout,
   ErMarker,
@@ -36,10 +45,9 @@ import type {
   ErPositionedEntity,
   ErPositionedLabel,
   ErPositionedRelationship,
+  ErRelationshipEndpoint,
   ErSegment,
 } from "./types";
-
-type Side = "left" | "right" | "top" | "bottom";
 
 interface Rect {
   readonly x: number;
@@ -60,6 +68,7 @@ interface SizedAttribute {
   readonly typeInline: boolean;
   readonly commentLines: readonly string[];
   readonly badges: readonly SizedBadge[];
+  readonly anchorCount: number;
   readonly height: number;
 }
 
@@ -237,6 +246,7 @@ function measureAttribute(
   attribute: ErAttribute,
   cardWidth: number,
   metrics: ErMetrics,
+  anchorCount: number,
 ): SizedAttribute {
   const innerWidth: number = Math.max(
     1,
@@ -300,13 +310,25 @@ function measureAttribute(
     0,
     (metrics.attributeRowHeight - metrics.attributeLineHeight) / 2,
   );
+  const textHeight: number =
+    titleLines * metrics.attributeLineHeight +
+    paddingY * 2 +
+    (commentLines.length > 0
+      ? metrics.commentGap + commentLines.length * metrics.attributeLineHeight
+      : 0);
+  /*
+   * The field row grows so its endpoint anchors fit: every distinct anchor
+   * needs `fieldAnchorSpacing` and the row keeps `fieldPortPadding` above and
+   * below them (§17.16). Comment lines are part of the base height.
+   */
+  const anchorHeight: number =
+    anchorCount > 0
+      ? anchorCount * metrics.fieldAnchorSpacing + metrics.fieldPortPadding * 2
+      : 0;
   const height: number = Math.max(
     metrics.attributeRowHeight,
-    titleLines * metrics.attributeLineHeight +
-      paddingY * 2 +
-      (commentLines.length > 0
-        ? metrics.commentGap + commentLines.length * metrics.attributeLineHeight
-        : 0),
+    textHeight,
+    anchorHeight,
   );
 
   return {
@@ -316,11 +338,16 @@ function measureAttribute(
     typeInline,
     commentLines,
     badges,
+    anchorCount,
     height,
   };
 }
 
-function measureEntity(entity: ErEntityLike, metrics: ErMetrics): SizedEntity {
+function measureEntity(
+  entity: ErEntityLike,
+  metrics: ErMetrics,
+  anchorCounts: ReadonlyMap<string, number>,
+): SizedEntity {
   const rawName: string = entity.name.trim() === "" ? entity.id : entity.name;
   const headerSource: readonly string[] = normalizeLabel(rawName);
   const headerLines: readonly string[] =
@@ -368,7 +395,12 @@ function measureEntity(entity: ErEntityLike, metrics: ErMetrics): SizedEntity {
 
   const attributes: readonly SizedAttribute[] = entity.attributes.map(
     (attribute: ErAttribute): SizedAttribute =>
-      measureAttribute(attribute, width, metrics),
+      measureAttribute(
+        attribute,
+        width,
+        metrics,
+        anchorCounts.get(`${entity.id}\u0000${attribute.name}`) ?? 0,
+      ),
   );
   let height: number = headerHeight;
   if (attributes.length > 0) {
@@ -440,6 +472,7 @@ function positionAttributes(
       y: rowY,
       width: rowWidth,
       height: attribute.height,
+      anchorCount: attribute.anchorCount,
       nameLines: attribute.nameLines,
       typeLines: attribute.typeLines,
       typeInline: attribute.typeInline,
@@ -889,6 +922,49 @@ function placeLabel(
       best = candidate;
     }
   }
+
+  /*
+   * When every scored candidate touches a card, label, or marker, sweep the
+   * row channels for a fully clear slot. Row bands are card-free for a chip
+   * that fits the grid gap, so this converges on the real sources instead of
+   * accepting the least-bad overlap.
+   */
+  if (best.score >= 1e6) {
+    const clear = (rect: Rect): boolean =>
+      !cards.some((card: Rect): boolean => rectsIntersect(rect, card)) &&
+      !placed.some((other: Rect): boolean => rectsIntersect(rect, other)) &&
+      !endpointKeepOuts.some((keepOut: Rect): boolean => rectsIntersect(rect, keepOut));
+    const channels: readonly number[] = [...rowChannels].sort(
+      (a: number, b: number): number =>
+        Math.abs(a - target.y) - Math.abs(b - target.y) || a - b,
+    );
+    const step: number = Math.max(16, Math.round(chip.width / 4));
+    for (const channel of channels) {
+      for (let ring: number = 0; ring < 48; ring += 1) {
+        const offsets: readonly number[] =
+          ring === 0 ? [0] : [ring * step, -ring * step];
+        for (const offset of offsets) {
+          const rect: Rect = {
+            x: target.x + offset - chip.width / 2,
+            y: channel - chip.height / 2,
+            width: chip.width,
+            height: chip.height,
+          };
+          if (clear(rect)) {
+            return {
+              text,
+              lines: chip.lines,
+              x: rect.x,
+              y: rect.y,
+              width: chip.width,
+              height: chip.height,
+            };
+          }
+        }
+      }
+    }
+  }
+
   return {
     text,
     lines: chip.lines,
@@ -897,6 +973,220 @@ function placeLabel(
     width: chip.width,
     height: chip.height,
   };
+}
+
+interface AnchorGroupPlan {
+  readonly key: string;
+  readonly entityId: string;
+  readonly field: string;
+  readonly role: ErEndpointRole;
+  readonly cardinality: ErCardinality;
+  readonly relationshipIndices: readonly number[];
+  readonly relationshipIds: readonly string[];
+  readonly otherDisplays: readonly string[];
+  readonly slot: number;
+}
+
+interface AnchorPlan {
+  readonly groups: readonly AnchorGroupPlan[];
+  /** Anchor count per `${entityId}\u0000${field}`. */
+  readonly counts: ReadonlyMap<string, number>;
+  /** Group key per `${relationshipIndex}:${role}`. */
+  readonly groupKeyByEndpoint: ReadonlyMap<string, string>;
+}
+
+interface AnchorAssignment {
+  readonly anchors: readonly ErFieldAnchor[];
+  readonly byGroupKey: ReadonlyMap<string, ErFieldAnchor>;
+}
+
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function fieldKey(entityId: string, field: string): string {
+  return `${entityId}\u0000${field}`;
+}
+
+/**
+ * Group every relationship endpoint by `(table, field, role, marker type)`.
+ * Line style deliberately does not split a group (§17.16).
+ */
+function planFieldAnchors(
+  document: ErDocument,
+  resolved: readonly ErResolvedRelationship[],
+): AnchorPlan {
+  interface MutableGroup {
+    readonly key: string;
+    readonly entityId: string;
+    readonly field: string;
+    readonly role: ErEndpointRole;
+    readonly cardinality: ErCardinality;
+    readonly relationshipIndices: number[];
+    readonly relationshipIds: string[];
+    readonly otherDisplays: string[];
+    slot: number;
+  }
+
+  const byKey: Map<string, MutableGroup> = new Map<string, MutableGroup>();
+  const groupKeyByEndpoint: Map<string, string> = new Map<string, string>();
+  const add = (
+    index: number,
+    role: ErEndpointRole,
+    entityId: string,
+    field: string,
+    cardinality: ErCardinality,
+    otherDisplay: string,
+  ): void => {
+    const key: string = fieldKey(entityId, field) + `\u0000${role}\u0000${cardinality}`;
+    let group: MutableGroup | undefined = byKey.get(key);
+    if (group === undefined) {
+      group = {
+        key,
+        entityId,
+        field,
+        role,
+        cardinality,
+        relationshipIndices: [],
+        relationshipIds: [],
+        otherDisplays: [],
+        slot: 0,
+      };
+      byKey.set(key, group);
+    }
+    group.relationshipIndices.push(index);
+    group.relationshipIds.push(document.relationships[index].id);
+    group.otherDisplays.push(otherDisplay);
+    groupKeyByEndpoint.set(`${index}:${role}`, key);
+  };
+
+  document.relationships.forEach((relationship, index: number): void => {
+    const fields: ErResolvedRelationship = resolved[index];
+    add(
+      index,
+      "from",
+      relationship.left,
+      fields.from.field,
+      relationship.leftCardinality,
+      fields.to.display,
+    );
+    add(
+      index,
+      "to",
+      relationship.right,
+      fields.to.field,
+      relationship.rightCardinality,
+      fields.from.display,
+    );
+  });
+
+  const byField: Map<string, MutableGroup[]> = new Map<string, MutableGroup[]>();
+  for (const group of byKey.values()) {
+    const key: string = fieldKey(group.entityId, group.field);
+    const list: MutableGroup[] = byField.get(key) ?? [];
+    list.push(group);
+    byField.set(key, list);
+  }
+
+  const counts: Map<string, number> = new Map<string, number>();
+  const groups: MutableGroup[] = [];
+  for (const list of byField.values()) {
+    /*
+     * Deterministic slot order: earliest relationship source line, then the
+     * other endpoint's Table.field, then role, then marker type.
+     */
+    list.sort(
+      (a: MutableGroup, b: MutableGroup): number =>
+        (a.relationshipIndices[0] ?? 0) - (b.relationshipIndices[0] ?? 0) ||
+        compareText(a.otherDisplays[0] ?? "", b.otherDisplays[0] ?? "") ||
+        compareText(a.role, b.role) ||
+        compareText(a.cardinality, b.cardinality),
+    );
+    list.forEach((group: MutableGroup, index: number): void => {
+      group.slot = index;
+    });
+    counts.set(fieldKey(list[0].entityId, list[0].field), list.length);
+    groups.push(...list);
+  }
+
+  return { groups, counts, groupKeyByEndpoint };
+}
+
+/**
+ * Turn planned groups into anchor points on field left borders. Slots are
+ * centred in the grown row, `fieldAnchorSpacing` apart, and clamped inside the
+ * row's `fieldPortPadding`.
+ */
+function assignFieldAnchors(
+  plan: AnchorPlan,
+  entityById: ReadonlyMap<string, ErPositionedEntity>,
+  metrics: ErMetrics,
+): AnchorAssignment {
+  const anchors: ErFieldAnchor[] = [];
+  const byGroupKey: Map<string, ErFieldAnchor> = new Map<string, ErFieldAnchor>();
+  let index: number = 0;
+
+  while (index < plan.groups.length) {
+    const first: AnchorGroupPlan = plan.groups[index];
+    let end: number = index + 1;
+    while (
+      end < plan.groups.length &&
+      plan.groups[end].entityId === first.entityId &&
+      plan.groups[end].field === first.field
+    ) {
+      end += 1;
+    }
+    const list: readonly AnchorGroupPlan[] = plan.groups.slice(index, end);
+    index = end;
+
+    const entity: ErPositionedEntity | undefined = entityById.get(first.entityId);
+    if (entity === undefined) {
+      continue;
+    }
+    const row: ErPositionedAttribute | undefined = entity.attributes.find(
+      (attribute: ErPositionedAttribute): boolean =>
+        attribute.name === first.field,
+    );
+    const centreY: number =
+      row !== undefined
+        ? row.y + row.height / 2
+        : entity.y + entity.headerHeight / 2;
+    const minY: number =
+      row !== undefined
+        ? row.y + metrics.fieldPortPadding
+        : entity.y + metrics.fieldPortPadding;
+    const maxY: number =
+      row !== undefined
+        ? row.y + row.height - metrics.fieldPortPadding
+        : entity.y + entity.headerHeight - metrics.fieldPortPadding;
+
+    list.forEach((group: AnchorGroupPlan, slot: number): void => {
+      const y: number = clamp(
+        centreY +
+          (slot - (list.length - 1) / 2) * metrics.fieldAnchorSpacing,
+        minY,
+        maxY,
+      );
+      const anchor: ErFieldAnchor = {
+        id: `${entity.id}.${group.field}:${group.role}:${group.cardinality}`,
+        entityId: entity.id,
+        entityName: entity.name,
+        field: group.field,
+        display: `${entity.name}.${group.field}`,
+        role: group.role,
+        cardinality: group.cardinality,
+        relationshipIds: group.relationshipIds,
+        x: entity.x,
+        y,
+        // Every endpoint sits on a left border, so the marker faces left.
+        marker: markerAt(group.cardinality, entity.x, y, -1, 0, metrics),
+      };
+      anchors.push(anchor);
+      byGroupKey.set(group.key, anchor);
+    });
+  }
+
+  return { anchors, byGroupKey };
 }
 
 /**
@@ -911,12 +1201,16 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
       bounds: { minX: 0, minY: 0, maxX: 0, maxY: 0, width: 0, height: 0 },
       entities: [],
       relationships: [],
+      fieldAnchors: [],
     };
   }
 
+  const resolved: readonly ErResolvedRelationship[] = resolveErFields(document);
+  const plan: AnchorPlan = planFieldAnchors(document, resolved);
+
   const sizes: Map<string, SizedEntity> = new Map<string, SizedEntity>();
   for (const entity of document.entities) {
-    sizes.set(entity.id, measureEntity(entity, metrics));
+    sizes.set(entity.id, measureEntity(entity, metrics, plan.counts));
   }
 
   const placed: readonly PlacedEntity[] = placeEntities(document, sizes, metrics);
@@ -979,123 +1273,23 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
     entityById.set(entity.id, entity);
   }
 
-  const sideNormal = (side: Side): ErPoint => {
-    switch (side) {
-      case "left":
-        return { x: -1, y: 0 };
-      case "right":
-        return { x: 1, y: 0 };
-      case "top":
-        return { x: 0, y: -1 };
-      case "bottom":
-        return { x: 0, y: 1 };
-    }
-  };
-
-  interface RawPort {
-    readonly relationshipIndex: number;
-    readonly end: "left" | "right";
-    readonly entityId: string;
-    readonly otherId: string | null;
-    readonly side: Side;
-    base: number;
-    point: ErPoint;
-  }
-
-  const ports: RawPort[][] = [];
-  document.relationships.forEach((relationship, index: number): void => {
-    const left: ErPositionedEntity = entityById.get(relationship.left) as ErPositionedEntity;
-    const right: ErPositionedEntity = entityById.get(relationship.right) as ErPositionedEntity;
-    if (relationship.left === relationship.right) {
-      ports.push([]);
-      return;
-    }
-    const dx: number = right.x + right.width / 2 - (left.x + left.width / 2);
-    const dy: number = right.y + right.height / 2 - (left.y + left.height / 2);
-    const horizontalFirst: boolean = Math.abs(dx) >= Math.abs(dy);
-    const leftSide: Side = horizontalFirst
-      ? dx >= 0
-        ? "right"
-        : "left"
-      : dy >= 0
-        ? "bottom"
-        : "top";
-    const rightSide: Side = horizontalFirst
-      ? dx >= 0
-        ? "left"
-        : "right"
-      : dy >= 0
-        ? "top"
-        : "bottom";
-    const inset: number = metrics.markerZone;
-    const leftPort: RawPort = {
-      relationshipIndex: index,
-      end: "left",
-      entityId: left.id,
-      otherId: right.id,
-      side: leftSide,
-      base: horizontalFirst
-        ? clamp(right.y + right.height / 2, left.y + inset, left.y + left.height - inset)
-        : clamp(right.x + right.width / 2, left.x + inset, left.x + left.width - inset),
-      point: { x: 0, y: 0 },
-    };
-    const rightPort: RawPort = {
-      relationshipIndex: index,
-      end: "right",
-      entityId: right.id,
-      otherId: left.id,
-      side: rightSide,
-      base: horizontalFirst
-        ? clamp(left.y + left.height / 2, right.y + inset, right.y + right.height - inset)
-        : clamp(left.x + left.width / 2, right.x + inset, right.x + right.width - inset),
-      point: { x: 0, y: 0 },
-    };
-    ports.push([leftPort, rightPort]);
-  });
-
-  const groups: Map<string, RawPort[]> = new Map<string, RawPort[]>();
-  for (const pair of ports) {
-    for (const port of pair) {
-      const key: string = `${port.entityId}:${port.side}:${port.otherId ?? "self"}`;
-      const group: RawPort[] = groups.get(key) ?? [];
-      group.push(port);
-      groups.set(key, group);
-    }
-  }
-  for (const group of groups.values()) {
-    group.sort(
-      (a: RawPort, b: RawPort): number =>
-        a.relationshipIndex - b.relationshipIndex || (a.end === b.end ? 0 : a.end === "left" ? -1 : 1),
+  const anchorAssignment: AnchorAssignment = assignFieldAnchors(
+    plan,
+    entityById,
+    metrics,
+  );
+  const fieldAnchors: readonly ErFieldAnchor[] = anchorAssignment.anchors;
+  const anchorFor = (
+    index: number,
+    role: ErEndpointRole,
+  ): ErFieldAnchor | null => {
+    const groupKey: string | undefined = plan.groupKeyByEndpoint.get(
+      `${index}:${role}`,
     );
-    group.forEach((port: RawPort, index: number): void => {
-      const offset: number = (index - (group.length - 1) / 2) * metrics.parallelOffset;
-      const entity: ErPositionedEntity = entityById.get(port.entityId) as ErPositionedEntity;
-      const horizontal: boolean = port.side === "left" || port.side === "right";
-      const min: number = horizontal
-        ? entity.y + metrics.markerZone
-        : entity.x + metrics.markerZone;
-      const max: number = horizontal
-        ? entity.y + entity.height - metrics.markerZone
-        : entity.x + entity.width - metrics.markerZone;
-      const coordinate: number = clamp(port.base + offset, min, max);
-      port.point = horizontal
-        ? {
-            x: port.side === "left" ? entity.x : entity.x + entity.width,
-            y: coordinate,
-          }
-        : {
-            x: coordinate,
-            y: port.side === "top" ? entity.y : entity.y + entity.height,
-          };
-    });
-  }
-
-  const portFor = (index: number, end: "left" | "right"): RawPort | null => {
-    const pair: RawPort[] | undefined = ports[index];
-    if (pair === undefined) {
+    if (groupKey === undefined) {
       return null;
     }
-    return pair.find((port: RawPort): boolean => port.end === end) ?? null;
+    return anchorAssignment.byGroupKey.get(groupKey) ?? null;
   };
 
   const xs: readonly number[] = verticalChannels;
@@ -1325,67 +1519,40 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
   const selfLoopCounter: Map<string, number> = new Map<string, number>();
 
   document.relationships.forEach((relationship, index: number): void => {
-    const leftEntity: ErPositionedEntity = entityById.get(relationship.left) as ErPositionedEntity;
-    const rightEntity: ErPositionedEntity = entityById.get(relationship.right) as ErPositionedEntity;
+    const fromAnchor: ErFieldAnchor | null = anchorFor(index, "from");
+    const toAnchor: ErFieldAnchor | null = anchorFor(index, "to");
+    if (fromAnchor === null || toAnchor === null) {
+      routes.push({ index, selfLoop: false, points: [] });
+      return;
+    }
 
     if (relationship.left === relationship.right) {
       const loopIndex: number = selfLoopCounter.get(relationship.left) ?? 0;
       selfLoopCounter.set(relationship.left, loopIndex + 1);
       const reach: number =
         metrics.selfLoopSize + loopIndex * metrics.selfLoopOffset;
-      const centreY: number = leftEntity.y + leftEntity.height / 2;
-      const spread: number = metrics.parallelOffset / 2 + loopIndex * metrics.selfLoopOffset;
-      const start: ErPoint = { x: leftEntity.x + leftEntity.width, y: centreY - spread };
-      const end: ErPoint = { x: leftEntity.x + leftEntity.width, y: centreY + spread };
       routes.push({
         index,
         selfLoop: true,
         points: simplify([
-          start,
-          { x: start.x + reach, y: start.y },
-          { x: end.x + reach, y: end.y },
-          end,
+          { x: fromAnchor.x, y: fromAnchor.y },
+          { x: fromAnchor.x - reach, y: fromAnchor.y },
+          { x: toAnchor.x - reach, y: toAnchor.y },
+          { x: toAnchor.x, y: toAnchor.y },
         ]),
       });
       return;
     }
 
-    const leftPort: RawPort | null = portFor(index, "left");
-    const rightPort: RawPort | null = portFor(index, "right");
-    if (leftPort === null || rightPort === null) {
-      routes.push({
-        index,
-        selfLoop: false,
-        points: [leftEntity, rightEntity].map((entity: ErPositionedEntity): ErPoint => ({
-          x: entity.x + entity.width / 2,
-          y: entity.y + entity.height / 2,
-        })),
-      });
-      return;
-    }
-
-    const leftPlacement: PlacedEntity = placedById.get(leftEntity.id) as PlacedEntity;
-    const rightPlacement: PlacedEntity = placedById.get(rightEntity.id) as PlacedEntity;
-    const channelFor = (entity: PlacedEntity, side: Side): number => {
-      switch (side) {
-        case "left":
-          return verticalChannels[entity.column];
-        case "right":
-          return verticalChannels[entity.column + 1];
-        case "top":
-          return horizontalChannels[entity.row];
-        case "bottom":
-          return horizontalChannels[entity.row + 1];
-      }
-    };
-
+    const fromColumn: number = placedById.get(relationship.left)?.column ?? 0;
+    const toColumn: number = placedById.get(relationship.right)?.column ?? 0;
     const points: readonly ErPoint[] = route({
-      start: leftPort.point,
-      startHorizontal: leftPort.side === "left" || leftPort.side === "right",
-      startChannel: channelFor(leftPlacement, leftPort.side),
-      end: rightPort.point,
-      endHorizontal: rightPort.side === "left" || rightPort.side === "right",
-      endChannel: channelFor(rightPlacement, rightPort.side),
+      start: { x: fromAnchor.x, y: fromAnchor.y },
+      startHorizontal: true,
+      startChannel: verticalChannels[fromColumn],
+      end: { x: toAnchor.x, y: toAnchor.y },
+      endHorizontal: true,
+      endChannel: verticalChannels[toColumn],
     });
     routes.push({ index, selfLoop: false, points });
   });
@@ -1431,10 +1598,12 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
     const routePoints: readonly ErPoint[] = routes.find(
       (candidate: RawRelationshipRoute): boolean => candidate.index === pending.index,
     )?.points ?? [];
-    const targetPort: RawPort | null = portFor(pending.index, "right");
+    const targetAnchor: ErFieldAnchor | null = anchorFor(pending.index, "to");
     const lastRoutePoint: ErPoint | undefined = routePoints[routePoints.length - 1];
-    const target: ErPoint = targetPort?.point ??
-      lastRoutePoint ?? { x: 0, y: 0 };
+    const target: ErPoint =
+      targetAnchor !== null
+        ? { x: targetAnchor.x, y: targetAnchor.y }
+        : lastRoutePoint ?? { x: 0, y: 0 };
     const keepOuts: Rect[] = [];
     for (const anchor of [routePoints[0], lastRoutePoint]) {
       if (anchor === undefined) {
@@ -1467,49 +1636,50 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
     labelByIndex.set(pending.index, label);
   }
 
-  const normalFor = (port: RawPort | null, end: "left" | "right"): ErPoint => {
-    if (port !== null) {
-      return sideNormal(port.side);
-    }
-    return end === "left" ? { x: 1, y: 0 } : { x: -1, y: 0 };
-  };
-
   const relationships: readonly ErPositionedRelationship[] = document.relationships.map(
     (relationship, index): ErPositionedRelationship => {
       const route: RawRelationshipRoute | undefined = routes.find(
         (candidate: RawRelationshipRoute): boolean => candidate.index === index,
       );
       const points: readonly ErPoint[] = route?.points ?? [];
-      const leftPort: RawPort | null = portFor(index, "left");
-      const rightPort: RawPort | null = portFor(index, "right");
-      const leftEntity: ErPositionedEntity = entityById.get(relationship.left) as ErPositionedEntity;
-      const selfLoop: boolean = relationship.left === relationship.right;
-      const first: ErPoint = points[0] ?? {
-        x: leftEntity.x + leftEntity.width,
-        y: leftEntity.y + leftEntity.height / 2,
+      const resolvedRelationship: ErResolvedRelationship = resolved[index];
+      const fromAnchor: ErFieldAnchor | null = anchorFor(index, "from");
+      const toAnchor: ErFieldAnchor | null = anchorFor(index, "to");
+      const leftEntity: ErPositionedEntity | undefined = entityById.get(relationship.left);
+      const fromFallback: ErPoint = points[0] ?? {
+        x: leftEntity?.x ?? 0,
+        y: leftEntity?.y ?? 0,
       };
-      const last: ErPoint = points[points.length - 1] ?? first;
-      const leftNormal: ErPoint = selfLoop
-        ? { x: 1, y: 0 }
-        : normalFor(leftPort, "left");
-      const rightNormal: ErPoint = selfLoop
-        ? { x: 1, y: 0 }
-        : normalFor(rightPort, "right");
-      const leftMarker: ErMarker = markerAt(
-        relationship.leftCardinality,
-        leftPort?.point.x ?? first.x,
-        leftPort?.point.y ?? first.y,
-        leftNormal.x,
-        leftNormal.y,
-        metrics,
+      const toFallback: ErPoint = points[points.length - 1] ?? fromFallback;
+      const endpointOf = (
+        role: ErEndpointRole,
+        source: ErResolvedEndpoint,
+        anchor: ErFieldAnchor | null,
+        fallback: ErPoint,
+      ): ErRelationshipEndpoint => ({
+        role,
+        entityId: source.entityId,
+        entityName: source.entityName,
+        field: source.field,
+        display: source.display,
+        cardinality: source.cardinality,
+        anchorId:
+          anchor?.id ??
+          `${source.entityId}.${source.field}:${role}:${source.cardinality}`,
+        x: anchor?.x ?? fallback.x,
+        y: anchor?.y ?? fallback.y,
+      });
+      const from: ErRelationshipEndpoint = endpointOf(
+        "from",
+        resolvedRelationship.from,
+        fromAnchor,
+        fromFallback,
       );
-      const rightMarker: ErMarker = markerAt(
-        relationship.rightCardinality,
-        rightPort?.point.x ?? last.x,
-        rightPort?.point.y ?? last.y,
-        rightNormal.x,
-        rightNormal.y,
-        metrics,
+      const to: ErRelationshipEndpoint = endpointOf(
+        "to",
+        resolvedRelationship.to,
+        toAnchor,
+        toFallback,
       );
       return {
         id: relationship.id,
@@ -1518,11 +1688,17 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
         leftCardinality: relationship.leftCardinality,
         rightCardinality: relationship.rightCardinality,
         lineStyle: relationship.lineStyle,
-        selfLoop,
+        selfLoop: relationship.left === relationship.right,
         points,
         path: roundedPath(points, metrics.edgeCornerRadius),
-        leftMarker,
-        rightMarker,
+        from,
+        to,
+        leftMarker:
+          fromAnchor?.marker ??
+          markerAt(from.cardinality, from.x, from.y, -1, 0, metrics),
+        rightMarker:
+          toAnchor?.marker ??
+          markerAt(to.cardinality, to.x, to.y, -1, 0, metrics),
         label: labelByIndex.get(index) ?? null,
       };
     },
@@ -1567,6 +1743,9 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
       );
     }
   }
+  for (const anchor of fieldAnchors) {
+    include(anchor.x, anchor.y);
+  }
   if (!Number.isFinite(minX)) {
     minX = 0;
     minY = 0;
@@ -1588,6 +1767,7 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
     bounds,
     entities,
     relationships,
+    fieldAnchors,
   };
 }
 

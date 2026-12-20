@@ -139,6 +139,10 @@ export interface ErMetrics {
   readonly channelWidth: number;
   /** Offset between the attachment points of parallel relationships. */
   readonly parallelOffset: number;
+  /** Vertical distance between two field endpoint anchors on one row. */
+  readonly fieldAnchorSpacing: number;
+  /** Padding kept above and below a row's endpoint anchors. */
+  readonly fieldPortPadding: number;
   /** Keep-out distance around a card endpoint for labels. */
   readonly markerZone: number;
   /** Cardinality marker geometry. */
@@ -209,6 +213,8 @@ export interface ErPositionedAttribute {
   readonly y: number;
   readonly width: number;
   readonly height: number;
+  /** Distinct relationship endpoint anchors attached to this field. */
+  readonly anchorCount: number;
   readonly nameLines: readonly string[];
   readonly typeLines: readonly string[];
   /** True when the type shares the first line with the name. */
@@ -250,6 +256,47 @@ export interface ErMarker {
   readonly segments: readonly ErSegment[];
 }
 
+/** Stored endpoint role: `from` is the source's left entity, `to` its right. */
+export type ErEndpointRole = "from" | "to";
+
+/**
+ * One resolved relationship endpoint. `display` is `Table.field`; `x`/`y` is
+ * the shared anchor on that field's left border, so two endpoints with the
+ * same `anchorId` converge on one point and one marker.
+ */
+export interface ErRelationshipEndpoint {
+  readonly role: ErEndpointRole;
+  readonly entityId: string;
+  readonly entityName: string;
+  readonly field: string;
+  readonly display: string;
+  readonly cardinality: ErCardinality;
+  readonly anchorId: string;
+  readonly x: number;
+  readonly y: number;
+}
+
+/**
+ * One distinct endpoint anchor on a field's left border. Anchors group by
+ * `(table, field, role, cardinality)`, so a group is drawn once even when
+ * several relationships converge on it. The navigation panel can reuse
+ * `display`, `role`, and `cardinality` directly.
+ */
+export interface ErFieldAnchor {
+  readonly id: string;
+  readonly entityId: string;
+  readonly entityName: string;
+  readonly field: string;
+  readonly display: string;
+  readonly role: ErEndpointRole;
+  readonly cardinality: ErCardinality;
+  /** Relationships that converge on this anchor, in source order. */
+  readonly relationshipIds: readonly string[];
+  readonly x: number;
+  readonly y: number;
+  readonly marker: ErMarker;
+}
+
 /** A relationship label chip. `x`/`y` is its top-left corner. */
 export interface ErPositionedLabel {
   readonly text: string;
@@ -272,6 +319,10 @@ export interface ErPositionedRelationship {
   readonly points: readonly ErPoint[];
   /** Rounded orthogonal SVG path built from `points`. */
   readonly path: string;
+  /** Resolved left endpoint (`role: "from"`), on its field's left border. */
+  readonly from: ErRelationshipEndpoint;
+  /** Resolved right endpoint (`role: "to"`), on its field's left border. */
+  readonly to: ErRelationshipEndpoint;
   readonly leftMarker: ErMarker;
   readonly rightMarker: ErMarker;
   readonly label: ErPositionedLabel | null;
@@ -284,4 +335,6 @@ export interface ErLayout {
   readonly bounds: ErBounds;
   readonly entities: readonly ErPositionedEntity[];
   readonly relationships: readonly ErPositionedRelationship[];
+  /** One entry per distinct `(field, role, marker type)` anchor. */
+  readonly fieldAnchors: readonly ErFieldAnchor[];
 }

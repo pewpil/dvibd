@@ -91,7 +91,11 @@ function AttributeRow(props: {
     index * props.metrics.attributeLineHeight;
 
   return (
-    <g id={style.attributeRow}>
+    <g
+      id={style.attributeRow}
+      data-field={props.attribute.name}
+      data-anchors={props.attribute.anchorCount}
+    >
       <text id={style.attributeName}>
         <For each={props.attribute.nameLines}>
           {(line, index) => (
@@ -220,9 +224,18 @@ function RelationshipShape(props: {
   );
 }
 
-function MarkerShape(props: { marker: ErMarker }): JSX.Element {
+function MarkerShape(props: {
+  marker: ErMarker;
+  field: string;
+  role: string;
+}): JSX.Element {
   return (
-    <g id={style.marker} data-kind={props.marker.kind}>
+    <g
+      id={style.marker}
+      data-kind={props.marker.kind}
+      data-field={props.field}
+      data-role={props.role}
+    >
       <Show when={props.marker.circle}>
         {(circle) => (
           <circle
@@ -305,11 +318,14 @@ export default function ErView(props: ErViewProps): JSX.Element {
           </For>
         </g>
         <g id={style.markers}>
-          <For each={props.layout.relationships}>
-            {(relationship) => <MarkerShape marker={relationship.leftMarker} />}
-          </For>
-          <For each={props.layout.relationships}>
-            {(relationship) => <MarkerShape marker={relationship.rightMarker} />}
+          <For each={props.layout.fieldAnchors}>
+            {(anchor) => (
+              <MarkerShape
+                marker={anchor.marker}
+                field={anchor.display}
+                role={anchor.role}
+              />
+            )}
           </For>
         </g>
         <g id={style.relationshipLabels}>
