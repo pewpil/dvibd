@@ -1,23 +1,20 @@
 /**
  * The local diagram catalog.
  *
- * The source manifests live under docs/diagrams/ in the repository, but that
+ * The source manifest lives under docs/diagrams/ in the repository, but that
  * directory is local-only and gitignored, so it cannot be imported at runtime
  * or bundled. The entries below are copied verbatim from
- * docs/diagrams/mermaid/manifest.json and docs/diagrams/archify/manifest.json
- * at build time of this source file. Keep them in step by hand when a manifest
- * changes.
+ * docs/diagrams/mermaid/manifest.json at build time of this source file. Keep
+ * them in step by hand when the manifest changes.
  */
 
-export type DiagramSource = "mermaid" | "archify";
+export type DiagramSource = "mermaid";
 
 export type MermaidDiagramType =
   | "flowchart"
   | "sequenceDiagram"
   | "stateDiagram-v2"
   | "erDiagram";
-
-export type ArchifyDiagramType = "architecture" | "sequence" | "erd";
 
 export interface DiagramEntry {
   readonly slug: string;
@@ -45,7 +42,6 @@ export const MERMAID_VERSION: string = "12.4.1";
 
 export const SOURCE_LABELS: Record<DiagramSource, string> = {
   mermaid: "Mermaid",
-  archify: "Archify",
 };
 
 /**
@@ -66,24 +62,11 @@ export const MERMAID_TYPE_LABELS: Record<MermaidDiagramType, string> = {
   erDiagram: "ER diagram",
 };
 
-export const ARCHIFY_TYPE_LABELS: Record<ArchifyDiagramType, string> = {
-  architecture: "Architecture",
-  sequence: "Sequence",
-  erd: "ER diagram",
-};
-
 interface MermaidManifestEntry {
   readonly slug: string;
   readonly title: string;
   readonly type: MermaidDiagramType;
   readonly category: string;
-  readonly use: string;
-}
-
-interface ArchifyManifestEntry {
-  readonly slug: string;
-  readonly title: string;
-  readonly type: ArchifyDiagramType;
   readonly use: string;
 }
 
@@ -216,45 +199,6 @@ const MERMAID_ENTRIES: readonly MermaidManifestEntry[] = [
   },
 ];
 
-const ARCHIFY_ENTRIES: readonly ArchifyManifestEntry[] = [
-  {
-    slug: "apps-architecture",
-    title: "Apps architecture",
-    type: "architecture",
-    use: "System topology, request path, data path, and deployment path for dvibd, social, message, and diagram, including the dvibd marketing and account surface and the diagram app's flowchart reader",
-  },
-  {
-    slug: "diagram-app",
-    title: "Diagram app architecture",
-    type: "architecture",
-    use: "Diagram app architecture: Solid Start on 3005, Document, App, router, middleware, and server config, the static 24-entry catalog, sidebar and drawer with linked flowchart rows, the /d/:slug flowchart reader, getDiagramSource reading local .mmd sources under DIAGRAM_DOCS_DIR, custom parser and layered layout, source view and canvas controls, client and server tests, disabled planned create, planned /new, docs sources on 3004, build and Netlify parity with no deploy, and no Prisma, database, session, or API routes yet",
-  },
-  {
-    slug: "dvibd-marketing",
-    title: "dvibd marketing surface",
-    type: "architecture",
-    use: "dvibd marketing and account GUI: route shells, header and footer, theme resolution, contact form limitation, login and signup flows, external app destinations, and shared server runtime",
-  },
-  {
-    slug: "message-api",
-    title: "Message API architecture",
-    type: "architecture",
-    use: "Message auth/session, conversation, message, SSE, upload metadata/storage, user, and rate-limit request paths",
-  },
-  {
-    slug: "social-api",
-    title: "Social API flows",
-    type: "sequence",
-    use: "Social auth/session, query reads, interaction writes, content writes, settings, and notification paths",
-  },
-  {
-    slug: "shared-data-model",
-    title: "Shared data model",
-    type: "erd",
-    use: "Full shared 23-model Prisma schema, enums, and key relations; authored at standard quality for the dense schema",
-  },
-];
-
 const MERMAID_DIAGRAMS: readonly DiagramEntry[] = MERMAID_ENTRIES.map(
   (entry: MermaidManifestEntry): DiagramEntry => ({
     slug: entry.slug,
@@ -267,23 +211,8 @@ const MERMAID_DIAGRAMS: readonly DiagramEntry[] = MERMAID_ENTRIES.map(
   }),
 );
 
-const ARCHIFY_DIAGRAMS: readonly DiagramEntry[] = ARCHIFY_ENTRIES.map(
-  (entry: ArchifyManifestEntry): DiagramEntry => ({
-    slug: entry.slug,
-    title: entry.title,
-    source: "archify",
-    type: entry.type,
-    typeLabel: ARCHIFY_TYPE_LABELS[entry.type],
-    category: null,
-    use: entry.use,
-  }),
-);
-
-/** All 24 diagrams: 18 Mermaid and 6 Archify, in manifest order. */
-export const DIAGRAMS: readonly DiagramEntry[] = [
-  ...MERMAID_DIAGRAMS,
-  ...ARCHIFY_DIAGRAMS,
-];
+/** All 18 diagrams, in Mermaid manifest order. */
+export const DIAGRAMS: readonly DiagramEntry[] = MERMAID_DIAGRAMS;
 
 /** Case-insensitive match over title, category, use description, and type label. */
 export function filterDiagrams(
@@ -318,38 +247,26 @@ export function groupDiagrams(
   const mermaid: readonly DiagramEntry[] = diagrams.filter(
     (diagram: DiagramEntry): boolean => diagram.source === "mermaid",
   );
-  const archify: readonly DiagramEntry[] = diagrams.filter(
-    (diagram: DiagramEntry): boolean => diagram.source === "archify",
-  );
 
-  const groups: SourceGroup[] = [];
+  if (mermaid.length === 0) {
+    return [];
+  }
 
-  if (mermaid.length > 0) {
-    const categories: readonly CategoryGroup[] = MERMAID_CATEGORIES.map(
-      (name: string): CategoryGroup => ({
-        name,
-        diagrams: mermaid.filter(
-          (diagram: DiagramEntry): boolean => diagram.category === name,
-        ),
-      }),
-    ).filter((category: CategoryGroup): boolean => category.diagrams.length > 0);
+  const categories: readonly CategoryGroup[] = MERMAID_CATEGORIES.map(
+    (name: string): CategoryGroup => ({
+      name,
+      diagrams: mermaid.filter(
+        (diagram: DiagramEntry): boolean => diagram.category === name,
+      ),
+    }),
+  ).filter((category: CategoryGroup): boolean => category.diagrams.length > 0);
 
-    groups.push({
+  return [
+    {
       source: "mermaid",
       label: SOURCE_LABELS.mermaid,
       diagrams: mermaid,
       categories,
-    });
-  }
-
-  if (archify.length > 0) {
-    groups.push({
-      source: "archify",
-      label: SOURCE_LABELS.archify,
-      diagrams: archify,
-      categories: [],
-    });
-  }
-
-  return groups;
+    },
+  ];
 }

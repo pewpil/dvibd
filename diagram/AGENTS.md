@@ -115,8 +115,7 @@ Also:
   `../docs/diagrams`), for the local source reader. Session and database values
   arrive with persistence; do not add them speculatively.
 - Scope: the menu (`/`) and the flowchart reader (`/d/:slug`) are implemented.
-  Create/editor, non-flowchart Mermaid renderers, Archify rendering, and the 404
-  page are pending.
+  Create/editor, non-flowchart Mermaid renderers, and the 404 page are pending.
 - Reader source access: `getDiagramSource` (`src/server/diagramSource.ts`)
   validates the slug with Zod, checks the static catalog, then
   `readMermaidSource` (`src/server/localSource.ts`) reads only

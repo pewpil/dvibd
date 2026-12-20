@@ -11,7 +11,7 @@ export interface SourceHeadingProps {
   onToggle: () => void;
 }
 
-/** Disclosure header for one diagram source (Mermaid or Archify). */
+/** Disclosure header for the Mermaid source heading. */
 export default function SourceHeading(props: SourceHeadingProps): JSX.Element {
   return (
     <button

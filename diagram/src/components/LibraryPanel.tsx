@@ -92,9 +92,7 @@ export default function LibraryPanel(props: LibraryPanelProps): JSX.Element {
 
   /** The reader route exists for Mermaid flowcharts only in this pass. */
   const diagramHref = (diagram: DiagramEntry): string | undefined =>
-    diagram.source === "mermaid" && diagram.type === "flowchart"
-      ? `/d/${diagram.slug}`
-      : undefined;
+    diagram.type === "flowchart" ? `/d/${diagram.slug}` : undefined;
 
   const sourceRegionId = (source: DiagramSource): string =>
     `${props.idPrefix}-source-${source}`;
@@ -163,25 +161,16 @@ export default function LibraryPanel(props: LibraryPanelProps): JSX.Element {
       props.diagrams,
       normalized,
     );
-    const mermaidMatches: boolean = matches.some(
-      (diagram: DiagramEntry): boolean => diagram.source === "mermaid",
-    );
-    const archifyMatches: boolean = matches.some(
-      (diagram: DiagramEntry): boolean => diagram.source === "archify",
-    );
     const firstCategory: string | null =
       MERMAID_CATEGORIES.find((category: string): boolean =>
         matches.some(
-          (diagram: DiagramEntry): boolean =>
-            diagram.source === "mermaid" && diagram.category === category,
+          (diagram: DiagramEntry): boolean => diagram.category === category,
         ),
       ) ?? null;
 
     setDisclosure((state) => {
-      state.sources.mermaid = mermaidMatches;
-      state.sources.archify = archifyMatches;
+      state.sources.mermaid = matches.length > 0;
       state.categories.mermaid = firstCategory;
-      state.categories.archify = null;
     });
   };
 
@@ -276,72 +265,53 @@ export default function LibraryPanel(props: LibraryPanelProps): JSX.Element {
                             id={sourceRegionId(group.source)}
                             class={style.sourceBody}
                           >
-                            <Show
-                              when={group.source === "mermaid"}
-                              fallback={
-                                <ul>
-                                  <For each={group.diagrams}>
-                                    {(diagram) => (
-                                      <DiagramRow
-                                        title={diagram.title}
-                                        typeLabel={diagram.typeLabel}
-                                        href={diagramHref(diagram)}
-                                        selected={props.selectedSlug === diagram.slug}
-                                        onNavigate={props.onDiagramNavigate}
-                                      />
-                                    )}
-                                  </For>
-                                </ul>
-                              }
-                            >
-                              <ul>
-                                <For each={group.categories}>
-                                  {(category) => (
-                                    <li>
-                                      <CategoryHeader
-                                        name={category.name}
-                                        count={category.diagrams.length}
-                                        expanded={categoryExpanded(
+                            <ul>
+                              <For each={group.categories}>
+                                {(category) => (
+                                  <li>
+                                    <CategoryHeader
+                                      name={category.name}
+                                      count={category.diagrams.length}
+                                      expanded={categoryExpanded(
+                                        group.source,
+                                        category.name,
+                                      )}
+                                      controls={categoryRegionId(
+                                        category.name,
+                                      )}
+                                      onToggle={() =>
+                                        toggleCategory(
                                           group.source,
                                           category.name,
-                                        )}
-                                        controls={categoryRegionId(
-                                          category.name,
-                                        )}
-                                        onToggle={() =>
-                                          toggleCategory(
-                                            group.source,
-                                            category.name,
-                                          )
-                                        }
-                                      />
-                                      <Show
-                                        when={categoryExpanded(
-                                          group.source,
-                                          category.name,
-                                        )}
+                                        )
+                                      }
+                                    />
+                                    <Show
+                                      when={categoryExpanded(
+                                        group.source,
+                                        category.name,
+                                      )}
+                                    >
+                                      <ul
+                                        id={categoryRegionId(category.name)}
                                       >
-                                        <ul
-                                          id={categoryRegionId(category.name)}
-                                        >
-                                          <For each={category.diagrams}>
-                                            {(diagram) => (
-                                              <DiagramRow
-                                                title={diagram.title}
-                                                typeLabel={diagram.typeLabel}
-                                                href={diagramHref(diagram)}
-                                                selected={props.selectedSlug === diagram.slug}
-                                                onNavigate={props.onDiagramNavigate}
-                                              />
-                                            )}
-                                          </For>
-                                        </ul>
-                                      </Show>
-                                    </li>
-                                  )}
-                                </For>
-                              </ul>
-                            </Show>
+                                        <For each={category.diagrams}>
+                                          {(diagram) => (
+                                            <DiagramRow
+                                              title={diagram.title}
+                                              typeLabel={diagram.typeLabel}
+                                              href={diagramHref(diagram)}
+                                              selected={props.selectedSlug === diagram.slug}
+                                              onNavigate={props.onDiagramNavigate}
+                                            />
+                                          )}
+                                        </For>
+                                      </ul>
+                                    </Show>
+                                  </li>
+                                )}
+                              </For>
+                            </ul>
                           </div>
                         </Show>
                       </div>

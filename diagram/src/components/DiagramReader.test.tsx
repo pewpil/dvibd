@@ -138,7 +138,7 @@ describe("DiagramReader error and unavailable states", () => {
     );
     expect(
       result.getByText(
-        "The flowchart source could not be parsed. Check the Mermaid syntax and try again.",
+        "The diagram source could not be parsed. Check the Mermaid syntax and try again.",
       ),
     ).toBeInTheDocument();
     expect(
@@ -217,29 +217,13 @@ describe("DiagramReader error and unavailable states", () => {
     ).toBeInTheDocument();
     expect(
       result.getByText(
-        "The reader renders flowcharts in this pass. Open the gallery to read the other diagram types.",
+        "The reader cannot draw this diagram type yet. Open the gallery to read its Mermaid source.",
       ),
     ).toBeInTheDocument();
     expect(result.getByText("ER diagram")).toBeInTheDocument();
     expect(
       result.getByText("docs/diagrams/mermaid/src/shared-data-model.mmd"),
     ).toBeInTheDocument();
-    expect(
-      result.getByRole("button", { name: "Show source" }),
-    ).toBeDisabled();
-    expect(mocks.getDiagramSource).not.toHaveBeenCalled();
-  });
-
-  test("shows the unsupported type state for an Archify diagram without fetching", () => {
-    const result: ReturnType<typeof render> = renderReader("apps-architecture");
-
-    expect(
-      result.getByRole("heading", {
-        name: "This diagram type is not supported yet",
-      }),
-    ).toBeInTheDocument();
-    expect(result.getByText("Architecture")).toBeInTheDocument();
-    expect(result.queryByText(/docs\/diagrams/)).toBeNull();
     expect(
       result.getByRole("button", { name: "Show source" }),
     ).toBeDisabled();

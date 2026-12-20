@@ -36,7 +36,6 @@ export interface DiagramReaderProps {
 
 type ReaderOutcome =
   | { readonly kind: "ok"; readonly source: string }
-  | { readonly kind: "unsupported" }
   | { readonly kind: "missing" }
   | { readonly kind: "read-error" }
   | { readonly kind: "not-found" };
@@ -50,8 +49,6 @@ function outcomeOf(view: DiagramSourceView): ReaderOutcome {
   switch (view.status) {
     case "ok":
       return { kind: "ok", source: view.source };
-    case "unsupported":
-      return { kind: "unsupported" };
     case "missing":
       return { kind: "missing" };
     case "unreadable":
@@ -69,10 +66,8 @@ function okOutcome(
   return outcome.kind === "ok" ? outcome : null;
 }
 
-function sourcePathFor(entry: DiagramEntry): string | undefined {
-  return entry.source === "mermaid"
-    ? `docs/diagrams/mermaid/src/${entry.slug}.mmd`
-    : undefined;
+function sourcePathFor(entry: DiagramEntry): string {
+  return `docs/diagrams/mermaid/src/${entry.slug}.mmd`;
 }
 
 function ReaderFrame(props: {
@@ -135,7 +130,7 @@ function UnsupportedReader(props: { entry: DiagramEntry }): JSX.Element {
         <StatePanel
           tone="empty"
           title="This diagram type is not supported yet"
-          body="The reader renders flowcharts in this pass. Open the gallery to read the other diagram types."
+          body="The reader cannot draw this diagram type yet. Open the gallery to read its Mermaid source."
         />
       </PanelSlot>
     </ReaderFrame>
@@ -376,7 +371,7 @@ function FlowReader(props: FlowReaderProps): JSX.Element {
             <StatePanel
               tone="noMatches"
               title="Could not render this diagram"
-              body="The flowchart source could not be parsed. Check the Mermaid syntax and try again."
+              body="The diagram source could not be parsed. Check the Mermaid syntax and try again."
               actionLabel="Try again"
               onAction={props.onRetry}
             />
@@ -399,9 +394,6 @@ function SourceOutcome(props: {
     <Switch>
       <Match when={outcome().kind === "not-found"}>
         <ReaderNotFound onBack={props.onBack} />
-      </Match>
-      <Match when={outcome().kind === "unsupported"}>
-        <UnsupportedReader entry={props.entry} />
       </Match>
       <Match when={outcome().kind === "missing"}>
         <ReaderState
@@ -437,8 +429,8 @@ function SourceOutcome(props: {
 
 /**
  * The `/d/:slug` reader. The catalog decides the surface before any read:
- * unknown slugs are Not found, non-flowchart Mermaid and Archify entries are
- * Unsupported type, and only a Mermaid flowchart calls `getDiagramSource`.
+ * unknown slugs are Not found, non-flowchart Mermaid entries are Unsupported
+ * type, and only a Mermaid flowchart calls `getDiagramSource`.
  */
 export default function DiagramReader(props: DiagramReaderProps): JSX.Element {
   const navigate = useNavigate();
@@ -451,11 +443,7 @@ export default function DiagramReader(props: DiagramReaderProps): JSX.Element {
 
   const source = createMemo<DiagramSourceView | null>(() => {
     const current: DiagramEntry | undefined = entry();
-    if (
-      current === undefined ||
-      current.source !== "mermaid" ||
-      current.type !== "flowchart"
-    ) {
+    if (current === undefined || current.type !== "flowchart") {
       return null;
     }
     return getDiagramSource(current.slug);
@@ -480,11 +468,7 @@ export default function DiagramReader(props: DiagramReaderProps): JSX.Element {
         <Switch
           fallback={<UnsupportedReader entry={current()} />}
         >
-          <Match
-            when={
-              current().source === "mermaid" && current().type === "flowchart"
-            }
-          >
+          <Match when={current().type === "flowchart"}>
             <Loading fallback={<ReaderLoading entry={current()} />}>
               <Show when={source()}>
                 {(view) => (

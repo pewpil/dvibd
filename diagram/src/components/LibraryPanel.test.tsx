@@ -20,15 +20,6 @@ const FIRST_CATEGORY_ROWS: readonly (readonly [string, string])[] = [
   ["Per-app verification workflow", "Flowchart"],
 ];
 
-const ARCHIFY_ROWS: readonly (readonly [string, string])[] = [
-  ["Apps architecture", "Architecture"],
-  ["Diagram app architecture", "Architecture"],
-  ["dvibd marketing surface", "Architecture"],
-  ["Message API architecture", "Architecture"],
-  ["Social API flows", "Sequence"],
-  ["Shared data model", "ER diagram"],
-];
-
 interface RenderSidebarOptions {
   readonly selectedSlug?: string;
   readonly onDiagramNavigate?: () => void;
@@ -95,18 +86,18 @@ afterEach(() => {
 });
 
 describe("LibraryPanel default menu", () => {
-  test("shows the total count, both source headings, and their manifest counts", () => {
+  test("shows the total count and the single Mermaid source heading", () => {
     const { getByText, getByRole } = renderSidebar();
 
-    expect(getByText("24 diagrams")).toBeInTheDocument();
+    expect(getByText("18 diagrams")).toBeInTheDocument();
 
     const mermaid: HTMLElement = getByRole("button", { name: /Mermaid/ });
     expect(mermaid).toHaveTextContent("18");
     expect(mermaid).toHaveAttribute("aria-expanded", "true");
 
-    const archify: HTMLElement = getByRole("button", { name: /Archify/ });
-    expect(archify).toHaveTextContent("6");
-    expect(archify).toHaveAttribute("aria-expanded", "false");
+    // One source only: the Mermaid heading is the library's only source group.
+    const nav: HTMLElement = getByRole("navigation", { name: "Diagram library" });
+    expect(nav.children).toHaveLength(1);
   });
 
   test("expands Architecture and delivery with its five designed rows", () => {
@@ -120,7 +111,7 @@ describe("LibraryPanel default menu", () => {
     expectRows(controlledRegion(category), FIRST_CATEGORY_ROWS);
   });
 
-  test("keeps the other Mermaid categories and the Archify source collapsed", () => {
+  test("keeps the other Mermaid categories collapsed", () => {
     const { getByRole } = renderSidebar();
 
     for (const name of [
@@ -135,7 +126,6 @@ describe("LibraryPanel default menu", () => {
       expect(category).not.toHaveAttribute("aria-controls");
     }
 
-    expect(document.getElementById("sidebar-source-archify")).toBeNull();
     expect(
       document.getElementById("sidebar-category-data-and-database"),
     ).toBeNull();
@@ -195,20 +185,6 @@ describe("LibraryPanel default menu", () => {
         name: /Database development and migration workflow/,
       }),
     ).toHaveAttribute("href", "/d/database-migration-workflow");
-  });
-
-  test("keeps Archify rows inert", () => {
-    const { getByRole } = renderSidebar();
-    fireEvent.click(getByRole("button", { name: /Archify/ }));
-    flush();
-    const region: HTMLElement = controlledRegion(
-      getByRole("button", { name: /Archify/ }),
-    );
-
-    expect(within(region).queryAllByRole("link")).toHaveLength(0);
-    expect(within(region).getAllByRole("listitem")).toHaveLength(
-      ARCHIFY_ROWS.length,
-    );
   });
 
   test("marks the selected diagram row with aria-current", () => {
@@ -356,9 +332,6 @@ describe("LibraryPanel search", () => {
     const mermaid: HTMLElement = getByRole("button", { name: /Mermaid/ });
     expect(mermaid).toHaveAttribute("aria-expanded", "true");
     expect(mermaid).toHaveTextContent("4");
-    const archify: HTMLElement = getByRole("button", { name: /Archify/ });
-    expect(archify).toHaveAttribute("aria-expanded", "true");
-    expect(archify).toHaveTextContent("2");
     expect(
       getByRole("button", { name: /Architecture and delivery/ }),
     ).toHaveAttribute("aria-expanded", "true");
@@ -366,7 +339,7 @@ describe("LibraryPanel search", () => {
       getByText("System topology for dvibd, social, message, and diagram"),
     ).toBeInTheDocument();
     // The total count is the catalog size, not the filtered size.
-    expect(getByText("24 diagrams")).toBeInTheDocument();
+    expect(getByText("18 diagrams")).toBeInTheDocument();
   });
 
   test("shows the no-matches state with the trimmed query and a clear action", () => {
@@ -430,17 +403,6 @@ describe("LibraryPanel disclosures", () => {
     expect(
       getByRole("button", { name: /Architecture and delivery/ }),
     ).toHaveAttribute("aria-expanded", "true");
-  });
-
-  test("expanding Archify reveals its six manifest rows", () => {
-    const { getByRole } = renderSidebar();
-    const archify: HTMLElement = getByRole("button", { name: /Archify/ });
-
-    fireEvent.click(archify);
-    flush();
-
-    expect(archify).toHaveAttribute("aria-expanded", "true");
-    expectRows(controlledRegion(archify), ARCHIFY_ROWS);
   });
 
   test("expanding another Mermaid category collapses the open one", () => {

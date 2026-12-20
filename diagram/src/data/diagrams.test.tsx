@@ -8,17 +8,15 @@ import {
   SOURCE_LABELS,
   type CategoryGroup,
   type DiagramEntry,
-  type DiagramSource,
   type SourceGroup,
 } from "./diagrams";
 
-function entry(source: DiagramSource, slug: string): DiagramEntry {
+function entry(slug: string): DiagramEntry {
   const found: DiagramEntry | undefined = DIAGRAMS.find(
-    (diagram: DiagramEntry): boolean =>
-      diagram.source === source && diagram.slug === slug,
+    (diagram: DiagramEntry): boolean => diagram.slug === slug,
   );
   if (found === undefined) {
-    throw new Error(`Expected a ${source} diagram with slug ${slug}`);
+    throw new Error(`Expected a diagram with slug ${slug}`);
   }
   return found;
 }
@@ -34,23 +32,20 @@ function mermaidGroup(): SourceGroup {
 }
 
 describe("diagram catalog", () => {
-  test("catalogs the whole manifest set with unique slugs per source", () => {
-    expect(DIAGRAMS).toHaveLength(24);
+  test("catalogs the whole manifest set with unique slugs", () => {
+    expect(DIAGRAMS).toHaveLength(18);
     expect(
-      DIAGRAMS.filter((diagram: DiagramEntry): boolean => diagram.source === "mermaid"),
-    ).toHaveLength(18);
-    expect(
-      DIAGRAMS.filter((diagram: DiagramEntry): boolean => diagram.source === "archify"),
-    ).toHaveLength(6);
+      DIAGRAMS.every(
+        (diagram: DiagramEntry): boolean => diagram.source === "mermaid",
+      ),
+    ).toBe(true);
     expect(MERMAID_VERSION).toBe("12.4.1");
-    expect(SOURCE_LABELS).toEqual({ mermaid: "Mermaid", archify: "Archify" });
+    expect(SOURCE_LABELS).toEqual({ mermaid: "Mermaid" });
 
-    for (const source of ["mermaid", "archify"] as const) {
-      const slugs: readonly string[] = DIAGRAMS.filter(
-        (diagram: DiagramEntry): boolean => diagram.source === source,
-      ).map((diagram: DiagramEntry): string => diagram.slug);
-      expect(new Set<string>(slugs).size).toBe(slugs.length);
-    }
+    const slugs: readonly string[] = DIAGRAMS.map(
+      (diagram: DiagramEntry): string => diagram.slug,
+    );
+    expect(new Set<string>(slugs).size).toBe(slugs.length);
 
     for (const diagram of DIAGRAMS) {
       expect(diagram.title.length).toBeGreaterThan(0);
@@ -62,9 +57,10 @@ describe("diagram catalog", () => {
 
   test("groups Mermaid by manifest category order and counts", () => {
     const groups: readonly SourceGroup[] = groupDiagrams(DIAGRAMS);
-    expect(groups).toHaveLength(2);
+    expect(groups).toHaveLength(1);
 
     const mermaid: SourceGroup = mermaidGroup();
+    expect(mermaid.label).toBe("Mermaid");
     expect(mermaid.diagrams).toHaveLength(18);
     expect(
       mermaid.categories.map((category: CategoryGroup): string => category.name),
@@ -74,54 +70,36 @@ describe("diagram catalog", () => {
         (category: CategoryGroup): number => category.diagrams.length,
       ),
     ).toEqual([5, 2, 6, 5]);
-
-    const archify: SourceGroup | undefined = groups.find(
-      (group: SourceGroup): boolean => group.source === "archify",
-    );
-    if (archify === undefined) {
-      throw new Error("Expected the Archify group");
-    }
-    expect(archify.label).toBe("Archify");
-    expect(archify.diagrams).toHaveLength(6);
-    expect(archify.categories).toHaveLength(0);
   });
 
   test("maps manifest types to readable labels", () => {
-    expect(entry("mermaid", "system-topology").typeLabel).toBe("Flowchart");
-    expect(entry("mermaid", "request-lifecycle").typeLabel).toBe("Sequence");
-    expect(entry("mermaid", "message-realtime-sse").typeLabel).toBe("State");
-    expect(entry("mermaid", "shared-data-model").typeLabel).toBe("ER diagram");
-    expect(entry("archify", "apps-architecture").typeLabel).toBe("Architecture");
-    expect(entry("archify", "social-api").typeLabel).toBe("Sequence");
-    expect(entry("archify", "shared-data-model").typeLabel).toBe("ER diagram");
+    expect(entry("system-topology").typeLabel).toBe("Flowchart");
+    expect(entry("request-lifecycle").typeLabel).toBe("Sequence");
+    expect(entry("message-realtime-sse").typeLabel).toBe("State");
+    expect(entry("shared-data-model").typeLabel).toBe("ER diagram");
   });
 
   test("includes the diagram app entries and the retitled topology", () => {
-    const topology: DiagramEntry = entry("mermaid", "system-topology");
+    const topology: DiagramEntry = entry("system-topology");
     expect(topology.title).toBe(
       "System topology for dvibd, social, message, and diagram",
     );
 
-    const routeStates: DiagramEntry = entry("mermaid", "diagram-route-states");
+    const routeStates: DiagramEntry = entry("diagram-route-states");
     expect(routeStates.title).toBe(
       "Diagram app routes, reader, and surface states",
     );
     expect(routeStates.use).toContain("flowchart reader");
     expect(routeStates.typeLabel).toBe("Flowchart");
     expect(routeStates.category).toBe("Routes and UI states");
-
-    const app: DiagramEntry = entry("archify", "diagram-app");
-    expect(app.title).toBe("Diagram app architecture");
-    expect(app.typeLabel).toBe("Architecture");
-    expect(app.category).toBeNull();
   });
 
   test("filters case-insensitively across title, category, use, and type label", () => {
-    expect(filterDiagrams(DIAGRAMS, "")).toHaveLength(24);
-    expect(filterDiagrams(DIAGRAMS, "   ")).toHaveLength(24);
+    expect(filterDiagrams(DIAGRAMS, "")).toHaveLength(18);
+    expect(filterDiagrams(DIAGRAMS, "   ")).toHaveLength(18);
 
     const social: readonly DiagramEntry[] = filterDiagrams(DIAGRAMS, "  SOCIAL ");
-    expect(social).toHaveLength(6);
+    expect(social).toHaveLength(4);
 
     const flowcharts: readonly DiagramEntry[] = filterDiagrams(
       DIAGRAMS,
@@ -168,23 +146,15 @@ describe("diagram catalog", () => {
   });
 
   test("omits empty sources and categories from a filtered grouping", () => {
-    const archifyOnly: readonly SourceGroup[] = groupDiagrams(
-      filterDiagrams(DIAGRAMS, "apps architecture"),
-    );
-    expect(archifyOnly).toHaveLength(1);
-    expect(archifyOnly[0]?.source).toBe("archify");
-
     const social: readonly SourceGroup[] = groupDiagrams(
       filterDiagrams(DIAGRAMS, "social"),
     );
-    const mermaid: SourceGroup | undefined = social.find(
-      (group: SourceGroup): boolean => group.source === "mermaid",
-    );
-    if (mermaid === undefined) {
-      throw new Error("Expected the filtered Mermaid group");
-    }
+    expect(social).toHaveLength(1);
+    expect(social[0]?.source).toBe("mermaid");
     expect(
-      mermaid.categories.map((category: CategoryGroup): string => category.name),
+      social[0]?.categories.map(
+        (category: CategoryGroup): string => category.name,
+      ),
     ).toEqual([
       "Architecture and delivery",
       "Auth, APIs, realtime, and storage",

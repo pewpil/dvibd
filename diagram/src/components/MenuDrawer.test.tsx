@@ -101,9 +101,6 @@ describe("MenuDrawer when open", () => {
         within(dialog).getByRole("button", { name: new RegExp(name) }),
       ).toHaveAttribute("aria-expanded", "false");
     }
-    expect(
-      within(dialog).getByRole("button", { name: /Archify/ }),
-    ).toHaveAttribute("aria-expanded", "false");
   });
 
   test("omits the sidebar footer and theme toggle from the drawer", () => {
@@ -183,8 +180,8 @@ describe("MenuDrawer when open", () => {
     const close: HTMLElement = within(dialog).getByRole("button", {
       name: "Close menu",
     });
-    const last: HTMLElement = within(dialog).getByRole("button", {
-      name: /Archify/,
+    const last: HTMLElement = within(dialog).getByRole("link", {
+      name: /Diagram app routes, reader, and surface states/,
     });
 
     last.focus();
@@ -200,8 +197,8 @@ describe("MenuDrawer when open", () => {
     const close: HTMLElement = within(dialog).getByRole("button", {
       name: "Close menu",
     });
-    const last: HTMLElement = within(dialog).getByRole("button", {
-      name: /Archify/,
+    const last: HTMLElement = within(dialog).getByRole("link", {
+      name: /Diagram app routes, reader, and surface states/,
     });
 
     close.focus();

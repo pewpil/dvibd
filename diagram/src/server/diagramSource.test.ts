@@ -86,15 +86,6 @@ describe("getDiagramSource", (): void => {
     });
   });
 
-  it("reports an Archify diagram as unsupported", async (): Promise<void> => {
-    for (const slug of ["apps-architecture", "diagram-app"]) {
-      expect(await callSource(slug)).toEqual({
-        status: "unsupported",
-        slug,
-      });
-    }
-  });
-
   it("reads a catalogued Mermaid source from the configured docs tree", async (): Promise<void> => {
     await writeFile(path.join(sourceDir, "system-topology.mmd"), FLOWCHART);
     process.env.DIAGRAM_DOCS_DIR = docsDir;
