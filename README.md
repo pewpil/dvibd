@@ -49,10 +49,11 @@ window, and whether it is accepting agents.
 Each app uses `@solidjs/vite-plugin` with `start: true` and `ssr: true`,
 TypeScript 7, and file-system routing through `filesystem-routing`. The product
 apps add Solid server functions, API routes, Zod validation at their
-boundaries, signed cookie sessions, and Prisma access; `diagram` is menu-only,
-with Start SSR and a client-only typed env (`VITE_APP_NAME`), and no server
-functions, API routes, database, or session yet. Netlify serves `dist/client`
-and runs one streaming function around `dist/server/server.js`.
+boundaries, signed cookie sessions, and Prisma access; `diagram` is a menu and
+flowchart reader with Start SSR, a typed env (`VITE_APP_NAME`, plus the optional
+server-only `DIAGRAM_DOCS_DIR`), one local-source server query, and no API
+routes, database, or session yet. Netlify serves `dist/client` and runs one
+streaming function around `dist/server/server.js`.
 
 ## Requirements
 
@@ -111,7 +112,10 @@ Production splits relational data from binary objects.
   Prisma Postgres URL. A `prisma+postgres://` Accelerate URL needs a deliberate
   adapter change; do not hand one to `PrismaPg`.
 
-The `diagram` app has no relational or object storage in this pass.
+The `diagram` app has no relational or object storage in this pass. Its
+flowchart reader reads local `.mmd` sources from `docs/diagrams` through a
+server query; when that local tree is absent, as in a deployment, the reader
+shows Source unavailable.
 
 ## Verification
 
@@ -122,8 +126,8 @@ cd message && npm run typecheck && npm run lint && npm test && npm run build
 cd diagram && npm run typecheck && npm run lint && npm test && npm run build
 ```
 
-`diagram` has a client Vitest project only in this pass; its server suite
-arrives with API routes.
+`diagram` runs client and server Vitest projects; the server suite covers the
+local source reader.
 
 ## Diagrams
 

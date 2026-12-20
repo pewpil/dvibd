@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { fileRoutes } from "filesystem-routing/vite";
 import { defineConfig } from "vitest/config";
 import solid from "@solidjs/vite-plugin";
@@ -39,8 +40,9 @@ export default defineConfig({
   test: {
     globals: false,
     setupFiles: ["./vitest-setup.ts"],
-    // Component tests run in a DOM against the browser build. A node server
-    // project is added when server-runtime tests exist.
+    // Two projects because they need different halves of the framework:
+    // component tests run in a DOM against the browser build, server-runtime
+    // tests run in node against the real server build.
     projects: [
       {
         extends: true,
@@ -48,6 +50,26 @@ export default defineConfig({
           name: "client",
           environment: "jsdom",
           include: ["src/**/*.test.tsx"],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "server",
+          // environment:'node' projects get the server posture from the
+          // plugin automatically (server conditions, framework inlined).
+          environment: "node",
+          include: ["src/server/**/*.test.ts"],
+          alias: [
+            // Tests run outside the turnkey server: the plugin's env module
+            // is stubbed with the same contract (live process.env reads).
+            {
+              find: "virtual:solid-env/server",
+              replacement: fileURLToPath(
+                new URL("./vitest-env-server-stub.ts", import.meta.url),
+              ),
+            },
+          ],
         },
       },
     ],

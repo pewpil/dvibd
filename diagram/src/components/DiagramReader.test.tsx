@@ -1,0 +1,623 @@
+import { captureArtifact, expectNoDiagnostics } from "@solidjs/diagnostics";
+import { cleanup, fireEvent, render, within } from "@solidjs/testing-library";
+import { flush } from "solid-js";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { DiagramSourceView } from "../server/diagramSource";
+import { route } from "../routes/(gui)/d/[slug]";
+import DiagramReader from "./DiagramReader";
+
+const mocks = vi.hoisted(() => ({
+  getDiagramSource: vi.fn(),
+  revalidate: vi.fn(),
+  navigate: vi.fn(),
+}));
+
+vi.mock("../server/diagramSource", () => ({
+  getDiagramSource: Object.assign(mocks.getDiagramSource, {
+    keyFor: (slug: string): string => `diagramSource:${slug}`,
+  }),
+}));
+
+vi.mock("@solidjs/router", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@solidjs/router")>();
+  return {
+    ...actual,
+    useNavigate: () => mocks.navigate,
+    revalidate: (key?: string): void => mocks.revalidate(key),
+  };
+});
+
+const SLUG: string = "verification-workflow";
+
+const CATALOG_TITLE: string = "Per-app verification workflow";
+
+const VALID_SOURCE: string = "flowchart TB\n  A[Start] --> B[Done]\n";
+
+function queueSource(view: DiagramSourceView): void {
+  mocks.getDiagramSource.mockResolvedValueOnce(view);
+}
+
+function renderReader(slug: string): ReturnType<typeof render> {
+  const result: ReturnType<typeof render> = render(() => (
+    <DiagramReader slug={slug} />
+  ));
+  flush();
+  return result;
+}
+
+function renderedReader(): ReturnType<typeof render> {
+  queueSource({ status: "ok", slug: SLUG, source: VALID_SOURCE });
+  return renderReader(SLUG);
+}
+
+function zoomStatus(result: ReturnType<typeof render>): string {
+  return result.getByRole("status").textContent ?? "";
+}
+
+beforeEach(() => {
+  mocks.getDiagramSource.mockReset();
+  mocks.revalidate.mockReset();
+  mocks.navigate.mockReset();
+});
+
+afterEach(() => {
+  cleanup();
+  document.title = "";
+});
+
+describe("DiagramReader default view", () => {
+  test("renders a flowchart with the catalog title, type chip, and source path", async () => {
+    queueSource({ status: "ok", slug: SLUG, source: VALID_SOURCE });
+    const result: ReturnType<typeof render> = renderReader(SLUG);
+
+    await vi.waitFor(() =>
+      expect(
+        result.getByRole("img", { name: CATALOG_TITLE }),
+      ).toBeInTheDocument(),
+    );
+
+    expect(result.getByRole("heading", { level: 1 })).toHaveTextContent(
+      CATALOG_TITLE,
+    );
+    expect(result.getByText("Flowchart")).toBeInTheDocument();
+    expect(
+      result.getByText(`docs/diagrams/mermaid/src/${SLUG}.mmd`),
+    ).toBeInTheDocument();
+    expect(
+      result.getByRole("button", { name: "Show source" }),
+    ).toBeEnabled();
+    expect(
+      within(result.getByRole("banner")).getByRole("button", {
+        name: "Fit diagram",
+      }),
+    ).toBeEnabled();
+    expect(zoomStatus(result)).toBe("100%");
+  });
+
+  test("prefers the frontmatter title over the catalog title", async () => {
+    queueSource({
+      status: "ok",
+      slug: SLUG,
+      source: "---\ntitle: Source title\n---\nflowchart TB\n  A --> B\n",
+    });
+    const result: ReturnType<typeof render> = renderReader(SLUG);
+
+    await vi.waitFor(() =>
+      expect(
+        result.getByRole("img", { name: "Source title" }),
+      ).toBeInTheDocument(),
+    );
+    expect(result.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Source title",
+    );
+  });
+
+  test("shows the loading state while the source query is pending", () => {
+    mocks.getDiagramSource.mockReturnValueOnce(
+      new Promise<DiagramSourceView>(() => {}),
+    );
+    const result: ReturnType<typeof render> = renderReader(SLUG);
+
+    expect(result.getByText("Loading diagram.")).toBeInTheDocument();
+    expect(result.getByRole("heading", { level: 1 })).toHaveTextContent(
+      CATALOG_TITLE,
+    );
+    expect(result.queryByRole("img")).toBeNull();
+  });
+});
+
+describe("DiagramReader error and unavailable states", () => {
+  test("shows the render error state for unparseable Mermaid and retries", async () => {
+    queueSource({ status: "ok", slug: SLUG, source: "not a flowchart" });
+    const result: ReturnType<typeof render> = renderReader(SLUG);
+
+    await vi.waitFor(() =>
+      expect(
+        result.getByRole("heading", { name: "Could not render this diagram" }),
+      ).toBeInTheDocument(),
+    );
+    expect(
+      result.getByText(
+        "The flowchart source could not be parsed. Check the Mermaid syntax and try again.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      result.getByRole("button", { name: "Show source" }),
+    ).toBeEnabled();
+    expect(
+      result.getByRole("button", { name: "Fit diagram" }),
+    ).toBeDisabled();
+
+    fireEvent.click(result.getByRole("button", { name: "Try again" }));
+
+    expect(mocks.revalidate).toHaveBeenCalledWith(`diagramSource:${SLUG}`);
+  });
+
+  test("shows the read error state for an unreadable source and retries", async () => {
+    queueSource({ status: "unreadable", slug: SLUG, reason: "io" });
+    const result: ReturnType<typeof render> = renderReader(SLUG);
+
+    await vi.waitFor(() =>
+      expect(
+        result.getByRole("heading", { name: "Could not read this diagram" }),
+      ).toBeInTheDocument(),
+    );
+    expect(
+      result.getByText(
+        "The diagram source file could not be read. Try again, or open another diagram.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      result.getByRole("button", { name: "Show source" }),
+    ).toBeDisabled();
+
+    fireEvent.click(result.getByRole("button", { name: "Try again" }));
+
+    expect(mocks.revalidate).toHaveBeenCalledWith(`diagramSource:${SLUG}`);
+  });
+
+  test("maps an invalid source path or encoding to the read error state", async () => {
+    queueSource({ status: "invalid", slug: SLUG, reason: "encoding" });
+    const result: ReturnType<typeof render> = renderReader(SLUG);
+
+    await vi.waitFor(() =>
+      expect(
+        result.getByRole("heading", { name: "Could not read this diagram" }),
+      ).toBeInTheDocument(),
+    );
+  });
+
+  test("shows the source unavailable state with a way back to the library", async () => {
+    queueSource({ status: "missing", slug: SLUG, reason: "source" });
+    const result: ReturnType<typeof render> = renderReader(SLUG);
+
+    await vi.waitFor(() =>
+      expect(
+        result.getByRole("heading", { name: "Source unavailable" }),
+      ).toBeInTheDocument(),
+    );
+    expect(
+      result.getByText(
+        "This diagram is listed in the catalog but its source file is missing.",
+      ),
+    ).toBeInTheDocument();
+
+    fireEvent.click(result.getByRole("button", { name: "Back to library" }));
+
+    expect(mocks.navigate).toHaveBeenCalledWith("/");
+  });
+
+  test("shows the unsupported type state for a non-flowchart Mermaid diagram without fetching", () => {
+    const result: ReturnType<typeof render> = renderReader("shared-data-model");
+
+    expect(
+      result.getByRole("heading", {
+        name: "This diagram type is not supported yet",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      result.getByText(
+        "The reader renders flowcharts in this pass. Open the gallery to read the other diagram types.",
+      ),
+    ).toBeInTheDocument();
+    expect(result.getByText("ER diagram")).toBeInTheDocument();
+    expect(
+      result.getByText("docs/diagrams/mermaid/src/shared-data-model.mmd"),
+    ).toBeInTheDocument();
+    expect(
+      result.getByRole("button", { name: "Show source" }),
+    ).toBeDisabled();
+    expect(mocks.getDiagramSource).not.toHaveBeenCalled();
+  });
+
+  test("shows the unsupported type state for an Archify diagram without fetching", () => {
+    const result: ReturnType<typeof render> = renderReader("apps-architecture");
+
+    expect(
+      result.getByRole("heading", {
+        name: "This diagram type is not supported yet",
+      }),
+    ).toBeInTheDocument();
+    expect(result.getByText("Architecture")).toBeInTheDocument();
+    expect(result.queryByText(/docs\/diagrams/)).toBeNull();
+    expect(
+      result.getByRole("button", { name: "Show source" }),
+    ).toBeDisabled();
+    expect(mocks.getDiagramSource).not.toHaveBeenCalled();
+  });
+
+  test("shows the not found state for an unknown slug with a way back", () => {
+    const result: ReturnType<typeof render> = renderReader("not-in-catalog");
+    const heading: HTMLElement = result.getByRole("heading", {
+      name: "Diagram not found",
+    });
+
+    expect(heading).toBeInTheDocument();
+    expect(
+      result.getByText("No diagram with that address exists in the library."),
+    ).toBeInTheDocument();
+    expect(result.queryByRole("button", { name: "Show source" })).toBeNull();
+    expect(mocks.getDiagramSource).not.toHaveBeenCalled();
+
+    // The panel is announced politely: it is inside the aria-live slot.
+    const liveRegion: HTMLElement | null = heading.closest(
+      '[aria-live="polite"]',
+    );
+    expect(liveRegion).not.toBeNull();
+    expect(liveRegion).toHaveAttribute("aria-live", "polite");
+    expect(liveRegion).toContainElement(
+      result.getByRole("button", { name: "Back to library" }),
+    );
+
+    fireEvent.click(result.getByRole("button", { name: "Back to library" }));
+
+    expect(mocks.navigate).toHaveBeenCalledWith("/");
+  });
+});
+
+describe("DiagramReader source view", () => {
+  test("opens the source view and moves focus to the code region", async () => {
+    const result: ReturnType<typeof render> = renderedReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    const toggle: HTMLElement = result.getByRole("button", {
+      name: "Show source",
+    });
+
+    fireEvent.click(toggle);
+    flush();
+
+    expect(toggle).toHaveAccessibleName("Hide source");
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const region: HTMLElement = result.getByRole("region", { name: "Source" });
+    expect(
+      within(region).getByText(`${SLUG}.mmd`),
+    ).toBeInTheDocument();
+    const code: HTMLElement = within(region).getByLabelText(
+      `Mermaid source for ${CATALOG_TITLE}`,
+    );
+    expect(code.textContent).toBe(VALID_SOURCE);
+    expect(document.activeElement).toBe(code);
+    expect(result.queryByRole("toolbar")).toBeNull();
+    expect(
+      result.getByRole("button", { name: "Fit diagram" }),
+    ).toBeDisabled();
+  });
+
+  test("Escape closes the source view and returns focus to the header toggle", async () => {
+    const result: ReturnType<typeof render> = renderedReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    const toggle: HTMLElement = result.getByRole("button", {
+      name: "Show source",
+    });
+    fireEvent.click(toggle);
+    flush();
+    const code: HTMLElement = result.getByLabelText(
+      `Mermaid source for ${CATALOG_TITLE}`,
+    );
+
+    const notCanceled: boolean = fireEvent.keyDown(code, { key: "Escape" });
+    flush();
+
+    expect(notCanceled).toBe(false);
+    expect(toggle).toHaveAccessibleName("Show source");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(document.activeElement).toBe(toggle);
+    expect(result.getByRole("toolbar")).toBeInTheDocument();
+  });
+
+  test("the in-panel Hide source action closes the source view", async () => {
+    const result: ReturnType<typeof render> = renderedReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    fireEvent.click(result.getByRole("button", { name: "Show source" }));
+    flush();
+
+    const region: HTMLElement = result.getByRole("region", { name: "Source" });
+    fireEvent.click(within(region).getByRole("button", { name: "Hide source" }));
+    flush();
+
+    expect(result.queryByRole("region", { name: "Source" })).toBeNull();
+    expect(
+      result.getByRole("button", { name: "Show source" }),
+    ).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("renders the source as text, not markup", async () => {
+    const markupSource: string =
+      "flowchart TB\n  A[<img src=x onerror=alert(1)>] --> B\n";
+    queueSource({ status: "ok", slug: SLUG, source: markupSource });
+    const result: ReturnType<typeof render> = renderReader(SLUG);
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+
+    fireEvent.click(result.getByRole("button", { name: "Show source" }));
+    flush();
+
+    const code: HTMLElement = result.getByLabelText(
+      `Mermaid source for ${CATALOG_TITLE}`,
+    );
+    expect(code.textContent).toBe(markupSource);
+    expect(result.container.querySelector("img")).toBeNull();
+  });
+
+  test("points the source toggle at the rendered source region", async () => {
+    const result: ReturnType<typeof render> = renderedReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    const toggle: HTMLElement = result.getByRole("button", {
+      name: "Show source",
+    });
+    fireEvent.click(toggle);
+    flush();
+
+    const region: HTMLElement = result.getByRole("region", { name: "Source" });
+    const controls: string | null = toggle.getAttribute("aria-controls");
+    expect(controls).toBe(region.id);
+    expect(document.getElementById(controls ?? "")).toBe(region);
+  });
+});
+
+describe("DiagramReader zoom and pan", () => {
+  test("zooms in and out in 25% steps and clamps at the bounds", async () => {
+    const result: ReturnType<typeof render> = renderedReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    const toolbar: HTMLElement = result.getByRole("toolbar", {
+      name: "Canvas controls",
+    });
+
+    fireEvent.click(within(toolbar).getByRole("button", { name: "Zoom in" }));
+    flush();
+    expect(zoomStatus(result)).toBe("125%");
+
+    fireEvent.click(within(toolbar).getByRole("button", { name: "Zoom out" }));
+    flush();
+    expect(zoomStatus(result)).toBe("100%");
+
+    fireEvent.click(within(toolbar).getByRole("button", { name: "Zoom out" }));
+    flush();
+    fireEvent.click(within(toolbar).getByRole("button", { name: "Zoom out" }));
+    flush();
+    expect(zoomStatus(result)).toBe("50%");
+    expect(
+      within(toolbar).getByRole("button", { name: "Zoom out" }),
+    ).toBeDisabled();
+
+    for (let step: number = 0; step < 6; step += 1) {
+      fireEvent.click(within(toolbar).getByRole("button", { name: "Zoom in" }));
+      flush();
+    }
+    expect(zoomStatus(result)).toBe("200%");
+    expect(
+      within(toolbar).getByRole("button", { name: "Zoom in" }),
+    ).toBeDisabled();
+  });
+
+  test("fits the diagram to the viewport and returns to 100% when it fits", async () => {
+    const result: ReturnType<typeof render> = renderedReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    const image: SVGSVGElement = result.getByRole("img", {
+      name: CATALOG_TITLE,
+    }) as unknown as SVGSVGElement;
+    const contentWidth: number = Number(image.getAttribute("width"));
+    const contentHeight: number = Number(image.getAttribute("height"));
+    const viewport: HTMLElement = result.getByLabelText(
+      `Flowchart canvas for ${CATALOG_TITLE}`,
+    );
+    const fit: HTMLElement = result.getAllByRole("button", {
+      name: "Fit diagram",
+    })[0];
+
+    stubViewportSize(viewport, contentWidth * 0.75, contentHeight * 0.75);
+    fireEvent.click(fit);
+    flush();
+    expect(zoomStatus(result)).toBe("75%");
+
+    fireEvent.keyDown(viewport, { key: "+" });
+    flush();
+    expect(zoomStatus(result)).toBe("100%");
+    expect(fireEvent.keyDown(viewport, { key: "F" })).toBe(false);
+    flush();
+    expect(zoomStatus(result)).toBe("75%");
+
+    stubViewportSize(viewport, contentWidth * 2, contentHeight * 2);
+    fireEvent.click(fit);
+    flush();
+    expect(zoomStatus(result)).toBe("100%");
+  });
+
+  test("supports keyboard zoom and reset on the canvas", async () => {
+    const result: ReturnType<typeof render> = renderedReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    const viewport: HTMLElement = result.getByLabelText(
+      `Flowchart canvas for ${CATALOG_TITLE}`,
+    );
+
+    expect(fireEvent.keyDown(viewport, { key: "+" })).toBe(false);
+    flush();
+    expect(zoomStatus(result)).toBe("125%");
+
+    fireEvent.keyDown(viewport, { key: "-" });
+    flush();
+    expect(zoomStatus(result)).toBe("100%");
+
+    fireEvent.keyDown(viewport, { key: "+" });
+    flush();
+    fireEvent.keyDown(viewport, { key: "0" });
+    flush();
+    expect(zoomStatus(result)).toBe("100%");
+  });
+
+  test("pans the canvas with the arrow keys", async () => {
+    const result: ReturnType<typeof render> = renderedReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    const viewport: HTMLElement = result.getByLabelText(
+      `Flowchart canvas for ${CATALOG_TITLE}`,
+    );
+    const before: number = viewport.scrollLeft;
+
+    expect(fireEvent.keyDown(viewport, { key: "ArrowRight" })).toBe(false);
+
+    expect(viewport.scrollLeft).toBe(before + 32);
+  });
+
+  test("zooms with Ctrl+wheel and ignores a plain wheel", async () => {
+    const result: ReturnType<typeof render> = renderedReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    const viewport: HTMLElement = result.getByLabelText(
+      `Flowchart canvas for ${CATALOG_TITLE}`,
+    );
+
+    fireEvent.wheel(viewport, { deltaY: 100 });
+    flush();
+    expect(zoomStatus(result)).toBe("100%");
+
+    fireEvent.wheel(viewport, { deltaY: -100, ctrlKey: true });
+    flush();
+    expect(zoomStatus(result)).toBe("125%");
+  });
+
+  test("pans the canvas by dragging", async () => {
+    const result: ReturnType<typeof render> = renderedReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    const viewport: HTMLElement = result.getByLabelText(
+      `Flowchart canvas for ${CATALOG_TITLE}`,
+    );
+    Object.defineProperty(viewport, "setPointerCapture", {
+      configurable: true,
+      value: vi.fn(),
+    });
+    const before: number = viewport.scrollLeft;
+
+    fireEvent.pointerDown(viewport, { pointerId: 1, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(viewport, { pointerId: 1, clientX: 60, clientY: 80 });
+
+    expect(viewport.scrollLeft).toBe(before + 40);
+  });
+});
+
+describe("DiagramReader reactivity", () => {
+  test("opening the source view produces no reactive diagnostics", async () => {
+    const { artifact } = await captureArtifact(
+      async (): Promise<void> => {
+        const result: ReturnType<typeof render> = renderedReader();
+        await vi.waitFor(() =>
+          expect(
+            result.getByRole("img", { name: CATALOG_TITLE }),
+          ).toBeInTheDocument(),
+        );
+        fireEvent.click(result.getByRole("button", { name: "Show source" }));
+        flush();
+      },
+      { scenario: "reader-source", attribution: false },
+    );
+
+    expectNoDiagnostics(artifact);
+  });
+
+  test("zooming the canvas produces no reactive diagnostics", async () => {
+    const { artifact } = await captureArtifact(
+      async (): Promise<void> => {
+        const result: ReturnType<typeof render> = renderedReader();
+        await vi.waitFor(() =>
+          expect(
+            result.getByRole("img", { name: CATALOG_TITLE }),
+          ).toBeInTheDocument(),
+        );
+        const toolbar: HTMLElement = result.getByRole("toolbar", {
+          name: "Canvas controls",
+        });
+        fireEvent.click(
+          within(toolbar).getByRole("button", { name: "Zoom in" }),
+        );
+        flush();
+      },
+      { scenario: "reader-zoom", attribution: false },
+    );
+
+    expectNoDiagnostics(artifact);
+  });
+});
+
+describe("DiagramReader route", () => {
+  test("preloads an unknown slug as a client no-op", () => {
+    const preload = route.preload;
+    expect(preload).toBeTypeOf("function");
+    if (preload === undefined) {
+      throw new Error("Expected the reader preload");
+    }
+
+    const argsFor = (
+      slug: string,
+    ): Parameters<NonNullable<typeof route.preload>>[0] => ({
+      params: { slug },
+      location: {
+        pathname: `/d/${slug}`,
+        search: "",
+        hash: "",
+        query: {},
+        state: null,
+        key: "test",
+      },
+      intent: "navigate",
+    });
+
+    // httpStatus(404) only writes a server response status; the client call is
+    // a no-op, so jsdom can only observe that both branches return undefined.
+    expect(preload(argsFor(SLUG))).toBeUndefined();
+    expect(preload(argsFor("not-in-catalog"))).toBeUndefined();
+  });
+});
+
+function stubViewportSize(
+  element: HTMLElement,
+  width: number,
+  height: number,
+): void {
+  Object.defineProperty(element, "clientWidth", {
+    configurable: true,
+    value: width,
+  });
+  Object.defineProperty(element, "clientHeight", {
+    configurable: true,
+    value: height,
+  });
+}

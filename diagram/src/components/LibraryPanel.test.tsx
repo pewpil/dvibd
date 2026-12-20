@@ -1,7 +1,7 @@
 import { captureArtifact, expectNoDiagnostics } from "@solidjs/diagnostics";
 import { cleanup, fireEvent, render, within } from "@solidjs/testing-library";
 import { flush } from "solid-js";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { DIAGRAMS, type DiagramEntry } from "../data/diagrams";
 import LibraryPanel, {
   type LibraryDisclosureDefaults,
@@ -29,8 +29,14 @@ const ARCHIFY_ROWS: readonly (readonly [string, string])[] = [
   ["Shared data model", "ER diagram"],
 ];
 
+interface RenderSidebarOptions {
+  readonly selectedSlug?: string;
+  readonly onDiagramNavigate?: () => void;
+}
+
 function renderSidebar(
   diagrams: readonly DiagramEntry[] = DIAGRAMS,
+  options: RenderSidebarOptions = {},
 ): ReturnType<typeof render> {
   const result: ReturnType<typeof render> = render(() => (
     <LibraryPanel
@@ -38,6 +44,8 @@ function renderSidebar(
       idPrefix="sidebar"
       diagrams={diagrams}
       defaults={SIDEBAR_DEFAULTS}
+      selectedSlug={options.selectedSlug}
+      onDiagramNavigate={options.onDiagramNavigate}
     />
   ));
   flush();
@@ -149,16 +157,127 @@ describe("LibraryPanel default menu", () => {
     }
   });
 
-  test("renders diagram rows as plain list items with no navigation", () => {
+  test("links flowchart rows to the reader route", () => {
     const { getByRole } = renderSidebar();
     const region: HTMLElement = controlledRegion(
       getByRole("button", { name: /Architecture and delivery/ }),
     );
 
-    for (const row of within(region).getAllByRole("listitem")) {
-      expect(within(row).queryByRole("link")).toBeNull();
-      expect(within(row).queryByRole("button")).toBeNull();
-    }
+    expect(
+      within(region).getByRole("link", {
+        name: /System topology for dvibd, social, message, and diagram/,
+      }),
+    ).toHaveAttribute("href", "/d/system-topology");
+    // Four of the five entries are flowcharts; the request lifecycle is a sequence.
+    expect(within(region).getAllByRole("link")).toHaveLength(
+      FIRST_CATEGORY_ROWS.length - 1,
+    );
+    const sequenceRow: HTMLElement = rowFor(
+      region,
+      "Production Netlify and local Vite request lifecycle",
+    );
+    expect(within(sequenceRow).queryByRole("link")).toBeNull();
+  });
+
+  test("keeps a non-flowchart Mermaid row inert", () => {
+    const { getByRole } = renderSidebar();
+    fireEvent.click(getByRole("button", { name: /Data and database/ }));
+    flush();
+    const region: HTMLElement = controlledRegion(
+      getByRole("button", { name: /Data and database/ }),
+    );
+
+    const erRow: HTMLElement = rowFor(region, "Shared 23-model Prisma data model");
+    expect(within(erRow).queryByRole("link")).toBeNull();
+    expect(within(erRow).queryByRole("button")).toBeNull();
+    expect(
+      within(region).getByRole("link", {
+        name: /Database development and migration workflow/,
+      }),
+    ).toHaveAttribute("href", "/d/database-migration-workflow");
+  });
+
+  test("keeps Archify rows inert", () => {
+    const { getByRole } = renderSidebar();
+    fireEvent.click(getByRole("button", { name: /Archify/ }));
+    flush();
+    const region: HTMLElement = controlledRegion(
+      getByRole("button", { name: /Archify/ }),
+    );
+
+    expect(within(region).queryAllByRole("link")).toHaveLength(0);
+    expect(within(region).getAllByRole("listitem")).toHaveLength(
+      ARCHIFY_ROWS.length,
+    );
+  });
+
+  test("marks the selected diagram row with aria-current", () => {
+    const { getByRole } = renderSidebar(DIAGRAMS, {
+      selectedSlug: "system-topology",
+    });
+    const region: HTMLElement = controlledRegion(
+      getByRole("button", { name: /Architecture and delivery/ }),
+    );
+
+    expect(
+      within(region).getByRole("link", { name: /System topology/ }),
+    ).toHaveAttribute("aria-current", "page");
+    expect(
+      within(region).getByRole("link", { name: /Per-app verification workflow/ }),
+    ).not.toHaveAttribute("aria-current");
+  });
+
+  test("opens the selected diagram's source and category on first render", () => {
+    const { getByRole } = renderSidebar(DIAGRAMS, {
+      selectedSlug: "database-migration-workflow",
+    });
+
+    expect(getByRole("button", { name: /Mermaid/ })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    const data: HTMLElement = getByRole("button", {
+      name: /Data and database/,
+    });
+    expect(data).toHaveAttribute("aria-expanded", "true");
+    expect(
+      getByRole("button", { name: /Architecture and delivery/ }),
+    ).toHaveAttribute("aria-expanded", "false");
+
+    const link: HTMLElement = within(controlledRegion(data)).getByRole("link", {
+      name: /Database development and migration workflow/,
+    });
+    expect(link).toHaveAttribute("href", "/d/database-migration-workflow");
+    expect(link).toHaveAttribute("aria-current", "page");
+  });
+
+  test("keeps the designed Architecture default when no diagram is selected", () => {
+    const { getByRole } = renderSidebar();
+
+    expect(
+      getByRole("button", { name: /Architecture and delivery/ }),
+    ).toHaveAttribute("aria-expanded", "true");
+    expect(
+      getByRole("button", { name: /Data and database/ }),
+    ).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("calls onDiagramNavigate after a linked row activates", () => {
+    const onNavigate = vi.fn<() => void>();
+    const { getByRole } = renderSidebar(DIAGRAMS, {
+      onDiagramNavigate: onNavigate,
+    });
+    const region: HTMLElement = controlledRegion(
+      getByRole("button", { name: /Architecture and delivery/ }),
+    );
+    const link: HTMLElement = within(region).getByRole("link", {
+      name: /System topology/,
+    });
+    link.addEventListener("click", (event: Event): void => event.preventDefault());
+
+    fireEvent.click(link);
+
+    expect(onNavigate).toHaveBeenCalledTimes(1);
   });
 
   test("renders the source footer with the Mermaid version and local sources", () => {

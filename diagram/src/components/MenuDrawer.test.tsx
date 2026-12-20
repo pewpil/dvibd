@@ -10,7 +10,7 @@ const DRAWER_CATEGORY_ROWS: readonly (readonly [string, string])[] = [
   ["Social route and surface states", "Flowchart"],
   ["Message route and surface states", "Flowchart"],
   ["dvibd marketing routes, shell, and form states", "Flowchart"],
-  ["Diagram app menu routes and surface states", "Flowchart"],
+  ["Diagram app routes, reader, and surface states", "Flowchart"],
 ];
 
 function renderDrawer(

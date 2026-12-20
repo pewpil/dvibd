@@ -9,7 +9,11 @@ export type GlyphName =
   | "search"
   | "chevron"
   | "sun"
-  | "moon";
+  | "moon"
+  | "zoom-in"
+  | "zoom-out"
+  | "fit"
+  | "source";
 
 export interface GlyphProps {
   name: GlyphName;
@@ -56,6 +60,20 @@ export default function Glyph(props: GlyphProps): JSX.Element {
         </Match>
         <Match when={props.name === "moon"}>
           <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+        </Match>
+        <Match when={props.name === "zoom-in"}>
+          <circle cx="11" cy="11" r="6.5" />
+          <path d="M16 16l4.5 4.5M11 8v6M8 11h6" />
+        </Match>
+        <Match when={props.name === "zoom-out"}>
+          <circle cx="11" cy="11" r="6.5" />
+          <path d="M16 16l4.5 4.5M8 11h6" />
+        </Match>
+        <Match when={props.name === "fit"}>
+          <path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5" />
+        </Match>
+        <Match when={props.name === "source"}>
+          <path d="M9 6l-5 6 5 6M15 6l5 6-5 6" />
         </Match>
       </Switch>
     </svg>

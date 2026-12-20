@@ -10,6 +10,8 @@ export interface MenuDrawerProps {
   open: boolean;
   onClose: () => void;
   diagrams: readonly DiagramEntry[];
+  /** Marks the row of the diagram currently open in the reader. */
+  selectedSlug?: string;
 }
 
 /** Mobile drawer defaults: Mermaid open, Routes and UI states expanded. */
@@ -130,6 +132,8 @@ export default function MenuDrawer(props: MenuDrawerProps): JSX.Element {
           idPrefix={DRAWER_PREFIX}
           diagrams={props.diagrams}
           defaults={DRAWER_DEFAULTS}
+          selectedSlug={props.selectedSlug}
+          onDiagramNavigate={props.onClose}
           onClose={props.onClose}
         />
       </div>

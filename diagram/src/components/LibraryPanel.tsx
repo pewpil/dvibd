@@ -41,6 +41,10 @@ export interface LibraryPanelProps {
   /** Namespaces the DOM ids shared by the two rendered panels. */
   idPrefix: string;
   variant: LibraryPanelVariant;
+  /** Marks the row of the diagram currently open in the reader. */
+  selectedSlug?: string;
+  /** Called after a linked row activates, e.g. to close the drawer. */
+  onDiagramNavigate?: () => void;
   onClose?: () => void;
 }
 
@@ -86,6 +90,12 @@ export default function LibraryPanel(props: LibraryPanelProps): JSX.Element {
 
   const createNoteId = (): string => `${props.idPrefix}-create-note`;
 
+  /** The reader route exists for Mermaid flowcharts only in this pass. */
+  const diagramHref = (diagram: DiagramEntry): string | undefined =>
+    diagram.source === "mermaid" && diagram.type === "flowchart"
+      ? `/d/${diagram.slug}`
+      : undefined;
+
   const sourceRegionId = (source: DiagramSource): string =>
     `${props.idPrefix}-source-${source}`;
 
@@ -94,13 +104,33 @@ export default function LibraryPanel(props: LibraryPanelProps): JSX.Element {
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")}`;
 
-  /** Overrides win over the design defaults; the defaults stay reactive. */
+  /** The entry whose row is selected, when the route passes a known slug. */
+  const selectedEntry = (): DiagramEntry | undefined =>
+    props.selectedSlug === undefined
+      ? undefined
+      : props.diagrams.find(
+          (diagram: DiagramEntry): boolean => diagram.slug === props.selectedSlug,
+        );
+
+  /**
+   * Defaults follow the selected entry so its row is visible on first render,
+   * including SSR. With no selection the surface's designed defaults apply.
+   */
+  const defaultSource = (): DiagramSource =>
+    selectedEntry()?.source ?? props.defaults.source;
+
+  const defaultCategory = (): string | null => {
+    const selected: DiagramEntry | undefined = selectedEntry();
+    return selected !== undefined ? selected.category : props.defaults.category;
+  };
+
+  /** Overrides win over the defaults; the defaults stay reactive. */
   const sourceExpanded = (source: DiagramSource): boolean => {
     const override: boolean | undefined = disclosure.sources[source];
     if (override !== undefined) {
       return override;
     }
-    return props.defaults.source === source;
+    return defaultSource() === source;
   };
 
   const categoryExpanded = (
@@ -111,9 +141,7 @@ export default function LibraryPanel(props: LibraryPanelProps): JSX.Element {
     if (open !== undefined) {
       return open === category;
     }
-    return (
-      props.defaults.source === source && props.defaults.category === category
-    );
+    return defaultSource() === source && defaultCategory() === category;
   };
 
   const resetDisclosure = (): void => {
@@ -257,6 +285,9 @@ export default function LibraryPanel(props: LibraryPanelProps): JSX.Element {
                                       <DiagramRow
                                         title={diagram.title}
                                         typeLabel={diagram.typeLabel}
+                                        href={diagramHref(diagram)}
+                                        selected={props.selectedSlug === diagram.slug}
+                                        onNavigate={props.onDiagramNavigate}
                                       />
                                     )}
                                   </For>
@@ -298,6 +329,9 @@ export default function LibraryPanel(props: LibraryPanelProps): JSX.Element {
                                               <DiagramRow
                                                 title={diagram.title}
                                                 typeLabel={diagram.typeLabel}
+                                                href={diagramHref(diagram)}
+                                                selected={props.selectedSlug === diagram.slug}
+                                                onNavigate={props.onDiagramNavigate}
                                               />
                                             )}
                                           </For>

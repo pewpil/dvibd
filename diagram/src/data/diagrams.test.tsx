@@ -103,7 +103,10 @@ describe("diagram catalog", () => {
     );
 
     const routeStates: DiagramEntry = entry("mermaid", "diagram-route-states");
-    expect(routeStates.title).toBe("Diagram app menu routes and surface states");
+    expect(routeStates.title).toBe(
+      "Diagram app routes, reader, and surface states",
+    );
+    expect(routeStates.use).toContain("flowchart reader");
     expect(routeStates.typeLabel).toBe("Flowchart");
     expect(routeStates.category).toBe("Routes and UI states");
 
@@ -124,10 +127,33 @@ describe("diagram catalog", () => {
       DIAGRAMS,
       "flowchart",
     );
-    expect(flowcharts.length).toBeGreaterThan(0);
-    for (const diagram of flowcharts) {
-      expect(diagram.typeLabel).toBe("Flowchart");
-    }
+    // The filter contract: title, category, use, and type label are searched.
+    const expectedFlowcharts: readonly string[] = DIAGRAMS.filter(
+      (diagram: DiagramEntry): boolean =>
+        [
+          diagram.title,
+          diagram.category ?? "",
+          diagram.use,
+          diagram.typeLabel,
+        ].some((value: string): boolean =>
+          value.toLowerCase().includes("flowchart"),
+        ),
+    ).map((diagram: DiagramEntry): string => diagram.slug);
+    expect(flowcharts.map((diagram: DiagramEntry): string => diagram.slug)).toEqual(
+      expectedFlowcharts,
+    );
+    // The request-lifecycle use mentions the flowchart reader, so a Sequence
+    // entry is a real match, not a type-label-only result.
+    expect(
+      flowcharts.some(
+        (diagram: DiagramEntry): boolean => diagram.slug === "request-lifecycle",
+      ),
+    ).toBe(true);
+    expect(
+      flowcharts.some(
+        (diagram: DiagramEntry): boolean => diagram.typeLabel === "Sequence",
+      ),
+    ).toBe(true);
 
     const routes: readonly DiagramEntry[] = filterDiagrams(
       DIAGRAMS,

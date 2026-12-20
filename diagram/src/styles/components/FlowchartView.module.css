@@ -1,0 +1,96 @@
+figure#flowchart {
+  display: block;
+  margin: 0;
+  /* The canvas owns pointer interaction; the drawing never intercepts it. */
+  pointer-events: none;
+
+  & > svg#svg {
+    display: block;
+    overflow: visible;
+
+    & > defs > marker > path#arrowHead {
+      fill: var(--ink-soft);
+    }
+
+    & > g#groups > g#group {
+      & > rect#groupFrame {
+        fill: var(--wash);
+        stroke: var(--ink-soft);
+        stroke-width: 1;
+      }
+    }
+
+    /* Titles sit above the edges so a crossing line never wins over the text. */
+    & > g#groupTitles > text#groupTitle {
+      fill: var(--ink-soft);
+      font-family: var(--font-heading);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    & > g#edges > path#edge {
+      fill: none;
+      stroke: var(--ink-soft);
+      stroke-width: 1.5;
+      stroke-linejoin: round;
+
+      &.edgeDotted {
+        stroke-dasharray: 6 4;
+      }
+    }
+
+    & > g#edgeLabels > g {
+      & > rect#edgeLabelChip {
+        fill: var(--bg);
+        stroke: var(--line);
+        stroke-width: 1;
+      }
+
+      & > text#edgeLabelText {
+        fill: var(--ink-soft);
+        font-family: var(--font-body);
+        font-size: 12px;
+        font-weight: 500;
+      }
+    }
+
+    & > g#nodes > g#node {
+      /*
+       * Opaque underlay so the translucent paper fill does not let group
+       * washes, edges or labels show through a node.
+       */
+      & > rect#nodeUnderlay,
+      & > polygon#nodeUnderlay,
+      & > path#nodeUnderlay {
+        fill: var(--bg);
+        stroke: none;
+      }
+
+      & > rect#nodeProcess,
+      & > path#nodeDatabase {
+        fill: var(--surface-strong);
+        stroke: var(--ink-soft);
+        stroke-width: 1.5;
+      }
+
+      & > polygon#nodeDecision {
+        fill: var(--wash);
+        stroke: var(--ink-soft);
+        stroke-width: 1.5;
+      }
+
+      & > path#nodeDatabaseRim {
+        fill: none;
+        stroke: var(--ink-soft);
+        stroke-width: 1.5;
+      }
+
+      & > text#nodeLabel {
+        fill: var(--ink);
+        font-family: var(--font-body);
+        font-size: 14px;
+        font-weight: 500;
+      }
+    }
+  }
+}

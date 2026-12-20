@@ -35,6 +35,12 @@ declare module "virtual:file-routes" {
   /** The flat route manifest, in scan order. */
   const routes: readonly [
     {
+      path: "/(gui)/d/:slug";
+      page: true;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/(gui)/d/[slug]"), Extract<"default", keyof typeof import("./src/routes/(gui)/d/[slug]")>>>;
+      $$route: FileRouteEagerRef<Pick<typeof import("./src/routes/(gui)/d/[slug]"), Extract<"route", keyof typeof import("./src/routes/(gui)/d/[slug]")>>>;
+    },
+    {
       path: "/(gui)/";
       page: true;
       $component: FileRouteLazyRef<Pick<typeof import("./src/routes/(gui)/index"), Extract<"default", keyof typeof import("./src/routes/(gui)/index")>>>;
@@ -51,6 +57,14 @@ declare module "virtual:file-routes" {
       page: true;
       $component: FileRouteLazyRef<Pick<typeof import("./src/routes/(gui)/index"), Extract<"default", keyof typeof import("./src/routes/(gui)/index")>>>;
       $$route?: undefined;
+      children?: undefined;
+    },
+    {
+      path: "/d/:slug";
+      id: "/(gui)/d/:slug";
+      page: true;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/(gui)/d/[slug]"), Extract<"default", keyof typeof import("./src/routes/(gui)/d/[slug]")>>>;
+      $$route: FileRouteEagerRef<Pick<typeof import("./src/routes/(gui)/d/[slug]"), Extract<"route", keyof typeof import("./src/routes/(gui)/d/[slug]")>>>;
       children?: undefined;
     }
   ];

@@ -1,0 +1,5 @@
+/*
+ * The reader route composes DiagramWorkspace and DiagramReader, which own the
+ * shared shell and the reader surface, so this route has no visual rules of
+ * its own. The mirror stays so every route keeps its CSS Module mapping.
+ */

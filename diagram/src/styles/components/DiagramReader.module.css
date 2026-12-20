@@ -1,0 +1,97 @@
+main#readerFrame {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--surface-strong);
+  overflow: hidden;
+
+  & > div#readerBody {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+
+    /* 240ms opacity state swap (design 13.12); reduced motion caps it globally. */
+    & > * {
+      animation: readerSwap var(--duration-exit) ease-out;
+    }
+
+    & > div#stateSlot {
+      display: grid;
+      flex: 1;
+      place-items: center;
+      min-height: 0;
+      padding: var(--space-4) var(--space-4) 3.5rem;
+      overflow: auto;
+
+      & > div#panelWidth {
+        width: 18rem;
+        max-width: 100%;
+      }
+    }
+
+    & > div#loadingBlock {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: var(--space-6);
+      min-height: 0;
+      padding: var(--space-8) var(--space-4);
+
+      & > div#skeleton {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        width: 15rem;
+
+        & > div {
+          width: 100%;
+          height: 4.1875rem;
+          border-radius: var(--radius-control);
+          background: var(--wash);
+        }
+
+        & > div:last-child {
+          height: 5.4375rem;
+        }
+
+        & > span {
+          width: 1.5px;
+          height: 1.75rem;
+          background: var(--line);
+        }
+      }
+
+      & > p#loadingStatus {
+        margin: 0;
+        color: var(--ink-soft);
+        font-size: var(--type-small);
+        font-weight: 500;
+        line-height: 1.45;
+        text-align: center;
+      }
+    }
+  }
+}
+
+@keyframes readerSwap {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 59.99em) {
+  main#readerFrame {
+    flex: 1;
+  }
+}

@@ -2,4 +2,9 @@ svg#glyph {
   display: block;
   flex: none;
   overflow: visible;
+
+  /* Keep the designed 2px stroke weight at every rendered icon size. */
+  & :where(path, circle, line, rect, ellipse, polygon) {
+    vector-effect: non-scaling-stroke;
+  }
 }

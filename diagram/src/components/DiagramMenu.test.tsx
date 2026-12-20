@@ -113,6 +113,21 @@ describe("DiagramMenu route", () => {
     expect(result.queryByRole("dialog")).toBeNull();
   });
 
+  test("a drawer row link closes the drawer and returns focus to the menu button", () => {
+    const { dialog, result } = openDrawer();
+    const link: HTMLElement = within(dialog).getByRole("link", {
+      name: /Diagram app routes, reader, and surface states/,
+    });
+    link.addEventListener("click", (event: Event): void => event.preventDefault());
+
+    fireEvent.click(link);
+    flush();
+
+    expect(menuButton()).toHaveAccessibleName("Open menu");
+    expect(document.activeElement).toBe(menuButton());
+    expect(result.queryByRole("dialog")).toBeNull();
+  });
+
   test("opening the menu produces no reactive diagnostics", async () => {
     const { artifact } = await captureArtifact(
       (): void => {

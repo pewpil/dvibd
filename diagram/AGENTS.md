@@ -110,14 +110,24 @@ Also:
 
 - App id: `diagram`. Dev port: `3005`.
 - Read the project root `../AGENTS.md` before changing this app.
-- This app has no Prisma client, database, or session in this menu-only pass.
-  Its `env.ts` defines no server values yet; session and database values
-  arrive with persistence. Do not add them speculatively.
-- Scope: read and render the project's diagrams first, then create them. The
-  menu surface comes first; the reader and create routes follow.
+- This app has no Prisma client, database, session, API routes, or storage. Its
+  `env.ts` defines one optional server value, `DIAGRAM_DOCS_DIR` (default
+  `../docs/diagrams`), for the local source reader. Session and database values
+  arrive with persistence; do not add them speculatively.
+- Scope: the menu (`/`) and the flowchart reader (`/d/:slug`) are implemented.
+  Create/editor, non-flowchart Mermaid renderers, Archify rendering, and the 404
+  page are pending.
+- Reader source access: `getDiagramSource` (`src/server/diagramSource.ts`)
+  validates the slug with Zod, checks the static catalog, then
+  `readMermaidSource` (`src/server/localSource.ts`) reads only
+  `docsDir/mermaid/src/<slug>.mmd` with realpath containment, a 1 MiB cap, and
+  typed failure results. Sources are local and gitignored: never commit or
+  bundle them. A deployment without the docs tree shows Source unavailable.
+- Client and server Vitest projects: component tests run in jsdom, and the
+  source reader runs in the node project under `src/server/**/*.test.ts`.
 - The canonical design record is `../.superdesign/diagram.md` with the design
-  file `../.superdesign/diagram.figcraft`. Implement the menu only from an
-  approved handoff there.
+  file `../.superdesign/diagram.figcraft`. Implement the menu and reader only
+  from an approved handoff there.
 - `diagrams` on port `3004` is the static docs server
   (`scripts/serve-diagrams.mjs`); `diagram` on port `3005` is this Solid app.
 - Do not deploy without an explicit user request.

@@ -1,0 +1,287 @@
+import { captureArtifact, expectNoDiagnostics } from "@solidjs/diagnostics";
+import { cleanup, render } from "@solidjs/testing-library";
+import { flush } from "solid-js";
+import { afterEach, describe, expect, test } from "vitest";
+import FlowchartView from "./FlowchartView";
+import { layoutFlowchart } from "../lib/flowchart/layout";
+import { DEFAULT_FLOW_METRICS } from "../lib/flowchart/metrics";
+import { parseMermaidFlowchart } from "../lib/flowchart/parse-mermaid";
+import type {
+  FlowLayout,
+  FlowParseResult,
+  FlowPositionedNode,
+} from "../lib/flowchart/types";
+import style from "../styles/components/FlowchartView.module.css";
+
+const SOURCE: string = [
+  "flowchart TB",
+  "  subgraph one[Group One]",
+  "    A[Start] --> B{Decision}",
+  "  end",
+  "  B -->|yes| C[(Database)]",
+  "  B -.-> D[Done]",
+].join("\n");
+
+function layoutOf(source: string): FlowLayout {
+  const result: FlowParseResult = parseMermaidFlowchart(source);
+  if (result.document === null) {
+    throw new Error(
+      `Expected a parsed document; issues: ${JSON.stringify(result.issues)}`,
+    );
+  }
+  return layoutFlowchart(result.document, DEFAULT_FLOW_METRICS);
+}
+
+function renderView(
+  layout: FlowLayout = layoutOf(SOURCE),
+  slug: string = "test-slug",
+  title: string = "Test diagram",
+): ReturnType<typeof render> {
+  return render(() => (
+    <FlowchartView layout={layout} title={title} slug={slug} />
+  ));
+}
+
+function svgOf(container: HTMLElement): SVGSVGElement {
+  const svg: SVGSVGElement | null = container.querySelector("svg");
+  if (svg === null) {
+    throw new Error("Expected the flowchart SVG");
+  }
+  return svg;
+}
+
+function groupFor(svg: SVGSVGElement, label: string): SVGGElement {
+  const text: SVGTextElement | undefined = Array.from(
+    svg.querySelectorAll("text"),
+  ).find((candidate: SVGTextElement): boolean =>
+    (candidate.textContent ?? "").includes(label),
+  );
+  if (text === undefined) {
+    throw new Error(`Expected a text node for ${label}`);
+  }
+  const group: SVGGElement | null = text.closest("g");
+  if (group === null) {
+    throw new Error(`Expected a group around ${label}`);
+  }
+  return group;
+}
+
+function foreground(group: SVGGElement, selector: string): Element[] {
+  return Array.from(group.querySelectorAll(selector)).filter(
+    (element: Element): boolean =>
+      element.getAttribute("data-underlay") !== "true",
+  );
+}
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("FlowchartView", () => {
+  test("renders an accessible image with a title and a summary description", () => {
+    const layout: FlowLayout = layoutOf(SOURCE);
+    const { getByRole } = renderView(layout);
+
+    const image: SVGSVGElement = getByRole("img", {
+      name: "Test diagram",
+    }) as unknown as SVGSVGElement;
+
+    expect(image.tagName.toLowerCase()).toBe("svg");
+    expect(image).toHaveAttribute("width", String(layout.width));
+    expect(image).toHaveAttribute("height", String(layout.height));
+    expect(image.querySelector("title")).toHaveTextContent("Test diagram");
+    expect(image.querySelector("desc")).toHaveTextContent(
+      `Flowchart with ${layout.nodes.length} nodes and ${layout.edges.length} edges, rendered from Mermaid source.`,
+    );
+  });
+
+  test("draws rectangle, diamond, and cylinder node shapes", () => {
+    const layout: FlowLayout = layoutOf(SOURCE);
+    const { container } = renderView(layout);
+    const svg: SVGSVGElement = svgOf(container);
+    const nodeOf = (id: string): FlowPositionedNode => {
+      const node: FlowPositionedNode | undefined = layout.nodes.find(
+        (candidate: FlowPositionedNode): boolean => candidate.id === id,
+      );
+      if (node === undefined) {
+        throw new Error(`Expected a positioned node ${id}`);
+      }
+      return node;
+    };
+    const underlayOf = (group: SVGGElement): SVGElement => {
+      const underlay: SVGElement | null = group.querySelector<SVGElement>(
+        '[data-underlay="true"]',
+      );
+      if (underlay === null) {
+        throw new Error("Expected an opaque underlay");
+      }
+      return underlay;
+    };
+
+    const start: FlowPositionedNode = nodeOf("A");
+    const process: SVGGElement = groupFor(svg, "Start");
+    const processRects: Element[] = foreground(process, "rect");
+    expect(processRects).toHaveLength(1);
+    expect(foreground(process, "polygon")).toHaveLength(0);
+    const processRect: Element = processRects[0];
+    expect(processRect.id).toBe(style.nodeProcess);
+    expect(Number(processRect.getAttribute("x"))).toBeCloseTo(start.x, 6);
+    expect(Number(processRect.getAttribute("y"))).toBeCloseTo(start.y, 6);
+    expect(Number(processRect.getAttribute("width"))).toBeCloseTo(start.width, 6);
+    expect(Number(processRect.getAttribute("height"))).toBeCloseTo(start.height, 6);
+    const processUnderlay: SVGElement = underlayOf(process);
+    expect(processUnderlay.id).toBe(style.nodeUnderlay);
+    expect(processUnderlay.getAttribute("width")).toBe(
+      processRect.getAttribute("width"),
+    );
+    expect(processUnderlay.getAttribute("height")).toBe(
+      processRect.getAttribute("height"),
+    );
+
+    const decisionNode: FlowPositionedNode = nodeOf("B");
+    const decision: SVGGElement = groupFor(svg, "Decision");
+    const decisionPolygons: Element[] = foreground(decision, "polygon");
+    expect(decisionPolygons).toHaveLength(1);
+    expect(foreground(decision, "rect")).toHaveLength(0);
+    const decisionPolygon: Element = decisionPolygons[0];
+    expect(decisionPolygon.id).toBe(style.nodeDecision);
+    const diamondXs: number[] = (decisionPolygon.getAttribute("points") ?? "")
+      .trim()
+      .split(/\s+/)
+      .map((pair: string): number => Number(pair.split(",")[0]));
+    const diamondYs: number[] = (decisionPolygon.getAttribute("points") ?? "")
+      .trim()
+      .split(/\s+/)
+      .map((pair: string): number => Number(pair.split(",")[1]));
+    expect(Math.min(...diamondXs)).toBeCloseTo(decisionNode.x, 6);
+    expect(Math.max(...diamondXs)).toBeCloseTo(decisionNode.x + decisionNode.width, 6);
+    expect(Math.min(...diamondYs)).toBeCloseTo(decisionNode.y, 6);
+    expect(Math.max(...diamondYs)).toBeCloseTo(decisionNode.y + decisionNode.height, 6);
+    expect(underlayOf(decision).getAttribute("points")).toBe(
+      decisionPolygon.getAttribute("points"),
+    );
+
+    const database: SVGGElement = groupFor(svg, "Database");
+    const databasePaths: Element[] = foreground(database, "path");
+    expect(databasePaths).toHaveLength(2);
+    expect(databasePaths[0].id).toBe(style.nodeDatabase);
+    expect(databasePaths[1].id).toBe(style.nodeDatabaseRim);
+    const body: string = databasePaths[0].getAttribute("d") ?? "";
+    expect(body.startsWith("M ")).toBe(true);
+    expect(body).toContain("A ");
+    expect(body).not.toContain("NaN");
+    expect(databasePaths[1].getAttribute("d")).not.toBe(body);
+    expect(underlayOf(database).getAttribute("d")).toBe(body);
+  });
+
+  test("renders node label lines from fixed breaks", () => {
+    const layout: FlowLayout = layoutOf(
+      "flowchart TB\n  A[Line one<br>Line two] --> B[Done]\n",
+    );
+    const { container } = renderView(layout);
+    const svg: SVGSVGElement = svgOf(container);
+
+    const lines: string[] = Array.from(
+      groupFor(svg, "Line one").querySelectorAll("tspan"),
+    ).map((line: SVGTSpanElement): string => line.textContent ?? "");
+    expect(lines).toEqual(["Line one", "Line two"]);
+  });
+
+  test("renders edge labels as chips", () => {
+    const { container } = renderView();
+    const svg: SVGSVGElement = svgOf(container);
+
+    const label: SVGTextElement | undefined = Array.from(
+      svg.querySelectorAll("text"),
+    ).find((text: SVGTextElement): boolean => text.textContent === "yes");
+    expect(label).toBeDefined();
+    const group: SVGGElement | null = label?.closest("g") ?? null;
+    expect(group?.querySelector("rect")).not.toBeNull();
+  });
+
+  test("keeps solid and dotted edges distinct", () => {
+    const { container } = renderView();
+    const svg: SVGSVGElement = svgOf(container);
+
+    const edges: SVGPathElement[] = Array.from(
+      svg.querySelectorAll<SVGPathElement>("path[marker-end]"),
+    );
+    expect(edges).toHaveLength(3);
+    expect(
+      edges.filter((edge: SVGPathElement): boolean =>
+        edge.classList.contains(style.edgeDotted),
+      ),
+    ).toHaveLength(1);
+  });
+
+  test("renders group frames and titles in their own layers", () => {
+    const { container } = renderView();
+    const svg: SVGSVGElement = svgOf(container);
+
+    const frameLayer: SVGGElement | null = svg.querySelector<SVGGElement>(
+      `g[id="${style.groups}"]`,
+    );
+    expect(frameLayer).not.toBeNull();
+    expect(frameLayer?.querySelector("rect")).not.toBeNull();
+
+    const titleLayer: SVGGElement | null = svg.querySelector<SVGGElement>(
+      `g[id="${style.groupTitles}"]`,
+    );
+    expect(titleLayer).not.toBeNull();
+    expect(titleLayer?.querySelector("text")).toHaveTextContent("Group One");
+
+    const edgeLayer: SVGGElement | null = svg.querySelector<SVGGElement>(
+      `g[id="${style.edges}"]`,
+    );
+    if (titleLayer === null || edgeLayer === null) {
+      throw new Error("Expected the edge and group title layers");
+    }
+    expect(
+      edgeLayer.compareDocumentPosition(titleLayer) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  test("uses unique marker and title ids per slug", () => {
+    const layout: FlowLayout = layoutOf(SOURCE);
+    const first = renderView(layout, "alpha", "Alpha");
+    const second = renderView(layout, "beta", "Beta");
+
+    const firstSvg: SVGSVGElement = svgOf(first.container);
+    const secondSvg: SVGSVGElement = svgOf(second.container);
+    expect(firstSvg.querySelector("marker")?.id).toBe("flow-arrow-alpha");
+    expect(secondSvg.querySelector("marker")?.id).toBe("flow-arrow-beta");
+    expect(
+      firstSvg.querySelector("title")?.id,
+    ).not.toBe(secondSvg.querySelector("title")?.id);
+    expect(
+      firstSvg.querySelector("desc")?.id,
+    ).not.toBe(secondSvg.querySelector("desc")?.id);
+  });
+
+  test("writes no raw colour attributes", () => {
+    const { container } = renderView();
+    const svg: SVGSVGElement = svgOf(container);
+
+    for (const element of Array.from(svg.querySelectorAll("*"))) {
+      for (const attribute of ["fill", "stroke", "color"]) {
+        const value: string | null = element.getAttribute(attribute);
+        if (value !== null) {
+          expect(value).not.toMatch(/#[0-9a-f]{3,8}/i);
+        }
+      }
+    }
+  });
+
+  test("renders without reactive diagnostics", async () => {
+    const { artifact } = await captureArtifact(
+      (): void => {
+        renderView();
+        flush();
+      },
+      { scenario: "flowchart-view", attribution: false },
+    );
+
+    expectNoDiagnostics(artifact);
+  });
+});
