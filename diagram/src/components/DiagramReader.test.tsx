@@ -77,6 +77,26 @@ const SEQ_SOURCE: string = [
   "  end",
 ].join("\n");
 
+const STATE_SLUG: string = "message-realtime-sse";
+
+const STATE_TITLE: string = "Message conversation SSE stream lifecycle";
+
+const STATE_SOURCE: string = [
+  "stateDiagram-v2",
+  "  [*] --> Idle",
+  '  state "Waiting for the next event" as Idle',
+  "  Idle --> Busy: event arrives",
+  "  Busy --> Idle: poll reschedule",
+  "  Busy --> Busy: retry",
+  "  state c <<choice>>",
+  "  Busy --> c",
+  "  c --> Idle: recover",
+  "  note right of Busy",
+  "    Stream stays open",
+  "  end note",
+  "  Busy --> [*]",
+].join("\n");
+
 function queueSource(view: DiagramSourceView): void {
   mocks.getDiagramSource.mockResolvedValueOnce(view);
 }
@@ -106,6 +126,13 @@ function renderedSequenceReader(
 ): ReturnType<typeof render> {
   queueSource({ status: "ok", slug: SEQ_SLUG, source });
   return renderReader(SEQ_SLUG);
+}
+
+function renderedStateReader(
+  source: string = STATE_SOURCE,
+): ReturnType<typeof render> {
+  queueSource({ status: "ok", slug: STATE_SLUG, source });
+  return renderReader(STATE_SLUG);
 }
 
 function zoomStatus(result: ReturnType<typeof render>): string {
@@ -268,7 +295,6 @@ describe("DiagramReader error and unavailable states", () => {
   test("shows the unsupported type state for Mermaid types without a renderer", () => {
     const cases: readonly (readonly [string, string])[] = [
       ["shared-data-model", "ER diagram"],
-      ["message-realtime-sse", "State"],
     ];
     for (const [slug, chip] of cases) {
       mocks.getDiagramSource.mockClear();
@@ -636,6 +662,175 @@ describe("DiagramReader sequence view", () => {
         flush();
       },
       { scenario: "reader-sequence", attribution: false },
+    );
+
+    expectNoDiagnostics(artifact);
+  });
+});
+
+describe("DiagramReader state view", () => {
+  test("renders the state view with the catalog title, State chip, source path, and controls", async () => {
+    const result: ReturnType<typeof render> = renderedStateReader();
+
+    await vi.waitFor(() =>
+      expect(
+        result.getByRole("img", { name: STATE_TITLE }),
+      ).toBeInTheDocument(),
+    );
+
+    expect(result.getByRole("heading", { level: 1 })).toHaveTextContent(
+      STATE_TITLE,
+    );
+    expect(result.getByText("State")).toBeInTheDocument();
+    expect(
+      result.getByText(`docs/diagrams/mermaid/src/${STATE_SLUG}.mmd`),
+    ).toBeInTheDocument();
+    expect(
+      result.getByRole("button", { name: "Show source" }),
+    ).toBeEnabled();
+    expect(
+      within(result.getByRole("banner")).getByRole("button", {
+        name: "Fit diagram",
+      }),
+    ).toBeEnabled();
+    expect(
+      result.getByRole("toolbar", { name: "Canvas controls" }),
+    ).toBeInTheDocument();
+    expect(
+      result.getByLabelText(`State diagram canvas for ${STATE_TITLE}`),
+    ).toBeInTheDocument();
+    expect(zoomStatus(result)).toBe("100%");
+
+    const toolbar: HTMLElement = result.getByRole("toolbar", {
+      name: "Canvas controls",
+    });
+    fireEvent.click(within(toolbar).getByRole("button", { name: "Zoom in" }));
+    flush();
+    expect(zoomStatus(result)).toBe("125%");
+    fireEvent.click(within(toolbar).getByRole("button", { name: "Zoom out" }));
+    flush();
+    expect(zoomStatus(result)).toBe("100%");
+  });
+
+  test("prefers the state frontmatter title", async () => {
+    const result: ReturnType<typeof render> = renderedStateReader(
+      "---\ntitle: State source title\n---\nstateDiagram-v2\n  A --> B\n",
+    );
+
+    await vi.waitFor(() =>
+      expect(
+        result.getByRole("img", { name: "State source title" }),
+      ).toBeInTheDocument(),
+    );
+    expect(result.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "State source title",
+    );
+  });
+
+  test("renders a warning-only state source instead of the error state", async () => {
+    const result: ReturnType<typeof render> = renderedStateReader(
+      "stateDiagram-v2\n  state Box {\n    direction TB\n    A --> B\n  }\n",
+    );
+
+    await vi.waitFor(() =>
+      expect(
+        result.getByRole("img", { name: STATE_TITLE }),
+      ).toBeInTheDocument(),
+    );
+    expect(
+      result.queryByRole("heading", { name: "Could not render this diagram" }),
+    ).toBeNull();
+  });
+
+  test("shows the generalized render error for unparseable state source and retries", async () => {
+    const result: ReturnType<typeof render> = renderedStateReader(
+      "this is not mermaid",
+    );
+
+    await vi.waitFor(() =>
+      expect(
+        result.getByRole("heading", { name: "Could not render this diagram" }),
+      ).toBeInTheDocument(),
+    );
+    expect(
+      result.getByText(
+        "The diagram source could not be parsed. Check the Mermaid syntax and try again.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      result.getByRole("button", { name: "Fit diagram" }),
+    ).toBeDisabled();
+    expect(
+      result.getByRole("button", { name: "Show source" }),
+    ).toBeEnabled();
+
+    fireEvent.click(result.getByRole("button", { name: "Try again" }));
+
+    expect(mocks.revalidate).toHaveBeenCalledWith(`diagramSource:${STATE_SLUG}`);
+  });
+
+  test("opens the state source view and hides the canvas", async () => {
+    const result: ReturnType<typeof render> = renderedStateReader();
+
+    await vi.waitFor(() =>
+      expect(
+        result.getByRole("img", { name: STATE_TITLE }),
+      ).toBeInTheDocument(),
+    );
+    fireEvent.click(result.getByRole("button", { name: "Show source" }));
+    flush();
+
+    expect(result.getByRole("region", { name: "Source" })).toBeInTheDocument();
+    expect(result.getByText(`${STATE_SLUG}.mmd`)).toBeInTheDocument();
+    const code: HTMLElement = result.getByLabelText(
+      `Mermaid source for ${STATE_TITLE}`,
+    );
+    expect(code.textContent).toBe(STATE_SOURCE);
+    expect(result.queryByRole("img")).toBeNull();
+    expect(result.queryByRole("toolbar")).toBeNull();
+  });
+
+  test("renders a valid empty state on its minimum canvas", async () => {
+    const result: ReturnType<typeof render> = renderedStateReader(
+      "stateDiagram-v2\n",
+    );
+
+    await vi.waitFor(() =>
+      expect(
+        result.getByRole("img", { name: STATE_TITLE }),
+      ).toBeInTheDocument(),
+    );
+    // No Empty copy is designed for an empty state document, so it keeps the
+    // canvas at the layout's minimum size.
+    expect(
+      result.queryByRole("heading", { name: "Nothing to draw" }),
+    ).toBeNull();
+    expect(
+      result.getByRole("toolbar", { name: "Canvas controls" }),
+    ).toBeInTheDocument();
+    expect(
+      within(result.getByRole("banner")).getByRole("button", {
+        name: "Fit diagram",
+      }),
+    ).toBeEnabled();
+    expect(
+      result.getByLabelText(`State diagram canvas for ${STATE_TITLE}`),
+    ).toBeInTheDocument();
+  });
+
+  test("rendering the state view produces no reactive diagnostics", async () => {
+    const { artifact } = await captureArtifact(
+      async (): Promise<void> => {
+        const result: ReturnType<typeof render> = renderedStateReader();
+        await vi.waitFor(() =>
+          expect(
+            result.getByRole("img", { name: STATE_TITLE }),
+          ).toBeInTheDocument(),
+        );
+        fireEvent.click(result.getByRole("button", { name: "Show source" }));
+        flush();
+      },
+      { scenario: "reader-state", attribution: false },
     );
 
     expectNoDiagnostics(artifact);

@@ -7,8 +7,10 @@ import { layoutFlowchart } from "../lib/flowchart/layout";
 import { DEFAULT_FLOW_METRICS } from "../lib/flowchart/metrics";
 import { parseMermaidFlowchart } from "../lib/flowchart/parse-mermaid";
 import type {
+  FlowDocument,
   FlowLayout,
   FlowParseResult,
+  FlowPositionedEdge,
   FlowPositionedNode,
 } from "../lib/flowchart/types";
 import style from "../styles/components/FlowchartView.module.css";
@@ -172,6 +174,77 @@ describe("FlowchartView", () => {
     expect(body).not.toContain("NaN");
     expect(databasePaths[1].getAttribute("d")).not.toBe(body);
     expect(underlayOf(database).getAttribute("d")).toBe(body);
+  });
+
+  test("draws a circle node as a round shape with a centred label", () => {
+    // The flowchart parser still degrades `(( ))` to a rectangle, so the
+    // circle is exercised through the app model directly.
+    const document: FlowDocument = {
+      direction: "TB",
+      title: null,
+      nodes: [
+        {
+          id: "A",
+          label: "Round",
+          lines: ["Round"],
+          shape: "circle",
+          groupId: null,
+        },
+        {
+          id: "B",
+          label: "Done",
+          lines: ["Done"],
+          shape: "rectangle",
+          groupId: null,
+        },
+      ],
+      edges: [
+        {
+          id: "e0",
+          from: { kind: "node", id: "A" },
+          to: { kind: "node", id: "B" },
+          label: null,
+          lines: [],
+          line: "solid",
+          arrow: true,
+        },
+      ],
+      groups: [],
+    };
+    const layout: FlowLayout = layoutFlowchart(document, DEFAULT_FLOW_METRICS);
+    const { container } = renderView(layout);
+    const svg: SVGSVGElement = svgOf(container);
+    const node: FlowPositionedNode | undefined = layout.nodes.find(
+      (candidate: FlowPositionedNode): boolean => candidate.id === "A",
+    );
+    if (node === undefined) {
+      throw new Error("Expected a positioned node A");
+    }
+
+    const group: SVGGElement = groupFor(svg, "Round");
+    const rounds: Element[] = foreground(group, "rect");
+    expect(rounds).toHaveLength(1);
+    const round: Element = rounds[0];
+    expect(round.id).toBe(style.nodeProcess);
+    expect(Number(round.getAttribute("rx"))).toBeCloseTo(node.width / 2, 6);
+    expect(Number(round.getAttribute("ry"))).toBeCloseTo(node.height / 2, 6);
+    expect(node.width).toBeCloseTo(node.height, 6);
+    const underlay: SVGElement | null = group.querySelector<SVGElement>(
+      '[data-underlay="true"]',
+    );
+    expect(underlay?.getAttribute("rx")).toBe(round.getAttribute("rx"));
+
+    // The transition leaves the drawn circle, not the square's corner.
+    const edge: FlowPositionedEdge | undefined = layout.edges[0];
+    if (edge === undefined || edge.points.length === 0) {
+      throw new Error("Expected a routed edge");
+    }
+    const first = edge.points[0];
+    const distance: number = Math.hypot(
+      first.x - (node.x + node.width / 2),
+      first.y - (node.y + node.height / 2),
+    );
+    expect(distance).toBeCloseTo(node.width / 2, 0);
   });
 
   test("renders node label lines from fixed breaks", () => {

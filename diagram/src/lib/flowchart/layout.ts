@@ -153,6 +153,31 @@ function nodeSize(
     metrics.minNodeHeight,
     block.height + metrics.labelPaddingY * 2,
   );
+  if (node.shape === "circle") {
+    /*
+     * A circle is a square. A labelled one grows to fit its text with the
+     * usual padding; a label-less one (a state start/end marker) takes the
+     * minimum node height as its fixed diameter and draws no text.
+     */
+    const hasText: boolean = node.lines.some(
+      (line: string): boolean => line.trim() !== "",
+    );
+    if (!hasText) {
+      return {
+        size: { width: metrics.minNodeHeight, height: metrics.minNodeHeight },
+        lines: [],
+      };
+    }
+    const diameter: number = Math.min(
+      metrics.maxNodeWidth,
+      Math.max(
+        metrics.minNodeHeight,
+        block.width + metrics.labelPaddingX * 2,
+        block.height + metrics.labelPaddingY * 2,
+      ),
+    );
+    return { size: { width: diameter, height: diameter }, lines };
+  }
   if (node.shape === "diamond") {
     width *= metrics.diamondScale;
     height *= metrics.diamondScale;
@@ -1738,6 +1763,17 @@ function layoutPass(
         x: side === "left" ? cx - hw + inset : cx + hw - inset,
         y: free,
       };
+    }
+    if (shape === "circle") {
+      const radius: number = Math.min(hw, hh);
+      if (side === "top" || side === "bottom") {
+        const dx: number = Math.max(-radius, Math.min(radius, free - cx));
+        const dy: number = Math.sqrt(Math.max(0, radius * radius - dx * dx));
+        return { x: cx + dx, y: side === "top" ? cy - dy : cy + dy };
+      }
+      const dy: number = Math.max(-radius, Math.min(radius, free - cy));
+      const dx: number = Math.sqrt(Math.max(0, radius * radius - dy * dy));
+      return { x: side === "left" ? cx - dx : cx + dx, y: cy + dy };
     }
     if (shape === "cylinder") {
       const ry: number = Math.min(metrics.cylinderCapHeight, screen.height / 4);

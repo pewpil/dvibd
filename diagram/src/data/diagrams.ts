@@ -72,6 +72,7 @@ export const READABLE_TYPES: ReadonlySet<string> = new Set<string>([
   "flowchart",
   "architecture-beta",
   "sequenceDiagram",
+  "stateDiagram-v2",
 ]);
 
 /** Whether the reader has a renderer for this entry's Mermaid type. */

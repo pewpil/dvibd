@@ -42,6 +42,14 @@ import type {
   SequenceLayout,
   SequenceParseResult,
 } from "../lib/sequence/types";
+import { layoutState } from "../lib/state/layout";
+import type { StateLayout } from "../lib/state/layout";
+import { DEFAULT_STATE_METRICS } from "../lib/state/metrics";
+import { parseMermaidState } from "../lib/state/parse-mermaid";
+import type {
+  StateIssue,
+  StateParseResult,
+} from "../lib/state/types";
 import ArchitectureView from "./ArchitectureView";
 import DiagramCanvas from "./DiagramCanvas";
 import FlowchartView from "./FlowchartView";
@@ -49,6 +57,7 @@ import ReaderHeader from "./ReaderHeader";
 import SequenceView from "./SequenceView";
 import SourceView, { SOURCE_REGION_ID } from "./SourceView";
 import StatePanel from "./StatePanel";
+import StateView from "./StateView";
 import style from "../styles/components/DiagramReader.module.css";
 
 export interface DiagramReaderProps {
@@ -69,8 +78,9 @@ interface EmptyStateCopy {
 
 /**
  * One parsed and laid-out Mermaid graph. `renderContent` builds the renderer's
- * SVG on demand, so the reader stays generic over flowchart, architecture, and
- * later renderers instead of branching on the type in its JSX.
+ * SVG on demand, so the reader stays generic over flowchart, architecture,
+ * sequence, state, and later renderers instead of branching on the type in
+ * its JSX.
  */
 interface GraphRender {
   readonly title: string;
@@ -212,6 +222,37 @@ function parseGraph(entry: DiagramEntry, source: string): GraphRender | null {
         emptyState: null,
         renderContent: (): JSX.Element => (
           <SequenceView layout={layout} title={title} slug={entry.slug} />
+        ),
+      };
+    }
+    case "stateDiagram-v2": {
+      const result: StateParseResult = parseMermaidState(source);
+      if (result.document === null) {
+        return null;
+      }
+      const failed: boolean = result.issues.some(
+        (issue: StateIssue): boolean => issue.severity === "error",
+      );
+      if (failed) {
+        return null;
+      }
+      const layout: StateLayout = layoutState(
+        result.document,
+        DEFAULT_STATE_METRICS,
+      );
+      const title: string = result.document.title ?? entry.title;
+      /*
+       * No Empty copy is designed for a valid state document with no states,
+       * so it renders the layout's minimum canvas instead of inventing one.
+       */
+      return {
+        title,
+        width: layout.width,
+        height: layout.height,
+        canvasNoun: "State diagram",
+        emptyState: null,
+        renderContent: (): JSX.Element => (
+          <StateView layout={layout} title={title} slug={entry.slug} />
         ),
       };
     }
@@ -361,8 +402,8 @@ interface MermaidGraphReaderProps {
 /**
  * The shared Mermaid graph reader: parse, lay out, and draw one source with its
  * pan/zoom canvas, toolbar, source view, and empty state. Flowchart,
- * architecture, and sequence only differ by the `parseGraph` branch; later
- * renderers add one branch each and reuse this whole surface.
+ * architecture, sequence, and state only differ by the `parseGraph` branch;
+ * later renderers add one branch each and reuse this whole surface.
  */
 function MermaidGraphReader(props: MermaidGraphReaderProps): JSX.Element {
   const [zoom, setZoom] = createSignal<number>(1);

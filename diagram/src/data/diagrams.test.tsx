@@ -86,6 +86,8 @@ describe("diagram catalog", () => {
     expect(READABLE_TYPES.has("flowchart")).toBe(true);
     expect(READABLE_TYPES.has("architecture-beta")).toBe(true);
     expect(READABLE_TYPES.has("sequenceDiagram")).toBe(true);
+    expect(READABLE_TYPES.has("stateDiagram-v2")).toBe(true);
+    expect(READABLE_TYPES.has("erDiagram")).toBe(false);
 
     expect(isReadableEntry(entry("system-topology"))).toBe(true);
     expect(isReadableEntry(entry("verification-workflow"))).toBe(true);
@@ -96,9 +98,8 @@ describe("diagram catalog", () => {
     for (const slug of sequenceSlugs) {
       expect(isReadableEntry(entry(slug))).toBe(true);
     }
-    for (const slug of ["message-realtime-sse", "shared-data-model"]) {
-      expect(isReadableEntry(entry(slug))).toBe(false);
-    }
+    expect(isReadableEntry(entry("message-realtime-sse"))).toBe(true);
+    expect(isReadableEntry(entry("shared-data-model"))).toBe(false);
   });
 
   test("includes the diagram app entries and the retitled topology", () => {

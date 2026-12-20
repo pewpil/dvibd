@@ -173,12 +173,8 @@ describe("LibraryPanel default menu", () => {
     );
   });
 
-  test("links every sequence row and keeps state and ER rows inert", () => {
+  test("links every sequence and state row and keeps the ER row inert", () => {
     const { getByRole } = renderSidebar();
-    const sequences: readonly DiagramEntry[] = DIAGRAMS.filter(
-      (diagram: DiagramEntry): boolean => diagram.type === "sequenceDiagram",
-    );
-    expect(sequences).toHaveLength(5);
 
     const expand = (category: string): HTMLElement => {
       const header: HTMLElement = getByRole("button", {
@@ -191,30 +187,46 @@ describe("LibraryPanel default menu", () => {
       return controlledRegion(header);
     };
 
-    for (const category of [
-      "Architecture and delivery",
-      "Auth, APIs, realtime, and storage",
-    ]) {
-      const region: HTMLElement = expand(category);
-      const inCategory: readonly DiagramEntry[] = sequences.filter(
-        (diagram: DiagramEntry): boolean => diagram.category === category,
+    for (const type of ["sequenceDiagram", "stateDiagram-v2"] as const) {
+      const entries: readonly DiagramEntry[] = DIAGRAMS.filter(
+        (diagram: DiagramEntry): boolean => diagram.type === type,
       );
-      for (const diagram of inCategory) {
-        expect(within(rowFor(region, diagram.title)).getByRole("link")).toHaveAttribute(
-          "href",
-          `/d/${diagram.slug}`,
-        );
+      expect(entries.length).toBeGreaterThan(0);
+      const categories: readonly string[] = Array.from(
+        new Set<string>(
+          entries.map((diagram: DiagramEntry): string => diagram.category ?? ""),
+        ),
+      );
+      for (const category of categories) {
+        const region: HTMLElement = expand(category);
+        for (const diagram of entries.filter(
+          (candidate: DiagramEntry): boolean =>
+            candidate.category === category,
+        )) {
+          expect(
+            within(rowFor(region, diagram.title)).getByRole("link"),
+          ).toHaveAttribute("href", `/d/${diagram.slug}`);
+        }
       }
     }
 
-    for (const [category, title] of [
-      ["Auth, APIs, realtime, and storage", "Message conversation SSE stream lifecycle"],
-      ["Data and database", "Shared 23-model Prisma data model"],
-    ]) {
-      const row: HTMLElement = rowFor(expand(category), title);
-      expect(within(row).queryByRole("link")).toBeNull();
-      expect(within(row).queryByRole("button")).toBeNull();
-    }
+    const stateRegion: HTMLElement = expand(
+      "Auth, APIs, realtime, and storage",
+    );
+    expect(
+      within(
+        rowFor(stateRegion, "Message conversation SSE stream lifecycle"),
+      ).getByRole("link"),
+    ).toHaveAttribute("href", "/d/message-realtime-sse");
+
+    // ER is the only catalog type without a renderer: its row stays inert.
+    const erRegion: HTMLElement = expand("Data and database");
+    const erRow: HTMLElement = rowFor(
+      erRegion,
+      "Shared 23-model Prisma data model",
+    );
+    expect(within(erRow).queryByRole("link")).toBeNull();
+    expect(within(erRow).queryByRole("button")).toBeNull();
   });
 
   test("keeps an unreadable Mermaid row inert", () => {

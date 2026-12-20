@@ -12,7 +12,7 @@
 export type FlowDirection = "TB" | "TD" | "BT" | "LR" | "RL";
 
 /** Node shapes the app can draw. Others fall back to `rectangle` with a warning. */
-export type FlowShape = "rectangle" | "diamond" | "cylinder";
+export type FlowShape = "rectangle" | "diamond" | "cylinder" | "circle";
 
 /** Edge stroke style. Mermaid's thick `==>` falls back to `solid`. */
 export type FlowEdgeLine = "solid" | "dotted";

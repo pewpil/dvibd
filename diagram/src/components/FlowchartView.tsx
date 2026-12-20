@@ -195,6 +195,31 @@ function NodeShape(props: {
             d={cylinderRim(props.node, props.metrics.cylinderCapHeight)}
           />
         </Match>
+        <Match when={props.node.shape === "circle"}>
+          {/*
+            * A square rect with half-size corner radii is the circle, drawn
+            * with the existing node ids so the shared module styles it.
+            */}
+          <rect
+            id={style.nodeUnderlay}
+            data-underlay="true"
+            x={props.node.x}
+            y={props.node.y}
+            width={props.node.width}
+            height={props.node.height}
+            rx={props.node.width / 2}
+            ry={props.node.height / 2}
+          />
+          <rect
+            id={style.nodeProcess}
+            x={props.node.x}
+            y={props.node.y}
+            width={props.node.width}
+            height={props.node.height}
+            rx={props.node.width / 2}
+            ry={props.node.height / 2}
+          />
+        </Match>
       </Switch>
       <text id={style.nodeLabel} text-anchor="middle">
         <For each={props.node.lines}>

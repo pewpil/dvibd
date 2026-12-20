@@ -1,0 +1,124 @@
+figure#stateView {
+  display: block;
+  margin: 0;
+  /* The canvas owns pointer interaction; the drawing never intercepts it. */
+  pointer-events: none;
+
+  & > svg#svg {
+    display: block;
+    overflow: visible;
+
+    & > defs > marker > path#arrowHead {
+      fill: var(--ink-soft);
+    }
+
+    & > g#edges > path#edge {
+      fill: none;
+      stroke: var(--ink-soft);
+      stroke-width: 1.5;
+      stroke-linejoin: round;
+    }
+
+    & > g#edgeLabels > g#edgeLabel {
+      & > rect#edgeLabelChip {
+        fill: var(--bg);
+        stroke: var(--line);
+        stroke-width: 1;
+      }
+
+      & > text#edgeLabelText {
+        fill: var(--ink-soft);
+        font-family: var(--font-body);
+        font-size: 12px;
+        font-weight: 500;
+      }
+    }
+
+    & > g#notes > g#note {
+      /* Opaque underlay so the translucent wash stays legible over edges. */
+      & > rect#noteUnderlay {
+        fill: var(--bg);
+        stroke: none;
+      }
+
+      & > rect#noteCard {
+        fill: var(--wash);
+        stroke: var(--ink-soft);
+        stroke-width: 1;
+      }
+
+      & > text#noteText {
+        fill: var(--ink);
+        font-family: var(--font-body);
+        font-size: 12px;
+        font-weight: 400;
+      }
+    }
+
+    & > g#states > g#state {
+      /*
+       * Opaque underlay so the translucent paper fill does not let edges or
+       * labels show through a state.
+       */
+      & > rect#stateUnderlay,
+      & > polygon#stateUnderlay {
+        fill: var(--bg);
+        stroke: none;
+      }
+
+      & > rect#stateCard {
+        fill: var(--surface-strong);
+        stroke: var(--ink-soft);
+        stroke-width: 1.5;
+
+        &.composite {
+          fill: var(--wash);
+          stroke-dasharray: 6 4;
+        }
+
+        &.pseudo {
+          fill: var(--wash);
+        }
+      }
+
+      & > polygon#stateChoice {
+        fill: var(--wash);
+        stroke: var(--ink-soft);
+        stroke-width: 1.5;
+      }
+
+      & > text#stateLabel {
+        fill: var(--ink);
+        font-family: var(--font-body);
+        font-size: 14px;
+        font-weight: 500;
+
+        &.compositeTitle {
+          font-family: var(--font-heading);
+          font-size: 12px;
+          font-weight: 600;
+        }
+
+        &.pseudoLabel {
+          font-size: 12px;
+        }
+      }
+    }
+
+    & > g#markers > g#marker {
+      & > circle#markerInitial {
+        fill: var(--accent);
+      }
+
+      & > circle#markerFinalRing {
+        fill: none;
+        stroke: var(--accent);
+        stroke-width: 2;
+      }
+
+      & > circle#markerFinalInner {
+        fill: var(--accent);
+      }
+    }
+  }
+}
