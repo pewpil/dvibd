@@ -33,6 +33,18 @@ figure#architecture {
 
     /* Titles sit above the edges so a crossing connector never wins over text. */
     & > g#groupTitles > g#groupTitle {
+      /* Solid mask under the title band: the group frame fill is translucent. */
+      & > rect#groupTitleUnderlay {
+        fill: var(--bg);
+        stroke: none;
+      }
+
+      /* Keeps the group's wash tint over the opaque mask. */
+      & > rect#groupTitleBand {
+        fill: var(--wash);
+        stroke: none;
+      }
+
       & > text#groupTitleText {
         fill: var(--ink-soft);
         font-family: var(--font-heading);

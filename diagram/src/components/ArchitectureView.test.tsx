@@ -4,12 +4,14 @@ import { flush } from "solid-js";
 import { afterEach, describe, expect, test } from "vitest";
 import ArchitectureView from "./ArchitectureView";
 import { layoutArchitecture } from "../lib/architecture/layout";
+import { DEFAULT_ARCHITECTURE_METRICS } from "../lib/architecture/metrics";
 import { parseMermaidArchitecture } from "../lib/architecture/parse-mermaid";
 import type {
   ArchitectureLayout,
   ArchitectureParseResult,
   ArchitecturePositionedEdge,
 } from "../lib/architecture/types";
+import style from "../styles/components/ArchitectureView.module.css";
 
 const SOURCE: string = [
   "architecture-beta",
@@ -107,6 +109,106 @@ describe("ArchitectureView", () => {
     ]) {
       expect(svg.textContent).toContain(title);
     }
+  });
+
+  test("keeps group titles above edges and below services", () => {
+    const { container } = renderView();
+    const svg: SVGSVGElement = svgOf(container);
+    const layers: string[] = Array.from(svg.children)
+      .filter(
+        (child: Element): boolean => child.tagName.toLowerCase() === "g",
+      )
+      .map((child: Element): string => child.id);
+
+    const edges: number = layers.indexOf(style.edges);
+    const titles: number = layers.indexOf(style.groupTitles);
+    const services: number = layers.indexOf(style.services);
+
+    expect(edges).toBeGreaterThanOrEqual(0);
+    expect(edges).toBeLessThan(titles);
+    expect(titles).toBeLessThan(services);
+  });
+
+  test("masks every group title band before the icon and the text", () => {
+    const layout: ArchitectureLayout = layoutOf(SOURCE);
+    const { container } = renderView(layout);
+    const svg: SVGSVGElement = svgOf(container);
+    const titleGroups: Element[] = Array.from(svg.querySelectorAll("g")).filter(
+      (element: Element): boolean => element.id === style.groupTitle,
+    );
+    expect(titleGroups).toHaveLength(layout.groups.length);
+
+    layout.groups.forEach((group, index) => {
+      const titleGroup: Element = titleGroups[index];
+      const children: Element[] = Array.from(titleGroup.children);
+      const underlayIndex: number = children.findIndex(
+        (child: Element): boolean => child.id === style.groupTitleUnderlay,
+      );
+      const bandIndex: number = children.findIndex(
+        (child: Element): boolean => child.id === style.groupTitleBand,
+      );
+      const textIndex: number = children.findIndex(
+        (child: Element): boolean => child.id === style.groupTitleText,
+      );
+      const iconIndex: number = children.findIndex(
+        (child: Element): boolean => child.tagName.toLowerCase() === "g",
+      );
+
+      expect(underlayIndex).toBe(0);
+      expect(bandIndex).toBe(1);
+      expect(textIndex).toBeGreaterThan(bandIndex);
+      if (iconIndex !== -1) {
+        expect(iconIndex).toBeGreaterThan(bandIndex);
+        expect(iconIndex).toBeLessThan(textIndex);
+      }
+
+      const underlay: Element = children[underlayIndex];
+      expect(underlay.tagName.toLowerCase()).toBe("rect");
+      expect(underlay.getAttribute("data-underlay")).toBe("true");
+      expect(Number(underlay.getAttribute("x"))).toBeCloseTo(group.x + 1, 3);
+      expect(Number(underlay.getAttribute("y"))).toBeCloseTo(group.y + 1, 3);
+      expect(Number(underlay.getAttribute("width"))).toBeCloseTo(
+        group.width - 2,
+        3,
+      );
+      expect(Number(underlay.getAttribute("height"))).toBeCloseTo(
+        DEFAULT_ARCHITECTURE_METRICS.groupTitleHeight - 1,
+        3,
+      );
+
+      const band: Element = children[bandIndex];
+      expect(band.tagName.toLowerCase()).toBe("rect");
+      expect(band.getAttribute("x")).toBe(underlay.getAttribute("x"));
+      expect(band.getAttribute("y")).toBe(underlay.getAttribute("y"));
+      expect(band.getAttribute("width")).toBe(underlay.getAttribute("width"));
+      expect(band.getAttribute("height")).toBe(underlay.getAttribute("height"));
+    });
+  });
+
+  test("keeps the full group title on the region while the band text truncates", () => {
+    const source: string =
+      "architecture-beta\n  group g(cloud)[A very long group title that cannot fit inside the minimum group width at all]\n";
+    const layout: ArchitectureLayout = layoutOf(source);
+    const { container } = renderView(layout);
+    const svg: SVGSVGElement = svgOf(container);
+    const titleText: Element | undefined = Array.from(
+      svg.querySelectorAll("text"),
+    ).find((element: Element): boolean => element.id === style.groupTitleText);
+
+    expect(titleText).toBeDefined();
+    expect(titleText?.textContent).toContain("\u2026");
+    expect((titleText?.textContent ?? "").length).toBeLessThan(
+      layout.groups[0].title.length,
+    );
+    expect(svg.querySelector('g[role="group"]')).toHaveAttribute(
+      "aria-label",
+      layout.groups[0].title,
+    );
+  });
+
+  test("binds distinct module ids for the title band layers", () => {
+    expect(style.groupTitleUnderlay).not.toBe(style.groupTitleBand);
+    expect(style.groupTitleUnderlay).not.toBe(style.groupTitleText);
   });
 
   test("renders one icon per icon-bearing item and the unknown fallback", () => {

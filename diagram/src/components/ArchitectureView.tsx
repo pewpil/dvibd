@@ -54,9 +54,45 @@ function GroupTitle(props: {
       0,
       props.group.width - props.metrics.groupPadding * 2 - iconSpace(),
     );
+  /*
+   * The title band mask sits inside the group frame stroke (1px in) and spans
+   * the title band. Top corners follow the group radius; the bottom edge is
+   * inside the band where no title text sits.
+   */
+  const bandX = (): number => props.group.x + 1;
+  const bandY = (): number => props.group.y + 1;
+  const bandWidth = (): number => Math.max(0, props.group.width - 2);
+  const bandHeight = (): number =>
+    Math.max(0, props.metrics.groupTitleHeight - 1);
+  const bandRadius = (): number =>
+    Math.max(0, props.metrics.groupCornerRadius - 1);
 
   return (
     <g id={style.groupTitle} aria-hidden="true">
+      {/*
+       * Opaque title-band mask. Edges paint above the translucent group frame
+       * but below this layer, so an edge crossing the band would otherwise run
+       * through the title. The solid bg underlay makes the band opaque; the
+       * wash on top keeps the group's fill tint. Both paint before the icon
+       * and text.
+       */}
+      <rect
+        id={style.groupTitleUnderlay}
+        data-underlay="true"
+        x={bandX()}
+        y={bandY()}
+        width={bandWidth()}
+        height={bandHeight()}
+        rx={bandRadius()}
+      />
+      <rect
+        id={style.groupTitleBand}
+        x={bandX()}
+        y={bandY()}
+        width={bandWidth()}
+        height={bandHeight()}
+        rx={bandRadius()}
+      />
       <Show when={props.group.icon}>
         {(icon) => (
           <ArchitectureIcon
