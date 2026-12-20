@@ -470,7 +470,7 @@ export default function GraphNavigation(
           <p id={style.hint}>{props.model.copy.hint}</p>
         </Show>
 
-        <div id={style.outline}>
+        <div id={style.outline} data-model-kind={props.model.kind}>
           <details id={style.outlineSection}>
             <summary id={style.outlineSummary}>
               <span>{props.model.copy.nodeSection}</span>
@@ -482,6 +482,7 @@ export default function GraphNavigation(
                   <li>
                     <button
                       id={style.outlineRow}
+                      class={{ [style.flowRow]: props.model.kind === "flow" }}
                       type="button"
                       aria-label={node.labelLines.join(" ")}
                       aria-current={
@@ -516,6 +517,7 @@ export default function GraphNavigation(
                     <li>
                       <button
                         id={style.outlineRow}
+                        class={{ [style.flowRow]: props.model.kind === "flow" }}
                         type="button"
                         aria-current={
                           isEdgeSelected(props.selection, edge.id)

@@ -10,6 +10,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import GraphNavigation from "./GraphNavigation";
 import { fromErDocument } from "../lib/navigation/er";
 import { fromFlowDocument } from "../lib/navigation/flow";
+import { fromStateDocument } from "../lib/navigation/state";
 import type {
   GraphSelection,
   GraphViewModel,
@@ -17,6 +18,7 @@ import type {
 import { parseMermaidEr } from "../lib/er/parse-mermaid";
 import type { ErDocument } from "../lib/er/types";
 import type { FlowDocument } from "../lib/flowchart/types";
+import { parseMermaidState } from "../lib/state/parse-mermaid";
 import style from "../styles/components/GraphNavigation.module.css";
 
 interface Harness {
@@ -140,6 +142,21 @@ function erModel(source: string = ER_SOURCE): GraphViewModel {
   return fromErDocument(parsed.document as ErDocument);
 }
 
+const STATE_SOURCE: string = [
+  "stateDiagram-v2",
+  "  [*] --> Idle",
+  "  Idle --> Busy: event arrives",
+  "  Busy --> [*]",
+].join("\n");
+
+function stateModel(): GraphViewModel {
+  const parsed = parseMermaidState(STATE_SOURCE);
+  if (parsed.document === null) {
+    throw new Error("Expected a parsed state diagram");
+  }
+  return fromStateDocument(parsed.document);
+}
+
 function connectionIds(container: HTMLElement): readonly (string | null)[] {
   const list: Element | null = container.querySelector(
     `ul[id="${style.connectionList}"]`,
@@ -205,6 +222,99 @@ describe("GraphNavigation default state", () => {
       name: /^go,/,
     });
     expect(edges).toHaveLength(1);
+  });
+
+  test("marks only flowchart outline rows for the stacked layout", () => {
+    const flow = renderPanel(flowModel());
+    const flowOutline: Element | null = flow.result.container.querySelector(
+      `div[id="${style.outline}"]`,
+    );
+    expect(flowOutline?.getAttribute("data-model-kind")).toBe("flow");
+    const flowRows: readonly Element[] = Array.from(
+      flow.result.container.querySelectorAll(
+        `button[id="${style.outlineRow}"]`,
+      ),
+    );
+    expect(flowRows.length).toBeGreaterThan(0);
+    for (const row of flowRows) {
+      expect(row.classList.contains(style.flowRow)).toBe(true);
+    }
+
+    const state = renderPanel(stateModel());
+    expect(
+      state.result.container
+        .querySelector(`div[id="${style.outline}"]`)
+        ?.getAttribute("data-model-kind"),
+    ).toBe("state");
+    expect(
+      state.result.container.querySelector(`.${style.flowRow}`),
+    ).toBeNull();
+
+    const er = renderPanel(erModel());
+    expect(
+      er.result.container
+        .querySelector(`div[id="${style.outline}"]`)
+        ?.getAttribute("data-model-kind"),
+    ).toBe("er");
+    expect(er.result.container.querySelector(`.${style.flowRow}`)).toBeNull();
+  });
+
+  test("stacks a flow node row as badge then label, and an edge row as style, label, endpoints", () => {
+    const { result } = renderPanel(flowModel());
+    const rows: readonly HTMLElement[] = Array.from(
+      result.container.querySelectorAll<HTMLElement>(
+        `button[id="${style.outlineRow}"]`,
+      ),
+    );
+
+    const nodeRow: HTMLElement | undefined = rows.find(
+      (row: HTMLElement): boolean => row.querySelector("span[data-kind]") !== null,
+    );
+    if (nodeRow === undefined) {
+      throw new Error("Expected a node outline row");
+    }
+    const nodeBadge: Element | null = nodeRow.querySelector("span[data-kind]");
+    const nodeLabel: Element | null = nodeRow.querySelector(
+      `span[id="${style.outlineLabel}"]`,
+    );
+    if (nodeBadge === null || nodeLabel === null) {
+      throw new Error("Expected a node badge and label");
+    }
+    expect(
+      nodeBadge.compareDocumentPosition(nodeLabel) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    const edgeRow: HTMLElement | undefined = rows.find(
+      (row: HTMLElement): boolean =>
+        row.querySelector(`span[id="${style.outlineEdgeStyle}"]`) !== null,
+    );
+    if (edgeRow === undefined) {
+      throw new Error("Expected an edge outline row");
+    }
+    const edgeStyle: Element | null = edgeRow.querySelector(
+      `span[id="${style.outlineEdgeStyle}"]`,
+    );
+    const edgeLabel: Element | null = edgeRow.querySelector(
+      `span[id="${style.outlineLabel}"]`,
+    );
+    const edgeEnds: Element | null = edgeRow.querySelector(
+      `span[id="${style.outlineEdgeEnds}"]`,
+    );
+    if (edgeStyle === null || edgeLabel === null || edgeEnds === null) {
+      throw new Error("Expected edge style, label, and endpoints");
+    }
+    const children: readonly Element[] = Array.from(edgeRow.children);
+    expect(children.indexOf(edgeStyle)).toBeLessThan(
+      children.indexOf(edgeLabel),
+    );
+    expect(children.indexOf(edgeLabel)).toBeLessThan(
+      children.indexOf(edgeEnds),
+    );
+    // No inline truncation or title fallback; the endpoint chain wraps in CSS.
+    expect(edgeEnds.getAttribute("style")).toBeNull();
+    expect(edgeEnds.getAttribute("title")).toBeNull();
+    expect(edgeEnds.textContent).toContain("→");
   });
 
   test("shows the empty-graph copy instead of the outline", () => {
