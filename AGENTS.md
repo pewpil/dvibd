@@ -225,6 +225,27 @@ handler. The app runs on the configured port in `vite.config.ts`.
   databases, branches, buckets, and credentials, which may be billable; use it
   only for database/backend infrastructure work, confirm the target before
   mutation, and never print or paste connection strings.
+- The `playwright` MCP is the official `@playwright/mcp@0.0.88`, installed
+  as a root devDependency and configured as a local MCP in
+  `.opencode/opencode.json`. It runs headless and isolated with managed
+  Chromium (`--browser chromium`) at a 1280x720 viewport, so agents can
+  navigate, snapshot, and screenshot local app pages without taking focus
+  or persisting a browser profile. Automatic output files go to
+  `~/.cache/playwright-mcp` through `{env:HOME}` substitution, not the
+  repo. The command is `npx --no-install @playwright/mcp@0.0.88` and
+  relies on OpenCode spawning local MCP servers in the project root; if
+  that ever changes, the fallback is `npx -y @playwright/mcp@0.0.88`
+  (network/cache) or a `--config` JSON with `browserName: "chromium"` if
+  Playwright resolves Chrome for Testing differently. If the root
+  dependency is not installed, run `npm install` at the project root; the
+  browser cache is managed with `npx playwright install chromium` from
+  `apps/` when needed. `./exec mcp check|on|off` manages only FigCraft;
+  Playwright, like Prisma, is configured directly and applies on
+  reconnect or through `/mcps`. It is a browser automation MCP, not the
+  Playwright test suite (`@playwright/test` remains a future addition at
+  the project root unless separately added). Use it for local app
+  inspection and verification, close browser sessions when done, and
+  never print or store credentials.
 - When implementing a FigCraft design as web GUI, do not rasterize frames and
   read the PNG or image as the source of style values. Inspect the layer tree
   with the `figcraft` MCP: `inspect_document`, `get_node`, `list_commands`, and

@@ -1,5 +1,6 @@
 {
   "devDependencies": {
+    "@playwright/mcp": "0.0.88",
     "supabase": "^3.6.0"
   }
 }

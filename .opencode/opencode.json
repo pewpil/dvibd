@@ -262,6 +262,22 @@
       "prisma": {
         "type": "remote",
         "url": "https://mcp.prisma.io/mcp"
+      },
+      "playwright": {
+        "type": "local",
+        "command": [
+          "npx",
+          "--no-install",
+          "@playwright/mcp@0.0.88",
+          "--headless",
+          "--isolated",
+          "--browser",
+          "chromium",
+          "--viewport-size",
+          "1280x720",
+          "--output-dir",
+          "{env:HOME}/.cache/playwright-mcp"
+        ]
       }
     }
   }
