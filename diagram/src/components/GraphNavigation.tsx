@@ -530,7 +530,11 @@ export default function GraphNavigation(
                     <li>
                       <button
                         id={style.outlineRow}
-                        class={{ [style.flowRow]: props.model.kind === "flow" }}
+                        class={{
+                          [style.flowRow]: props.model.kind === "flow",
+                          [style.erRelationshipRow]:
+                            props.model.kind === "er",
+                        }}
                         type="button"
                         aria-current={
                           isEdgeSelected(props.selection, edge.id)

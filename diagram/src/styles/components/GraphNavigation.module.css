@@ -220,6 +220,35 @@ aside#navigationPanel {
               white-space: normal;
             }
           }
+
+          /*
+           * ER Relationships rows stack style, label, and the endpoint chain
+           * for the same reason: relationship labels and Table.field chains
+           * are long. ER Tables rows keep their flat layout.
+           */
+          &.erRelationshipRow {
+            flex-direction: column;
+            align-items: flex-start;
+            gap: var(--space-1);
+            text-align: left;
+
+            & > span#outlineLabel,
+            & > span#outlineEdgeStyle,
+            & > span#outlineEdgeEnds {
+              width: 100%;
+              max-width: 100%;
+              min-width: 0;
+              text-align: left;
+              overflow-wrap: anywhere;
+              white-space: normal;
+            }
+
+            & > span#outlineEdgeEnds {
+              margin-left: 0;
+              overflow: visible;
+              text-overflow: clip;
+            }
+          }
         }
       }
     }

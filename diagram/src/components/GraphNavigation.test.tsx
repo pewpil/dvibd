@@ -378,6 +378,48 @@ describe("GraphNavigation default state", () => {
     ).toBeInTheDocument();
   });
 
+  test("stacks ER Relationships outline rows but leaves Tables rows flat", () => {
+    const { result } = renderPanel(erModel());
+    const tables: HTMLElement = result.getByText("Tables").closest(
+      "details",
+    ) as HTMLElement;
+    const tableRows: readonly HTMLElement[] = Array.from(
+      tables.querySelectorAll<HTMLElement>("ul li button"),
+    );
+    expect(tableRows.length).toBeGreaterThan(0);
+    for (const row of tableRows) {
+      expect(row.classList.contains(style.erRelationshipRow)).toBe(false);
+    }
+
+    const relationships: HTMLElement = result.getByText("Relationships").closest(
+      "details",
+    ) as HTMLElement;
+    const rows: readonly HTMLElement[] = Array.from(
+      relationships.querySelectorAll<HTMLElement>("ul li button"),
+    );
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      expect(row.classList.contains(style.erRelationshipRow)).toBe(true);
+      expect(row.classList.contains(style.flowRow)).toBe(false);
+    }
+
+    const first: HTMLElement = rows[0];
+    expect(
+      Array.from(first.children).map((child: Element): string => child.id),
+    ).toEqual([
+      style.outlineEdgeStyle,
+      style.outlineLabel,
+      style.outlineEdgeEnds,
+    ]);
+    const ends: HTMLElement = first.querySelector(
+      `span[id="${style.outlineEdgeEnds}"]`,
+    ) as HTMLElement;
+    expect(ends.textContent).toBe("User.id → Post.authorId");
+    expect(ends.getAttribute("style")).toBeNull();
+    expect(ends.getAttribute("title")).toBeNull();
+    expect(first.querySelector('[style*="line-clamp"]')).toBeNull();
+  });
+
   test("shows the empty-graph copy instead of the outline", () => {
     const empty: GraphViewModel = fromFlowDocument({
       direction: "TB",
