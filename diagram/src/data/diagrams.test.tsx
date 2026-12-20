@@ -85,14 +85,18 @@ describe("diagram catalog", () => {
   test("marks only implemented renderers as readable", () => {
     expect(READABLE_TYPES.has("flowchart")).toBe(true);
     expect(READABLE_TYPES.has("architecture-beta")).toBe(true);
+    expect(READABLE_TYPES.has("sequenceDiagram")).toBe(true);
 
     expect(isReadableEntry(entry("system-topology"))).toBe(true);
     expect(isReadableEntry(entry("verification-workflow"))).toBe(true);
-    for (const slug of [
-      "request-lifecycle",
-      "message-realtime-sse",
-      "shared-data-model",
-    ]) {
+    const sequenceSlugs: readonly string[] = DIAGRAMS.filter(
+      (diagram: DiagramEntry): boolean => diagram.type === "sequenceDiagram",
+    ).map((diagram: DiagramEntry): string => diagram.slug);
+    expect(sequenceSlugs).toHaveLength(5);
+    for (const slug of sequenceSlugs) {
+      expect(isReadableEntry(entry(slug))).toBe(true);
+    }
+    for (const slug of ["message-realtime-sse", "shared-data-model"]) {
       expect(isReadableEntry(entry(slug))).toBe(false);
     }
   });

@@ -51,6 +51,32 @@ const ARCH_SOURCE: string = [
   "  web:B <-- R:hub",
 ].join("\n");
 
+const SEQ_SLUG: string = "request-lifecycle";
+
+const SEQ_TITLE: string =
+  "Production Netlify and local Vite request lifecycle";
+
+const SEQ_SOURCE: string = [
+  "sequenceDiagram",
+  "  autonumber",
+  "  actor Browser",
+  "  participant Server as Vite dev server<br/>ports 3000, 3002, 3003, 3005",
+  "  participant DB as PostgreSQL",
+  "  Browser->>Server: GET /",
+  "  Server->>DB: query",
+  "  DB-->>Server: rows",
+  "  Server-->>Browser: 200 OK",
+  "  Note over Browser,DB: One request",
+  "  alt cache hit",
+  "    Server-->>Browser: cached",
+  "  else cache miss",
+  "    Server->>DB: query again",
+  "  end",
+  "  rect rgb(244, 247, 255)",
+  "    Browser->>Server: next",
+  "  end",
+].join("\n");
+
 function queueSource(view: DiagramSourceView): void {
   mocks.getDiagramSource.mockResolvedValueOnce(view);
 }
@@ -73,6 +99,13 @@ function renderedArchitectureReader(
 ): ReturnType<typeof render> {
   queueSource({ status: "ok", slug: ARCH_SLUG, source });
   return renderReader(ARCH_SLUG);
+}
+
+function renderedSequenceReader(
+  source: string = SEQ_SOURCE,
+): ReturnType<typeof render> {
+  queueSource({ status: "ok", slug: SEQ_SLUG, source });
+  return renderReader(SEQ_SLUG);
 }
 
 function zoomStatus(result: ReturnType<typeof render>): string {
@@ -235,7 +268,6 @@ describe("DiagramReader error and unavailable states", () => {
   test("shows the unsupported type state for Mermaid types without a renderer", () => {
     const cases: readonly (readonly [string, string])[] = [
       ["shared-data-model", "ER diagram"],
-      ["request-lifecycle", "Sequence"],
       ["message-realtime-sse", "State"],
     ];
     for (const [slug, chip] of cases) {
@@ -447,6 +479,166 @@ describe("DiagramReader architecture view", () => {
         result.getByRole("heading", { name: "Could not read this diagram" }),
       ).toBeInTheDocument(),
     );
+  });
+});
+
+describe("DiagramReader sequence view", () => {
+  test("renders the sequence view with the catalog title, Sequence chip, source path, and controls", async () => {
+    const result: ReturnType<typeof render> = renderedSequenceReader();
+
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: SEQ_TITLE })).toBeInTheDocument(),
+    );
+
+    expect(result.getByRole("heading", { level: 1 })).toHaveTextContent(
+      SEQ_TITLE,
+    );
+    expect(result.getByText("Sequence")).toBeInTheDocument();
+    expect(
+      result.getByText(`docs/diagrams/mermaid/src/${SEQ_SLUG}.mmd`),
+    ).toBeInTheDocument();
+    expect(
+      result.getByRole("button", { name: "Show source" }),
+    ).toBeEnabled();
+    expect(
+      within(result.getByRole("banner")).getByRole("button", {
+        name: "Fit diagram",
+      }),
+    ).toBeEnabled();
+    expect(
+      result.getByRole("toolbar", { name: "Canvas controls" }),
+    ).toBeInTheDocument();
+    expect(
+      result.getByLabelText(`Sequence diagram canvas for ${SEQ_TITLE}`),
+    ).toBeInTheDocument();
+    expect(zoomStatus(result)).toBe("100%");
+
+    const toolbar: HTMLElement = result.getByRole("toolbar", {
+      name: "Canvas controls",
+    });
+    fireEvent.click(within(toolbar).getByRole("button", { name: "Zoom in" }));
+    flush();
+    expect(zoomStatus(result)).toBe("125%");
+    fireEvent.click(within(toolbar).getByRole("button", { name: "Zoom out" }));
+    flush();
+    expect(zoomStatus(result)).toBe("100%");
+  });
+
+  test("prefers the sequence frontmatter title", async () => {
+    const result: ReturnType<typeof render> = renderedSequenceReader(
+      "---\ntitle: Sequence source title\n---\nsequenceDiagram\n  A->>B: hi\n",
+    );
+
+    await vi.waitFor(() =>
+      expect(
+        result.getByRole("img", { name: "Sequence source title" }),
+      ).toBeInTheDocument(),
+    );
+    expect(result.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Sequence source title",
+    );
+  });
+
+  test("renders a warning-only sequence source instead of the error state", async () => {
+    const result: ReturnType<typeof render> = renderedSequenceReader(
+      "sequenceDiagram\n  A-xB: cross",
+    );
+
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: SEQ_TITLE })).toBeInTheDocument(),
+    );
+    expect(
+      result.queryByRole("heading", { name: "Could not render this diagram" }),
+    ).toBeNull();
+  });
+
+  test("shows the generalized render error for unparseable sequence source and retries", async () => {
+    const result: ReturnType<typeof render> = renderedSequenceReader(
+      "this is not mermaid",
+    );
+
+    await vi.waitFor(() =>
+      expect(
+        result.getByRole("heading", { name: "Could not render this diagram" }),
+      ).toBeInTheDocument(),
+    );
+    expect(
+      result.getByText(
+        "The diagram source could not be parsed. Check the Mermaid syntax and try again.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      result.getByRole("button", { name: "Fit diagram" }),
+    ).toBeDisabled();
+    expect(
+      result.getByRole("button", { name: "Show source" }),
+    ).toBeEnabled();
+
+    fireEvent.click(result.getByRole("button", { name: "Try again" }));
+
+    expect(mocks.revalidate).toHaveBeenCalledWith(`diagramSource:${SEQ_SLUG}`);
+  });
+
+  test("opens the sequence source view and hides the canvas", async () => {
+    const result: ReturnType<typeof render> = renderedSequenceReader();
+
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: SEQ_TITLE })).toBeInTheDocument(),
+    );
+    fireEvent.click(result.getByRole("button", { name: "Show source" }));
+    flush();
+
+    expect(result.getByRole("region", { name: "Source" })).toBeInTheDocument();
+    expect(result.getByText(`${SEQ_SLUG}.mmd`)).toBeInTheDocument();
+    const code: HTMLElement = result.getByLabelText(
+      `Mermaid source for ${SEQ_TITLE}`,
+    );
+    expect(code.textContent).toBe(SEQ_SOURCE);
+    expect(result.queryByRole("img")).toBeNull();
+    expect(result.queryByRole("toolbar")).toBeNull();
+  });
+
+  test("renders a valid empty sequence on its minimum canvas", async () => {
+    const result: ReturnType<typeof render> = renderedSequenceReader(
+      "sequenceDiagram\n",
+    );
+
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: SEQ_TITLE })).toBeInTheDocument(),
+    );
+    // No Empty copy is designed for an empty sequence, so it keeps the canvas.
+    expect(
+      result.queryByRole("heading", { name: "Nothing to draw" }),
+    ).toBeNull();
+    expect(
+      result.getByRole("toolbar", { name: "Canvas controls" }),
+    ).toBeInTheDocument();
+    expect(
+      within(result.getByRole("banner")).getByRole("button", {
+        name: "Fit diagram",
+      }),
+    ).toBeEnabled();
+    expect(
+      result.getByLabelText(`Sequence diagram canvas for ${SEQ_TITLE}`),
+    ).toBeInTheDocument();
+  });
+
+  test("rendering the sequence view produces no reactive diagnostics", async () => {
+    const { artifact } = await captureArtifact(
+      async (): Promise<void> => {
+        const result: ReturnType<typeof render> = renderedSequenceReader();
+        await vi.waitFor(() =>
+          expect(
+            result.getByRole("img", { name: SEQ_TITLE }),
+          ).toBeInTheDocument(),
+        );
+        fireEvent.click(result.getByRole("button", { name: "Show source" }));
+        flush();
+      },
+      { scenario: "reader-sequence", attribution: false },
+    );
+
+    expectNoDiagnostics(artifact);
   });
 });
 

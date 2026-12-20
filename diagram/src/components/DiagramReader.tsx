@@ -34,10 +34,19 @@ import type {
   FlowLayout,
   FlowParseResult,
 } from "../lib/flowchart/types";
+import { layoutSequence } from "../lib/sequence/layout";
+import { DEFAULT_SEQUENCE_METRICS } from "../lib/sequence/metrics";
+import { parseMermaidSequence } from "../lib/sequence/parse-mermaid";
+import type {
+  SequenceIssue,
+  SequenceLayout,
+  SequenceParseResult,
+} from "../lib/sequence/types";
 import ArchitectureView from "./ArchitectureView";
 import DiagramCanvas from "./DiagramCanvas";
 import FlowchartView from "./FlowchartView";
 import ReaderHeader from "./ReaderHeader";
+import SequenceView from "./SequenceView";
 import SourceView, { SOURCE_REGION_ID } from "./SourceView";
 import StatePanel from "./StatePanel";
 import style from "../styles/components/DiagramReader.module.css";
@@ -172,6 +181,37 @@ function parseGraph(entry: DiagramEntry, source: string): GraphRender | null {
           : null,
         renderContent: (): JSX.Element => (
           <ArchitectureView layout={layout} title={title} slug={entry.slug} />
+        ),
+      };
+    }
+    case "sequenceDiagram": {
+      const result: SequenceParseResult = parseMermaidSequence(source);
+      if (result.document === null) {
+        return null;
+      }
+      const failed: boolean = result.issues.some(
+        (issue: SequenceIssue): boolean => issue.severity === "error",
+      );
+      if (failed) {
+        return null;
+      }
+      const layout: SequenceLayout = layoutSequence(
+        result.document,
+        DEFAULT_SEQUENCE_METRICS,
+      );
+      const title: string = result.document.title ?? entry.title;
+      /*
+       * No Empty copy is designed for a valid sequence with no participants or
+       * rows, so it renders its minimum canvas instead of inventing a panel.
+       */
+      return {
+        title,
+        width: layout.width,
+        height: layout.height,
+        canvasNoun: "Sequence diagram",
+        emptyState: null,
+        renderContent: (): JSX.Element => (
+          <SequenceView layout={layout} title={title} slug={entry.slug} />
         ),
       };
     }
@@ -320,9 +360,9 @@ interface MermaidGraphReaderProps {
 
 /**
  * The shared Mermaid graph reader: parse, lay out, and draw one source with its
- * pan/zoom canvas, toolbar, source view, and empty state. Flowchart and
- * architecture only differ by the `parseGraph` branch; later renderers add one
- * branch each and reuse this whole surface.
+ * pan/zoom canvas, toolbar, source view, and empty state. Flowchart,
+ * architecture, and sequence only differ by the `parseGraph` branch; later
+ * renderers add one branch each and reuse this whole surface.
  */
 function MermaidGraphReader(props: MermaidGraphReaderProps): JSX.Element {
   const [zoom, setZoom] = createSignal<number>(1);

@@ -1,0 +1,167 @@
+figure#sequence {
+  display: block;
+  margin: 0;
+  /* The reader canvas owns pointer interaction; the drawing never intercepts it. */
+  pointer-events: none;
+
+  & > svg#svg {
+    display: block;
+    overflow: visible;
+
+    & > defs > marker > path#arrowSolid {
+      fill: var(--ink-soft);
+    }
+
+    & > defs > marker > path#arrowOpen {
+      fill: none;
+      stroke: var(--ink-soft);
+      stroke-width: 1.5;
+    }
+
+    /* Rect bands paint behind everything; nesting is handled by the layout. */
+    & > g#rects > rect#rectBand {
+      fill: var(--wash);
+    }
+
+    & > g#blocks > g#blockFrame > rect#blockOutline {
+      fill: none;
+      stroke: var(--line);
+      stroke-width: 1;
+    }
+
+    & > g#lifelines > line#lifeline {
+      stroke: var(--ink-soft);
+      stroke-width: 1;
+      stroke-dasharray: 4 4;
+    }
+
+    & > g#blockLabels > g#blockTag {
+      & > rect#blockBand {
+        fill: var(--wash);
+      }
+
+      & > text#blockKind {
+        fill: var(--ink-soft);
+        font-family: var(--font-body);
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      & > text#blockLabelText {
+        fill: var(--ink-soft);
+        font-family: var(--font-body);
+        font-size: 12px;
+        font-weight: 400;
+      }
+
+      & > g#blockDivider {
+        & > line#dividerLine {
+          stroke: var(--line-strong);
+          stroke-width: 1;
+          stroke-dasharray: 4 4;
+        }
+
+        & > text#dividerKind {
+          fill: var(--ink-soft);
+          font-family: var(--font-body);
+          font-size: 12px;
+          font-weight: 600;
+        }
+
+        & > text#dividerLabelText {
+          fill: var(--ink-soft);
+          font-family: var(--font-body);
+          font-size: 12px;
+          font-weight: 400;
+        }
+      }
+    }
+
+    & > g#notes > g#note {
+      /* Opaque underlay so a rect or block wash never shows through the text. */
+      & > rect#noteUnderlay {
+        fill: var(--bg);
+      }
+
+      & > rect#noteBox {
+        fill: var(--wash);
+        stroke: var(--line-strong);
+        stroke-width: 1;
+      }
+
+      & > text#noteText {
+        fill: var(--ink);
+        font-family: var(--font-body);
+        font-size: 12px;
+        font-weight: 400;
+      }
+    }
+
+    & > g#messages > g#message {
+      & > path#messageLine {
+        fill: none;
+        stroke: var(--ink-soft);
+        stroke-width: 1.5;
+        stroke-linejoin: round;
+
+        &.messageDashed {
+          stroke-dasharray: 5 4;
+        }
+
+        &.messageSelf {
+          stroke-linecap: round;
+        }
+
+        &.messageSelf.messageDashed {
+          stroke-dasharray: 4 3;
+        }
+      }
+
+      & > text#messageLabel {
+        fill: var(--ink);
+        font-family: var(--font-body);
+        font-size: 12px;
+        font-weight: 400;
+      }
+
+      & > g#numberBadge {
+        & > rect#numberBadgeBox {
+          fill: var(--accent-soft);
+        }
+
+        & > text#numberBadgeText {
+          fill: var(--accent-strong);
+          font-family: var(--font-body);
+          font-size: 12px;
+          font-weight: 600;
+          font-variant-numeric: tabular-nums;
+        }
+      }
+    }
+
+    & > g#participants > g#participant {
+      & > rect#participantBox {
+        fill: var(--surface-strong);
+        stroke: var(--ink-soft);
+        stroke-width: 1.5;
+      }
+
+      & > g#actorGlyph {
+        & > circle#actorHead,
+        & > path#actorBody {
+          fill: none;
+          stroke: var(--ink-soft);
+          stroke-width: 1.5;
+          stroke-linecap: round;
+        }
+      }
+
+      & > text#participantLabel {
+        fill: var(--ink);
+        font-family: var(--font-body);
+        font-size: 14px;
+        font-weight: 500;
+      }
+    }
+  }
+}

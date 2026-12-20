@@ -71,6 +71,7 @@ export const MERMAID_TYPE_LABELS: Record<MermaidDiagramType, string> = {
 export const READABLE_TYPES: ReadonlySet<string> = new Set<string>([
   "flowchart",
   "architecture-beta",
+  "sequenceDiagram",
 ]);
 
 /** Whether the reader has a renderer for this entry's Mermaid type. */

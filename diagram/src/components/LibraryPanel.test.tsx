@@ -158,16 +158,63 @@ describe("LibraryPanel default menu", () => {
         name: /System topology for dvibd, social, message, and diagram/,
       }),
     ).toHaveAttribute("href", "/d/system-topology");
-    // The architecture entry and three flowcharts are readable; the request
-    // lifecycle is a sequence with no renderer yet.
+    // The architecture entry, three flowcharts, and the sequence entry are all
+    // readable now; only unreadable types stay inert.
     expect(within(region).getAllByRole("link")).toHaveLength(
-      FIRST_CATEGORY_ROWS.length - 1,
+      FIRST_CATEGORY_ROWS.length,
     );
     const sequenceRow: HTMLElement = rowFor(
       region,
       "Production Netlify and local Vite request lifecycle",
     );
-    expect(within(sequenceRow).queryByRole("link")).toBeNull();
+    expect(within(sequenceRow).getByRole("link")).toHaveAttribute(
+      "href",
+      "/d/request-lifecycle",
+    );
+  });
+
+  test("links every sequence row and keeps state and ER rows inert", () => {
+    const { getByRole } = renderSidebar();
+    const sequences: readonly DiagramEntry[] = DIAGRAMS.filter(
+      (diagram: DiagramEntry): boolean => diagram.type === "sequenceDiagram",
+    );
+    expect(sequences).toHaveLength(5);
+
+    const expand = (category: string): HTMLElement => {
+      const header: HTMLElement = getByRole("button", {
+        name: new RegExp(category),
+      });
+      if (header.getAttribute("aria-expanded") !== "true") {
+        fireEvent.click(header);
+        flush();
+      }
+      return controlledRegion(header);
+    };
+
+    for (const category of [
+      "Architecture and delivery",
+      "Auth, APIs, realtime, and storage",
+    ]) {
+      const region: HTMLElement = expand(category);
+      const inCategory: readonly DiagramEntry[] = sequences.filter(
+        (diagram: DiagramEntry): boolean => diagram.category === category,
+      );
+      for (const diagram of inCategory) {
+        expect(within(rowFor(region, diagram.title)).getByRole("link")).toHaveAttribute(
+          "href",
+          `/d/${diagram.slug}`,
+        );
+      }
+    }
+
+    for (const [category, title] of [
+      ["Auth, APIs, realtime, and storage", "Message conversation SSE stream lifecycle"],
+      ["Data and database", "Shared 23-model Prisma data model"],
+    ]) {
+      const row: HTMLElement = rowFor(expand(category), title);
+      expect(within(row).queryByRole("link")).toBeNull();
+      expect(within(row).queryByRole("button")).toBeNull();
+    }
   });
 
   test("keeps an unreadable Mermaid row inert", () => {
