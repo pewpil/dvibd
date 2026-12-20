@@ -242,19 +242,23 @@ function ErConnectionRow(props: {
       disabled={other().kind !== "node"}
       onClick={() => props.onActivateNode(other().id)}
     >
-      <Show when={props.edge.label}>
-        {(label) => <span id={style.rowChip}>{label()}</span>}
-      </Show>
-      <span id={style.erField}>{leftField()}</span>
-      <span id={style.erGlyph}>
-        <ErEdgeGlyph
-          from={props.edge.cardinalityFrom}
-          to={props.edge.cardinalityTo}
-          line={props.edge.line}
-          reversed={reversed()}
-        />
+      <span id={style.erLabelRow}>
+        <Show when={props.edge.label}>
+          {(label) => <span id={style.rowChip}>{label()}</span>}
+        </Show>
       </span>
-      <span id={style.erField}>{rightField()}</span>
+      <span id={style.erFieldRow}>
+        <span id={style.erField}>{leftField()}</span>
+        <span id={style.erGlyph}>
+          <ErEdgeGlyph
+            from={props.edge.cardinalityFrom}
+            to={props.edge.cardinalityTo}
+            line={props.edge.line}
+            reversed={reversed()}
+          />
+        </span>
+        <span id={style.erField}>{rightField()}</span>
+      </span>
     </button>
   );
 }

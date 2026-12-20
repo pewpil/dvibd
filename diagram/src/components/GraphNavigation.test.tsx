@@ -721,7 +721,7 @@ describe("GraphNavigation stacked rows", () => {
     expect(label.querySelector("*")).toBeNull();
   });
 
-  test("keeps the ER connection row as label plus field/glyph/field block rows", () => {
+  test("keeps the ER connection row to a label row and one field/glyph/field row", () => {
     const { result, setSelection } = renderPanel(erModel());
     setSelection({ kind: "node", id: "User" });
     flush();
@@ -730,11 +730,24 @@ describe("GraphNavigation stacked rows", () => {
     ) as HTMLElement;
     expect(row.classList.contains(style.erRow)).toBe(true);
     expect(row.classList.contains(style.stackedRow)).toBe(false);
+    const children: readonly Element[] = Array.from(row.children);
+    expect(children).toHaveLength(2);
+    expect(children.map((child: Element): string => child.id)).toEqual([
+      style.erLabelRow,
+      style.erFieldRow,
+    ]);
+
+    const labelRow: Element = children[0];
     expect(
-      Array.from(row.children).map((child: Element): string => child.id),
-    ).toEqual([style.rowChip, style.erField, style.erGlyph, style.erField]);
+      labelRow.querySelector(`span[id="${style.rowChip}"]`)?.textContent,
+    ).toBe("Post.authorId");
+
+    const fieldRow: Element = children[1];
     expect(
-      row.querySelector(`span[id="${style.erGlyph}"] svg`),
+      Array.from(fieldRow.children).map((child: Element): string => child.id),
+    ).toEqual([style.erField, style.erGlyph, style.erField]);
+    expect(
+      fieldRow.querySelector(`span[id="${style.erGlyph}"] svg`),
     ).not.toBeNull();
     // The ER row keeps its field/glyph anatomy, not the neighbor-label row.
     expect(row.querySelector(`span[id="${style.rowNeighborLabel}"]`)).toBeNull();
@@ -745,7 +758,7 @@ describe("GraphNavigation stacked rows", () => {
       "src/styles/components/GraphNavigation.module.css",
       "utf8",
     );
-    const start: number = css.indexOf("& > span#rowChip,");
+    const start: number = css.indexOf("& > span#erLabelRow > span#rowChip,");
     expect(start).toBeGreaterThanOrEqual(0);
     const block: string = css.slice(start, css.indexOf("}", start));
     expect(block).toContain("&.stackedRow > span#rowContent > span#rowChip");

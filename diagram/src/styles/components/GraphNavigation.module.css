@@ -421,7 +421,7 @@ aside#navigationPanel {
          * Long neighbor labels wrap completely, never clamp or ellipsize.
          * The ER row keeps its own field/glyph expression but shares the chip.
          */
-        & > span#rowChip,
+        & > span#erLabelRow > span#rowChip,
         &.stackedRow > span#rowContent > span#rowChip {
           align-self: flex-start;
           max-width: 100%;
@@ -497,25 +497,39 @@ aside#navigationPanel {
         }
 
         /*
-         * ER rows keep their own from-field / oriented glyph / to-field
-         * expression; the stacked-row marker never applies to them. Each part
-         * is its own full-width block row under the shared label chip.
+         * ER rows have exactly two rows: the relationship label above, and
+         * one horizontal field / oriented glyph / field row below. The
+         * stacked-row marker never applies to them.
          */
-        & > span#erField {
-          display: block;
-          width: 100%;
-          min-width: 0;
-          color: var(--ink);
-          font-size: var(--type-meta);
-          font-weight: 500;
-          line-height: 1.3;
-          overflow-wrap: anywhere;
-        }
-
-        & > span#erGlyph {
+        & > span#erLabelRow {
           display: flex;
           width: 100%;
           min-width: 0;
+        }
+
+        & > span#erFieldRow {
+          display: flex;
+          flex-direction: row;
+          flex-wrap: nowrap;
+          align-items: center;
+          gap: var(--space-2);
+          width: 100%;
+          min-width: 0;
+
+          & > span#erField {
+            flex: 1 1 0;
+            min-width: 0;
+            color: var(--ink);
+            font-size: var(--type-meta);
+            font-weight: 500;
+            line-height: 1.3;
+            overflow-wrap: anywhere;
+          }
+
+          & > span#erGlyph {
+            display: flex;
+            flex: none;
+          }
         }
       }
 
