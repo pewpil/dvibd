@@ -132,9 +132,14 @@ export interface ArchitectureMetrics {
   /** Icon box, and the gap between icon and label. */
   readonly iconSize: number;
   readonly iconGap: number;
-  /** Group frame: inner padding and the title band at the top. */
+  /** Group frame: side and bottom padding, and the title band at the top. */
   readonly groupPadding: number;
   readonly groupTitleHeight: number;
+  /**
+   * Vertical space between the title band and the first content row. Larger
+   * than the side padding so several edge lanes fit under the title.
+   */
+  readonly groupTitleGap: number;
   readonly groupTitleFontSize: number;
   readonly groupTitleCharWidth: number;
   readonly minGroupWidth: number;
@@ -154,6 +159,8 @@ export interface ArchitectureMetrics {
   readonly edgeCornerRadius: number;
   /** Minimum separation between parallel edge channels. */
   readonly edgeTrackGap: number;
+  /** Clearance kept between an edge and a non-endpoint service/junction card. */
+  readonly edgeClearance: number;
   /** Radius of a crossing bridge (a hop) where two edges cross. */
   readonly edgeHopRadius: number;
   readonly arrowLength: number;

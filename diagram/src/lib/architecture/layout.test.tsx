@@ -264,6 +264,7 @@ function segmentCrossesInterior(
 
 /** No routed segment may enter a group's top title band. */
 function expectNoTitleBandCrossings(layout: ArchitectureLayout): void {
+  const hits: string[] = [];
   for (const group of layout.groups) {
     const band: Frame = {
       x: group.x,
@@ -273,12 +274,13 @@ function expectNoTitleBandCrossings(layout: ArchitectureLayout): void {
     };
     for (const edge of layout.edges) {
       for (let i: number = 0; i + 1 < edge.points.length; i += 1) {
-        expect(
-          segmentCrossesInterior(edge.points[i], edge.points[i + 1], band),
-        ).toBe(false);
+        if (segmentCrossesInterior(edge.points[i], edge.points[i + 1], band)) {
+          hits.push(`${edge.id}@${group.id}:${JSON.stringify([edge.points[i], edge.points[i + 1]])}`);
+        }
       }
     }
   }
+  expect(hits).toEqual([]);
 }
 
 const pointAt = (x: number, y: number): ArchitecturePoint => ({ x, y });
@@ -307,6 +309,154 @@ function firstHoppedEdge(
     throw new Error(`Expected a hopped ${axis} edge`);
   }
   return found;
+}
+
+/** Shortest distance between an orthogonal segment and a rectangle. */
+function segmentRectDistance(
+  a: ArchitecturePoint,
+  b: ArchitecturePoint,
+  rect: Frame,
+): number {
+  const horizontal: boolean = Math.abs(a.y - b.y) < EPSILON;
+  if (horizontal) {
+    const minX: number = Math.min(a.x, b.x);
+    const maxX: number = Math.max(a.x, b.x);
+    const dx: number = Math.max(rect.x - maxX, minX - (rect.x + rect.width), 0);
+    const dy: number = Math.max(rect.y - a.y, a.y - (rect.y + rect.height), 0);
+    return Math.hypot(dx, dy);
+  }
+  const minY: number = Math.min(a.y, b.y);
+  const maxY: number = Math.max(a.y, b.y);
+  const dy: number = Math.max(rect.y - maxY, minY - (rect.y + rect.height), 0);
+  const dx: number = Math.max(rect.x - a.x, a.x - (rect.x + rect.width), 0);
+  return Math.hypot(dx, dy);
+}
+
+/**
+ * Every routed segment keeps the card clearance from every service and
+ * junction that is not its own endpoint. The first and last segments are the
+ * declared port stubs of their own nodes, which are exempt.
+ */
+function expectEdgeClearance(
+  layout: ArchitectureLayout,
+  clearance: number,
+): void {
+  const nodes: readonly (Frame & { readonly id: string })[] = [
+    ...layout.services,
+    ...layout.junctions,
+  ];
+  for (const edge of layout.edges) {
+    for (let i: number = 0; i + 1 < edge.points.length; i += 1) {
+      const exempt: boolean = i === 0 || i === edge.points.length - 2;
+      for (const node of nodes) {
+        const own: boolean = node.id === edge.from || node.id === edge.to;
+        if (own && exempt) {
+          continue;
+        }
+        expect(
+          segmentRectDistance(edge.points[i], edge.points[i + 1], node),
+        ).toBeGreaterThanOrEqual(clearance - EPSILON);
+      }
+    }
+  }
+}
+
+/**
+ * Parallel portions of an edge keep the clearance from every group frame
+ * border; perpendicular border crossings are allowed but stay away from the
+ * corners.
+ */
+function expectGroupBorderClearance(
+  layout: ArchitectureLayout,
+  clearance: number,
+): void {
+  for (const group of layout.groups) {
+    const sides: readonly {
+      readonly axis: "horizontal" | "vertical";
+      readonly fixed: number;
+      readonly start: number;
+      readonly end: number;
+    }[] = [
+      { axis: "horizontal", fixed: group.y, start: group.x, end: group.x + group.width },
+      { axis: "horizontal", fixed: group.y + group.height, start: group.x, end: group.x + group.width },
+      { axis: "vertical", fixed: group.x, start: group.y, end: group.y + group.height },
+      { axis: "vertical", fixed: group.x + group.width, start: group.y, end: group.y + group.height },
+    ];
+    for (const edge of layout.edges) {
+      for (let i: number = 0; i + 1 < edge.points.length; i += 1) {
+        const a: ArchitecturePoint = edge.points[i];
+        const b: ArchitecturePoint = edge.points[i + 1];
+        const horizontal: boolean = Math.abs(a.y - b.y) < EPSILON;
+        const fixed: number = horizontal ? a.y : a.x;
+        const low: number = horizontal ? Math.min(a.x, b.x) : Math.min(a.y, b.y);
+        const high: number = horizontal ? Math.max(a.x, b.x) : Math.max(a.y, b.y);
+        for (const side of sides) {
+          const moveAxis: "horizontal" | "vertical" = horizontal
+            ? "horizontal"
+            : "vertical";
+          if (side.axis === moveAxis) {
+            if (Math.min(high, side.end) - Math.max(low, side.start) > 0.5) {
+              expect(Math.abs(side.fixed - fixed)).toBeGreaterThanOrEqual(
+                clearance - EPSILON,
+              );
+            }
+          } else if (
+            low < side.fixed &&
+            high > side.fixed &&
+            fixed >= side.start &&
+            fixed <= side.end
+          ) {
+            expect(fixed).toBeGreaterThanOrEqual(
+              side.start + clearance - EPSILON,
+            );
+            expect(fixed).toBeLessThanOrEqual(side.end - clearance + EPSILON);
+          }
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Different edges never share a collinear run and parallel runs keep the
+ * lane spacing. Perpendicular crossings are the only allowed contact.
+ */
+function expectEdgeSeparation(
+  layout: ArchitectureLayout,
+  spacing: number,
+): void {
+  const segments: { readonly edge: number; readonly a: ArchitecturePoint; readonly b: ArchitecturePoint }[] = [];
+  layout.edges.forEach((edge: ArchitecturePositionedEdge, edgeIndex: number): void => {
+    for (let i: number = 0; i + 1 < edge.points.length; i += 1) {
+      segments.push({ edge: edgeIndex, a: edge.points[i], b: edge.points[i + 1] });
+    }
+  });
+  for (let i: number = 0; i < segments.length; i += 1) {
+    for (let j: number = i + 1; j < segments.length; j += 1) {
+      const first = segments[i];
+      const second = segments[j];
+      if (first.edge === second.edge) {
+        continue;
+      }
+      const firstHorizontal: boolean = Math.abs(first.a.y - first.b.y) < EPSILON;
+      const secondHorizontal: boolean = Math.abs(second.a.y - second.b.y) < EPSILON;
+      if (firstHorizontal !== secondHorizontal) {
+        continue;
+      }
+      const overlap: number = firstHorizontal
+        ? Math.min(Math.max(first.a.x, first.b.x), Math.max(second.a.x, second.b.x)) -
+          Math.max(Math.min(first.a.x, first.b.x), Math.min(second.a.x, second.b.x))
+        : Math.min(Math.max(first.a.y, first.b.y), Math.max(second.a.y, second.b.y)) -
+          Math.max(Math.min(first.a.y, first.b.y), Math.min(second.a.y, second.b.y));
+      if (overlap <= 0.5) {
+        continue;
+      }
+      const distance: number = firstHorizontal
+        ? Math.abs(first.a.y - second.a.y)
+        : Math.abs(first.a.x - second.a.x);
+      expect(distance).toBeGreaterThanOrEqual(spacing - EPSILON);
+    }
+  }
 }
 
 interface GridShape {
@@ -500,6 +650,21 @@ describe("layoutArchitecture containment", () => {
     expectNoTitleBandCrossings(layoutOf(largeFixture()));
   });
 
+  test("keeps the designed clearance between edges and non-endpoint nodes", () => {
+    expect(DEFAULT_ARCHITECTURE_METRICS.edgeClearance).toBe(16);
+    expectEdgeClearance(
+      layoutOf(NESTED_SOURCE),
+      DEFAULT_ARCHITECTURE_METRICS.edgeClearance,
+    );
+  });
+
+  test("separates edges from each other by at least one lane", () => {
+    expectEdgeSeparation(
+      layoutOf(NESTED_SOURCE),
+      DEFAULT_ARCHITECTURE_METRICS.edgeTrackGap,
+    );
+  });
+
   test("gives a group a title band above its children", () => {
     const layout: ArchitectureLayout = layoutOf(
       "architecture-beta\n  group g(cloud)[G]\n  service a(server)[A] in g\n",
@@ -538,7 +703,7 @@ describe("layoutArchitecture spacing", () => {
   });
 
   test("keeps the designed group gap between root-level items", () => {
-    expect(DEFAULT_ARCHITECTURE_METRICS.groupGap).toBe(48);
+    expect(DEFAULT_ARCHITECTURE_METRICS.groupGap).toBe(96);
     const layout: ArchitectureLayout = layoutOf(NESTED_SOURCE);
     expectMinimumSeparation(
       rootChildren(layout),
@@ -588,7 +753,7 @@ describe("layoutArchitecture spacing", () => {
   });
 
   test("keeps the designed padding between a group frame and its content", () => {
-    expect(DEFAULT_ARCHITECTURE_METRICS.groupPadding).toBe(20);
+    expect(DEFAULT_ARCHITECTURE_METRICS.groupPadding).toBe(64);
     const metrics: ArchitectureMetrics = DEFAULT_ARCHITECTURE_METRICS;
     const layout: ArchitectureLayout = layoutOf(NESTED_SOURCE);
     for (const group of layout.groups) {
@@ -783,6 +948,17 @@ describe("layoutArchitecture sizing", () => {
       expect(grid.columns).toBeLessThanOrEqual(grid.rows);
       expect(grid).toEqual(expected);
     }
+  });
+
+  test("transposes a hinted wide grid instead of only shrinking it", () => {
+    const lines: string[] = ["architecture-beta", "  group g(cloud)[G]"];
+    for (let i: number = 0; i < 10; i += 1) {
+      lines.push(`  service s${i}(server)[Service ${i}] in g`);
+    }
+    lines.push("  align row s0 s1 s2 s3 s4");
+    const layout: ArchitectureLayout = layoutOf(lines.join("\n"));
+    // Initial 5 x 2 (the row hint), transposed to 2 x 5.
+    expect(groupGrid(layout, "g")).toEqual({ columns: 2, rows: 5 });
   });
 
   test("wraps a long label and never exceeds the maximum card width", () => {
@@ -1052,9 +1228,20 @@ describe("layoutArchitecture on the local system-topology source", () => {
         DEFAULT_ARCHITECTURE_METRICS.groupGap,
       );
       expectNoTitleBandCrossings(layout);
+      expectEdgeClearance(layout, DEFAULT_ARCHITECTURE_METRICS.edgeClearance);
+      expectGroupBorderClearance(
+        layout,
+        DEFAULT_ARCHITECTURE_METRICS.edgeClearance,
+      );
+      const shapes: Readonly<Record<string, GridShape>> = {
+        dev: { columns: 2, rows: 5 },
+        shared: { columns: 2, rows: 2 },
+        prod: { columns: 2, rows: 3 },
+      };
       for (const group of layout.groups) {
         const grid: GridShape = groupGrid(layout, group.id);
         expect(grid.columns).toBeLessThanOrEqual(grid.rows);
+        expect(grid).toEqual(shapes[group.id]);
       }
       const hopCount: number = layout.edges.reduce(
         (total: number, edge: ArchitecturePositionedEdge): number =>

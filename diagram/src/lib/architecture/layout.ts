@@ -464,10 +464,10 @@ export function computeArchitectureHops(
  * A deterministic greedy grid/stack layout for one architecture document.
  * `metrics` defaults to the designed architecture metrics.
  */
-export function layoutArchitecture(
+function attemptArchitectureLayout(
   document: ArchitectureDocument,
-  metrics: ArchitectureMetrics = DEFAULT_ARCHITECTURE_METRICS,
-): ArchitectureLayout {
+  metrics: ArchitectureMetrics,
+): { readonly layout: ArchitectureLayout; readonly failures: number } {
   const groupsById: Map<string, ArchitectureGroup> = new Map<string, ArchitectureGroup>();
   const servicesById: Map<string, ArchitectureService> = new Map<string, ArchitectureService>();
   const junctionsById: Map<string, ArchitectureJunction> = new Map<string, ArchitectureJunction>();
@@ -883,12 +883,15 @@ export function layoutArchitecture(
 
     /*
      * Portrait groups: a group reads as a tall block, so never keep more
-     * columns than rows. Row hints are best effort; a hint longer than the
-     * portrait column count is dropped by alignRows below.
+     * columns than rows. The rotation is an exact transpose of the initial
+     * grid (including its hints): old rows become the columns. Row hints are
+     * best effort; a hint longer than the transposed column count is dropped
+     * by alignRows below.
      */
     let rows: number = Math.ceil(count / columns);
-    while (columns > 1 && columns > rows) {
-      columns -= 1;
+    if (columns > rows) {
+      const transposedColumns: number = rows;
+      columns = transposedColumns;
       rows = Math.ceil(count / columns);
     }
 
@@ -992,7 +995,10 @@ export function layoutArchitecture(
         grid.width + 2 * metrics.groupPadding,
       ),
       height:
-        metrics.groupTitleHeight + grid.height + 2 * metrics.groupPadding,
+        metrics.groupTitleHeight +
+        metrics.groupTitleGap +
+        grid.height +
+        metrics.groupPadding,
     };
     groupSizes.set(id, size);
     return size;
@@ -1126,7 +1132,7 @@ export function layoutArchitecture(
           placeContainer(
             grid.entries,
             box.x + metrics.groupPadding,
-            box.y + metrics.groupTitleHeight + metrics.groupPadding,
+            box.y + metrics.groupTitleHeight + metrics.groupTitleGap,
             depth + 1,
           );
         }
@@ -1546,7 +1552,8 @@ export function layoutArchitecture(
         const gap: number =
           (toAnchor[axis] - fromAnchor[axis]) * directionA[axis];
         if (gap < 2 * metrics.stubLength) {
-          const reach: number = Math.max(6, gap / 2);
+          // The start point must still clear the card's routing clearance.
+          const reach: number = Math.max(metrics.edgeClearance, gap / 2);
           p1 = {
             x: fromAnchor.x + directionA.x * reach,
             y: fromAnchor.y + directionA.y * reach,
@@ -1579,11 +1586,12 @@ export function layoutArchitecture(
    * clearance). Group side and bottom borders are not obstacles: edges may
    * enter there and use the internal corridors.
    */
-  const ROUTE_CLEARANCE: number = 4;
+  const TITLE_CLEARANCE: number = 4;
+  const CARD_CLEARANCE: number = metrics.edgeClearance;
   const TURN_PENALTY: number = 24;
-  const MAX_LATTICE_CELLS: number = 60000;
-  const MAX_ASTAR_EXPANSIONS: number = 20000;
-  const MAX_TOTAL_EXPANSIONS: number = 400000;
+  const MAX_LATTICE_CELLS: number = 250000;
+  const MAX_ASTAR_EXPANSIONS: number = 120000;
+  const MAX_TOTAL_EXPANSIONS: number = 3000000;
 
   const roundCoordinate = (value: number): number =>
     Math.round(value * 1000) / 1000;
@@ -1596,6 +1604,38 @@ export function layoutArchitecture(
       height: metrics.groupTitleHeight,
     }),
   );
+
+  /*
+   * Group frame borders. Edges may cross them perpendicularly, but may not run
+   * alongside one inside the clearance, and may not cross one near a corner.
+   */
+  interface BorderWall {
+    readonly axis: "horizontal" | "vertical";
+    readonly fixed: number;
+    readonly start: number;
+    readonly end: number;
+  }
+
+  const borderWalls: BorderWall[] = [];
+  for (const group of placedGroups) {
+    const box: Box = group.box;
+    borderWalls.push(
+      { axis: "horizontal", fixed: box.y, start: box.x, end: box.x + box.width },
+      {
+        axis: "horizontal",
+        fixed: box.y + box.height,
+        start: box.x,
+        end: box.x + box.width,
+      },
+      { axis: "vertical", fixed: box.x, start: box.y, end: box.y + box.height },
+      {
+        axis: "vertical",
+        fixed: box.x + box.width,
+        start: box.y,
+        end: box.y + box.height,
+      },
+    );
+  }
 
   const inflate = (box: Box, amount: number): Box => ({
     x: box.x - amount,
@@ -1629,19 +1669,18 @@ export function layoutArchitecture(
     pushValue(yValues, contentMaxY + metrics.margin);
   }
 
-  for (const node of boxes.values()) {
-    const box: Box = node.box;
+  const pushBoxBoundaries = (box: Box, clearance: number): void => {
     const horizontal: readonly number[] = [
-      box.x - ROUTE_CLEARANCE,
+      box.x - clearance,
       box.x,
       box.x + box.width,
-      box.x + box.width + ROUTE_CLEARANCE,
+      box.x + box.width + clearance,
     ];
     const vertical: readonly number[] = [
-      box.y - ROUTE_CLEARANCE,
+      box.y - clearance,
       box.y,
       box.y + box.height,
-      box.y + box.height + ROUTE_CLEARANCE,
+      box.y + box.height + clearance,
     ];
     for (const value of horizontal) {
       pushValue(xValues, value);
@@ -1649,6 +1688,19 @@ export function layoutArchitecture(
     for (const value of vertical) {
       pushValue(yValues, value);
     }
+  };
+  for (const group of placedGroups) {
+    // A line this far out is the nearest an edge may run alongside a border.
+    pushBoxBoundaries(group.box, CARD_CLEARANCE);
+  }
+  for (const service of placedServices) {
+    pushBoxBoundaries(service.box, CARD_CLEARANCE);
+  }
+  for (const junction of placedJunctions) {
+    pushBoxBoundaries(junction.box, CARD_CLEARANCE);
+  }
+  for (const band of titleBands) {
+    pushBoxBoundaries(band, TITLE_CLEARANCE);
   }
 
   /*
@@ -1660,15 +1712,6 @@ export function layoutArchitecture(
     const box: Box = group.box;
     pushValue(xValues, box.x + metrics.groupPadding);
     pushValue(xValues, box.x + box.width - metrics.groupPadding);
-    pushValue(yValues, box.y + metrics.groupTitleHeight + ROUTE_CLEARANCE);
-    pushValue(
-      yValues,
-      box.y + metrics.groupTitleHeight + metrics.groupPadding - metrics.stubLength,
-    );
-    pushValue(
-      yValues,
-      box.y + metrics.groupTitleHeight + metrics.groupPadding / 2,
-    );
   }
 
   for (const prepared of preparedEdges) {
@@ -1681,6 +1724,31 @@ export function layoutArchitecture(
     pushValue(xValues, prepared.q1.x);
     pushValue(yValues, prepared.q1.y);
   }
+
+  /*
+   * Fill every band wide enough with lane lines one track apart, each at
+   * least one track from the band's own boundaries. This is what gives the
+   * title corridor, the group side/bottom corridors, the root gaps, and the
+   * outer margins several parallel lanes instead of one shared line.
+   */
+  const fillLanes = (values: number[]): void => {
+    const sorted: number[] = [...new Set<number>(values)].sort(
+      (a: number, b: number): number => a - b,
+    );
+    for (let i: number = 0; i + 1 < sorted.length; i += 1) {
+      const lower: number = sorted[i];
+      const upper: number = sorted[i + 1];
+      for (
+        let lane: number = lower + metrics.edgeTrackGap;
+        lane <= upper - metrics.edgeTrackGap + 0.001;
+        lane += metrics.edgeTrackGap
+      ) {
+        values.push(roundCoordinate(lane));
+      }
+    }
+  };
+  fillLanes(xValues);
+  fillLanes(yValues);
 
   const uniqueSorted = (values: readonly number[]): number[] =>
     [...new Set<number>(values)].sort(
@@ -1733,12 +1801,12 @@ export function layoutArchitecture(
 
     const obstacles: readonly Box[] = [
       ...placedServices.map(
-        (service: PlacedService): Box => inflate(service.box, ROUTE_CLEARANCE),
+        (service: PlacedService): Box => inflate(service.box, CARD_CLEARANCE),
       ),
       ...placedJunctions.map(
-        (junction: PlacedJunction): Box => inflate(junction.box, ROUTE_CLEARANCE),
+        (junction: PlacedJunction): Box => inflate(junction.box, CARD_CLEARANCE),
       ),
-      ...titleBands.map((band: Box): Box => inflate(band, ROUTE_CLEARANCE)),
+      ...titleBands.map((band: Box): Box => inflate(band, TITLE_CLEARANCE)),
     ];
     for (const obstacle of obstacles) {
       const left: number | undefined = xIndex.get(roundCoordinate(obstacle.x));
@@ -1790,6 +1858,132 @@ export function layoutArchitecture(
     return a.order < b.order;
   };
 
+  /*
+   * Lane ownership. Each routed edge reserves its straight segments; a later
+   * edge may not share a collinear run and pays a large penalty for running
+   * within one track of it. Perpendicular crossings stay free and are later
+   * bridged by hop arcs.
+   */
+  interface LaneSegment {
+    readonly start: number;
+    readonly end: number;
+  }
+
+  const laneH: Map<number, LaneSegment[]> = new Map<number, LaneSegment[]>();
+  const laneV: Map<number, LaneSegment[]> = new Map<number, LaneSegment[]>();
+  const laneLinesH: number[] = [];
+  const laneLinesV: number[] = [];
+
+  const lowerBoundNumber = (values: readonly number[], target: number): number => {
+    let low: number = 0;
+    let high: number = values.length;
+    while (low < high) {
+      const middle: number = Math.floor((low + high) / 2);
+      if (values[middle] < target) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    return low;
+  };
+
+  const addLaneInterval = (
+    map: Map<number, LaneSegment[]>,
+    lines: number[],
+    fixed: number,
+    start: number,
+    end: number,
+  ): void => {
+    const key: number = roundCoordinate(fixed);
+    const segment: LaneSegment = {
+      start: Math.min(start, end),
+      end: Math.max(start, end),
+    };
+    if (segment.end - segment.start < 0.5) {
+      return;
+    }
+    const list: LaneSegment[] | undefined = map.get(key);
+    if (list === undefined) {
+      map.set(key, [segment]);
+      lines.splice(lowerBoundNumber(lines, key), 0, key);
+    } else {
+      list.push(segment);
+    }
+  };
+
+  /**
+   * Infinity for a collinear overlap with an earlier edge, a large penalty for
+   * a parallel run closer than one track, and zero otherwise.
+   */
+  const lanePenalty = (
+    axis: "horizontal" | "vertical",
+    fixed: number,
+    start: number,
+    end: number,
+  ): number => {
+    const map: Map<number, LaneSegment[]> = axis === "horizontal" ? laneH : laneV;
+    const lines: readonly number[] = axis === "horizontal" ? laneLinesH : laneLinesV;
+    const spacing: number = metrics.edgeTrackGap;
+    const low: number = Math.min(start, end);
+    const high: number = Math.max(start, end);
+    const penalty: number = 0;
+    let index: number = lowerBoundNumber(lines, fixed - spacing);
+    while (index < lines.length && lines[index] <= fixed + spacing) {
+      const line: number = lines[index];
+      const distance: number = Math.abs(line - fixed);
+      if (distance >= spacing - 0.5) {
+        index += 1;
+        continue;
+      }
+      for (const interval of map.get(line) ?? []) {
+        const overlap: number =
+          Math.min(high, interval.end) - Math.max(low, interval.start);
+        if (overlap <= 0.5) {
+          continue;
+        }
+        // Hard reservation: no shared line and no run within one track.
+        return Infinity;
+      }
+      index += 1;
+    }
+    return penalty;
+  };
+
+  /**
+   * True when a move hugs or cuts a group border: parallel runs stay a
+   * clearance away, and a perpendicular crossing must be away from a corner.
+   */
+  const wallBlocks = (
+    moveAxis: "horizontal" | "vertical",
+    fixed: number,
+    start: number,
+    end: number,
+  ): boolean => {
+    const low: number = Math.min(start, end);
+    const high: number = Math.max(start, end);
+    for (const wall of borderWalls) {
+      if (wall.axis === moveAxis) {
+        if (
+          Math.abs(wall.fixed - fixed) < metrics.edgeClearance - 0.5 &&
+          Math.min(high, wall.end) - Math.max(low, wall.start) > 0.5
+        ) {
+          return true;
+        }
+        continue;
+      }
+      if (low < wall.fixed && high > wall.fixed) {
+        if (
+          fixed < wall.start + metrics.edgeClearance - 0.5 ||
+          fixed > wall.end - metrics.edgeClearance + 0.5
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+
   /**
    * Shortest orthogonal route on the lattice with a turn penalty.
    * Returns the polyline from the start stub to the goal stub, or null when
@@ -1800,6 +1994,7 @@ export function layoutArchitecture(
     directionA: ArchitecturePoint,
     goal: ArchitecturePoint,
     budget: { remaining: number },
+    ignoreLanes: boolean = false,
   ): ArchitecturePoint[] | null => {
     if (lattice === null || budget.remaining <= 0) {
       return null;
@@ -1940,13 +2135,31 @@ export function layoutArchitecture(
         } else if (lattice.blockedV[Math.min(y, ny)][x]) {
           continue;
         }
+        if (
+          wallBlocks(
+            dx !== 0 ? "horizontal" : "vertical",
+            dx !== 0 ? lattice.ys[y] : lattice.xs[x],
+            dx !== 0 ? lattice.xs[x] : lattice.ys[y],
+            dx !== 0 ? lattice.xs[nx] : lattice.ys[ny],
+          )
+        ) {
+          continue;
+        }
         const moveDirection: number = dx !== 0 ? 1 : 2;
+        const lane: number = ignoreLanes
+          ? 0
+          : dx !== 0
+            ? lanePenalty("horizontal", lattice.ys[y], lattice.xs[x], lattice.xs[nx])
+            : lanePenalty("vertical", lattice.xs[x], lattice.ys[y], lattice.ys[ny]);
+        if (lane === Infinity) {
+          continue;
+        }
         const step: number =
           Math.abs(lattice.xs[nx] - lattice.xs[x]) +
           Math.abs(lattice.ys[ny] - lattice.ys[y]);
         const turn: number =
           direction !== 0 && direction !== moveDirection ? TURN_PENALTY : 0;
-        const nextG: number = entry.g + step + turn;
+        const nextG: number = entry.g + step + turn + lane;
         const nextKey: number = stateOf(nx, ny, moveDirection);
         const previousBest: number | undefined = best.get(nextKey);
         if (previousBest !== undefined && previousBest <= nextG + 0.0001) {
@@ -1988,6 +2201,7 @@ export function layoutArchitecture(
   const expansionBudget: { remaining: number } = {
     remaining: MAX_TOTAL_EXPANSIONS,
   };
+  let failures: number = 0;
   const routedEdges: RoutedEdge[] = [];
   preparedEdges.forEach((prepared: PreparedEdge): void => {
     const meta = prepared.meta;
@@ -2011,13 +2225,30 @@ export function layoutArchitecture(
           )
         : [prepared.p1];
     } else {
-      route =
+      /*
+       * Lane-separated first; if that search fails within its budget, retry
+       * with lanes ignored rather than dropping to the band-unaware router.
+       */
+      const laneRoute: ArchitecturePoint[] | null = routeLattice(
+        prepared.p1,
+        prepared.directionA,
+        prepared.q1,
+        expansionBudget,
+      );
+      if (laneRoute === null) {
+        failures += 1;
+      }
+      const obstacleRoute: ArchitecturePoint[] | null =
+        laneRoute ??
         routeLattice(
           prepared.p1,
           prepared.directionA,
           prepared.q1,
           expansionBudget,
-        ) ??
+          true,
+        );
+      route =
+        obstacleRoute ??
         routeOrthogonal(
           prepared.p1,
           prepared.directionA,
@@ -2031,6 +2262,15 @@ export function layoutArchitecture(
       ...route,
       prepared.toAnchor,
     ]);
+    for (let i: number = 0; i + 1 < points.length; i += 1) {
+      const a: ArchitecturePoint = points[i];
+      const b: ArchitecturePoint = points[i + 1];
+      if (Math.abs(a.y - b.y) < 0.001) {
+        addLaneInterval(laneH, laneLinesH, a.y, a.x, b.x);
+      } else if (Math.abs(a.x - b.x) < 0.001) {
+        addLaneInterval(laneV, laneLinesV, a.x, a.y, b.y);
+      }
+    }
     routedEdges.push({
       edge: meta.edge,
       fromKind: meta.from.kind,
@@ -2040,6 +2280,244 @@ export function layoutArchitecture(
       points,
     });
   });
+
+  // ---- Overlap separation ------------------------------------------------
+
+  /*
+   * The lattice forbids sharing a line, but a one-lane corridor can still
+   * force two edges onto it. Each residual collinear overlap is repaired by
+   * jogging the later edge's run sideways by one track when the shifted run is
+   * free of cards, title bands, and other edges.
+   */
+  interface EdgeRun {
+    readonly edgeIndex: number;
+    readonly segmentIndex: number;
+    readonly axis: "horizontal" | "vertical";
+    readonly fixed: number;
+    readonly start: number;
+    readonly end: number;
+  }
+
+  interface RunOverlap {
+    readonly laterEdge: number;
+    readonly segmentIndex: number;
+    readonly axis: "horizontal" | "vertical";
+    readonly fixed: number;
+    readonly start: number;
+    readonly end: number;
+  }
+
+  const runsOf = (points: readonly ArchitecturePoint[], edgeIndex: number): EdgeRun[] => {
+    const runs: EdgeRun[] = [];
+    for (let i: number = 0; i + 1 < points.length; i += 1) {
+      const a: ArchitecturePoint = points[i];
+      const b: ArchitecturePoint = points[i + 1];
+      if (Math.abs(a.y - b.y) < 0.001 && Math.abs(a.x - b.x) >= 0.5) {
+        runs.push({ edgeIndex, segmentIndex: i, axis: "horizontal", fixed: a.y, start: Math.min(a.x, b.x), end: Math.max(a.x, b.x) });
+      } else if (Math.abs(a.x - b.x) < 0.001 && Math.abs(a.y - b.y) >= 0.5) {
+        runs.push({ edgeIndex, segmentIndex: i, axis: "vertical", fixed: a.x, start: Math.min(a.y, b.y), end: Math.max(a.y, b.y) });
+      }
+    }
+    return runs;
+  };
+
+  const allRuns = (working: readonly (readonly ArchitecturePoint[])[]): EdgeRun[] => {
+    const runs: EdgeRun[] = [];
+    working.forEach((points: readonly ArchitecturePoint[], edgeIndex: number): void => {
+      runs.push(...runsOf(points, edgeIndex));
+    });
+    return runs;
+  };
+
+  const findOverlaps = (working: readonly (readonly ArchitecturePoint[])[]): RunOverlap[] => {
+    const runs: readonly EdgeRun[] = allRuns(working);
+    const overlaps: RunOverlap[] = [];
+    for (let i: number = 0; i < runs.length; i += 1) {
+      for (let j: number = i + 1; j < runs.length; j += 1) {
+        const first: EdgeRun = runs[i];
+        const second: EdgeRun = runs[j];
+        if (first.edgeIndex === second.edgeIndex || first.axis !== second.axis) {
+          continue;
+        }
+        if (Math.abs(first.fixed - second.fixed) >= 0.5) {
+          continue;
+        }
+        const start: number = Math.max(first.start, second.start);
+        const end: number = Math.min(first.end, second.end);
+        if (end - start <= 0.5) {
+          continue;
+        }
+        const later: EdgeRun =
+          first.edgeIndex > second.edgeIndex ? first : second;
+        overlaps.push({
+          laterEdge: later.edgeIndex,
+          segmentIndex: later.segmentIndex,
+          axis: later.axis,
+          fixed: later.fixed,
+          start,
+          end,
+        });
+      }
+    }
+    return overlaps.sort(
+      (a: RunOverlap, b: RunOverlap): number =>
+        a.laterEdge - b.laterEdge ||
+        a.segmentIndex - b.segmentIndex ||
+        a.start - b.start,
+    );
+  };
+
+  const runBlocks = (
+    axis: "horizontal" | "vertical",
+    fixed: number,
+    start: number,
+    end: number,
+    rect: Box,
+  ): boolean => {
+    const low: number = Math.min(start, end);
+    const high: number = Math.max(start, end);
+    if (axis === "horizontal") {
+      return (
+        fixed > rect.y + 0.01 &&
+        fixed < rect.y + rect.height - 0.01 &&
+        high > rect.x + 0.01 &&
+        low < rect.x + rect.width - 0.01
+      );
+    }
+    return (
+      fixed > rect.x + 0.01 &&
+      fixed < rect.x + rect.width - 0.01 &&
+      high > rect.y + 0.01 &&
+      low < rect.y + rect.height - 0.01
+    );
+  };
+
+  const obstacles: readonly Box[] = [
+    ...placedServices.map(
+      (service: PlacedService): Box => inflate(service.box, metrics.edgeClearance),
+    ),
+    ...placedJunctions.map(
+      (junction: PlacedJunction): Box => inflate(junction.box, metrics.edgeClearance),
+    ),
+    ...titleBands.map((band: Box): Box => inflate(band, TITLE_CLEARANCE)),
+  ];
+
+  const runFree = (
+    runs: readonly EdgeRun[],
+    axis: "horizontal" | "vertical",
+    fixed: number,
+    start: number,
+    end: number,
+    laterEdge: number,
+  ): boolean => {
+    for (const obstacle of obstacles) {
+      if (runBlocks(axis, fixed, start, end, obstacle)) {
+        return false;
+      }
+    }
+    for (const run of runs) {
+      if (run.edgeIndex === laterEdge || run.axis !== axis) {
+        continue;
+      }
+      if (Math.abs(run.fixed - fixed) >= metrics.edgeTrackGap - 0.5) {
+        continue;
+      }
+      if (Math.min(end, run.end) - Math.max(start, run.start) > 0.5) {
+        return false;
+      }
+    }
+    return true;
+  };
+
+  const shiftOverlap = (
+    working: readonly (readonly ArchitecturePoint[])[],
+    overlap: RunOverlap,
+  ): ArchitecturePoint[] | null => {
+    const points: readonly ArchitecturePoint[] = working[overlap.laterEdge];
+    const index: number = overlap.segmentIndex;
+    const a: ArchitecturePoint = points[index];
+    const b: ArchitecturePoint = points[index + 1];
+    if (a === undefined || b === undefined) {
+      return null;
+    }
+    const horizontal: boolean = overlap.axis === "horizontal";
+    const low: number = horizontal ? Math.min(a.x, b.x) : Math.min(a.y, b.y);
+    const high: number = horizontal ? Math.max(a.x, b.x) : Math.max(a.y, b.y);
+    const ascending: boolean = horizontal ? a.x <= b.x : a.y <= b.y;
+    const runs: readonly EdgeRun[] = allRuns(working);
+    const lane: number = metrics.edgeTrackGap;
+
+    for (const offset of [lane, -lane, lane * 2, -lane * 2, lane * 3, -lane * 3]) {
+      const fixed: number = overlap.fixed + offset;
+      if (!runFree(runs, overlap.axis, fixed, overlap.start, overlap.end, overlap.laterEdge)) {
+        continue;
+      }
+      // The two jog connectors must be free as well.
+      const jogAxis: "horizontal" | "vertical" =
+        overlap.axis === "horizontal" ? "vertical" : "horizontal";
+      if (
+        !runFree(runs, jogAxis, overlap.start, overlap.fixed, fixed, overlap.laterEdge) ||
+        !runFree(runs, jogAxis, overlap.end, overlap.fixed, fixed, overlap.laterEdge)
+      ) {
+        continue;
+      }
+      const axisPoint = (coordinate: number, line: number): ArchitecturePoint =>
+        horizontal ? { x: coordinate, y: line } : { x: line, y: coordinate };
+      const lowPoint: ArchitecturePoint = ascending ? a : b;
+      const highPoint: ArchitecturePoint = ascending ? b : a;
+      const ascendingRun: ArchitecturePoint[] = [lowPoint];
+      if (overlap.start > low + 0.01) {
+        ascendingRun.push(axisPoint(overlap.start, overlap.fixed));
+      }
+      ascendingRun.push(
+        axisPoint(overlap.start, fixed),
+        axisPoint(overlap.end, fixed),
+        axisPoint(overlap.end, overlap.fixed),
+      );
+      if (overlap.end < high - 0.01) {
+        ascendingRun.push(highPoint);
+      }
+      const replacement: ArchitecturePoint[] = ascending
+        ? ascendingRun
+        : [...ascendingRun].reverse();
+      const next: ArchitecturePoint[] = [
+        ...points.slice(0, index),
+        ...replacement,
+        ...points.slice(index + 2),
+      ];
+      return simplify(next);
+    }
+    return null;
+  };
+
+  const workingPoints: ArchitecturePoint[][] = routedEdges.map(
+    (routed: RoutedEdge): ArchitecturePoint[] => [...routed.points],
+  );
+  for (let repair: number = 0; repair < 80; repair += 1) {
+    const overlaps: readonly RunOverlap[] = findOverlaps(workingPoints);
+    if (overlaps.length === 0) {
+      break;
+    }
+    let shifted: boolean = false;
+    for (const overlap of overlaps) {
+      const next: ArchitecturePoint[] | null = shiftOverlap(
+        workingPoints,
+        overlap,
+      );
+      if (next !== null) {
+        workingPoints[overlap.laterEdge] = next;
+        shifted = true;
+        break;
+      }
+    }
+    if (!shifted) {
+      break;
+    }
+  }
+  for (let i: number = 0; i < routedEdges.length; i += 1) {
+    const original: RoutedEdge = routedEdges[i];
+    routedEdges[i] = { ...original, points: workingPoints[i] };
+  }
 
   // ---- Normalization -----------------------------------------------------
 
@@ -2331,14 +2809,44 @@ export function layoutArchitecture(
       };
 
   return {
-    width: finite(width),
-    height: finite(height),
-    bounds,
-    groups,
-    services,
-    junctions,
-    edges,
+    layout: {
+      width: finite(width),
+      height: finite(height),
+      bounds,
+      groups,
+      services,
+      junctions,
+      edges,
+    },
+    failures,
   };
+}
+
+/**
+ * Deterministic lane reservation with dynamic capacity: route on the lane
+ * lattice; if a corridor is too narrow for every edge to keep its own lane,
+ * widen the group, root, and outer corridors and try again. The widest
+ * attempt is bounded, so the layout always terminates.
+ */
+export function layoutArchitecture(
+  document: ArchitectureDocument,
+  metrics: ArchitectureMetrics = DEFAULT_ARCHITECTURE_METRICS,
+): ArchitectureLayout {
+  const widen = (current: ArchitectureMetrics): ArchitectureMetrics => ({
+    ...current,
+    groupPadding: current.groupPadding * 1.5,
+    groupGap: current.groupGap * 1.5,
+    groupTitleGap: current.groupTitleGap * 1.5,
+    margin: current.margin * 1.5,
+  });
+
+  let current: ArchitectureMetrics = metrics;
+  let attempt = attemptArchitectureLayout(document, current);
+  for (let level: number = 0; level < 3 && attempt.failures > 0; level += 1) {
+    current = widen(current);
+    attempt = attemptArchitectureLayout(document, current);
+  }
+  return attempt.layout;
 }
 
 /**
