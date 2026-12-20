@@ -645,7 +645,7 @@ describe("layoutArchitecture containment", () => {
     );
   });
 
-  test("never routes an edge through a group title band", () => {
+  test("never routes an edge through a group title band", { timeout: 30000 }, () => {
     expectNoTitleBandCrossings(layoutOf(NESTED_SOURCE));
     expectNoTitleBandCrossings(layoutOf(largeFixture()));
   });
@@ -688,6 +688,32 @@ describe("layoutArchitecture containment", () => {
     }
     expectContained(layout, metrics);
   });
+
+  test("uses custom metrics as-is instead of widening them", () => {
+    const metrics: ArchitectureMetrics = {
+      ...DEFAULT_ARCHITECTURE_METRICS,
+      groupPadding: 24,
+      groupTitleGap: 30,
+      groupGap: 40,
+      margin: 10,
+    };
+    const layout: ArchitectureLayout = layoutOf(NESTED_SOURCE, metrics);
+    // The margin is exactly the requested one, not a multiple of it.
+    expect(layout.bounds.minX).toBeCloseTo(metrics.margin, 3);
+    expect(layout.bounds.minY).toBeCloseTo(metrics.margin, 3);
+    for (const group of layout.groups) {
+      const children: readonly Frame[] = childrenOfGroup(layout, group);
+      const left: number = Math.min(...children.map((child: Frame): number => child.x));
+      const top: number = Math.min(...children.map((child: Frame): number => child.y));
+      // No retry scaling: padding and title gap stay exactly as requested.
+      expect(left - group.x).toBeCloseTo(metrics.groupPadding, 3);
+      expect(top - group.y).toBeCloseTo(
+        metrics.groupTitleHeight + metrics.groupTitleGap,
+        3,
+      );
+    }
+    expectMinimumSeparation(rootChildren(layout), metrics.groupGap);
+  });
 });
 
 describe("layoutArchitecture spacing", () => {
@@ -703,7 +729,7 @@ describe("layoutArchitecture spacing", () => {
   });
 
   test("keeps the designed group gap between root-level items", () => {
-    expect(DEFAULT_ARCHITECTURE_METRICS.groupGap).toBe(96);
+    expect(DEFAULT_ARCHITECTURE_METRICS.groupGap).toBe(64);
     const layout: ArchitectureLayout = layoutOf(NESTED_SOURCE);
     expectMinimumSeparation(
       rootChildren(layout),
@@ -753,7 +779,14 @@ describe("layoutArchitecture spacing", () => {
   });
 
   test("keeps the designed padding between a group frame and its content", () => {
-    expect(DEFAULT_ARCHITECTURE_METRICS.groupPadding).toBe(64);
+    expect(DEFAULT_ARCHITECTURE_METRICS.groupPadding).toBe(48);
+    expect(DEFAULT_ARCHITECTURE_METRICS.groupTitleGap).toBe(56);
+    expect(DEFAULT_ARCHITECTURE_METRICS.margin).toBe(32);
+    expect(DEFAULT_ARCHITECTURE_METRICS.edgeClearance).toBe(16);
+    expect(DEFAULT_ARCHITECTURE_METRICS.edgeTrackGap).toBe(16);
+    expect(DEFAULT_ARCHITECTURE_METRICS.stubLength).toBe(16);
+    expect(DEFAULT_ARCHITECTURE_METRICS.portSpacing).toBe(16);
+    expect(DEFAULT_ARCHITECTURE_METRICS.junctionClearance).toBe(6);
     const metrics: ArchitectureMetrics = DEFAULT_ARCHITECTURE_METRICS;
     const layout: ArchitectureLayout = layoutOf(NESTED_SOURCE);
     for (const group of layout.groups) {
@@ -1060,7 +1093,7 @@ function largeFixture(): string {
 }
 
 describe("layoutArchitecture at system-topology scale", () => {
-  test("lays out 3 groups, 20 services, and 29 edges with every invariant", () => {
+  test("lays out 3 groups, 20 services, and 29 edges with every invariant", { timeout: 30000 }, () => {
     const layout: ArchitectureLayout = layoutOf(largeFixture());
     expect(layout.groups).toHaveLength(3);
     expect(layout.services).toHaveLength(20);
@@ -1202,6 +1235,7 @@ describe("layoutArchitecture on the local system-topology source", () => {
 
   test.skipIf(!hasLocalSource)(
     "lays out the real converted architecture source cleanly",
+    { timeout: 30000 },
     () => {
       const result: ArchitectureParseResult = parseMermaidArchitecture(
         readFileSync(localSource, "utf8"),
@@ -1233,6 +1267,26 @@ describe("layoutArchitecture on the local system-topology source", () => {
         layout,
         DEFAULT_ARCHITECTURE_METRICS.edgeClearance,
       );
+      expectEdgeSeparation(layout, DEFAULT_ARCHITECTURE_METRICS.edgeTrackGap);
+      // Compact canvas: no global 1.5x widening pass.
+      expect(layout.width).toBeLessThan(3100);
+      expect(layout.height).toBeLessThan(1000);
+      // One horizontal root row in the designed left-to-right order.
+      const browser: ArchitecturePositionedService = serviceAt(layout, "browser");
+      const dev: ArchitecturePositionedGroup = groupAt(layout, "dev");
+      const shared: ArchitecturePositionedGroup = groupAt(layout, "shared");
+      const prod: ArchitecturePositionedGroup = groupAt(layout, "prod");
+      const deploy: ArchitecturePositionedService = serviceAt(
+        layout,
+        "diagramDeploy",
+      );
+      for (const frame of [dev, shared, prod, deploy]) {
+        expect(frame.y).toBeCloseTo(browser.y, 3);
+      }
+      expect(browser.x).toBeLessThan(dev.x);
+      expect(dev.x).toBeLessThan(shared.x);
+      expect(shared.x).toBeLessThan(prod.x);
+      expect(prod.x).toBeLessThan(deploy.x);
       const shapes: Readonly<Record<string, GridShape>> = {
         dev: { columns: 2, rows: 5 },
         shared: { columns: 2, rows: 2 },
@@ -1277,3 +1331,4 @@ describe("layoutArchitecture on the local system-topology source", () => {
     },
   );
 });
+

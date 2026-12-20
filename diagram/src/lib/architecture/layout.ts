@@ -460,14 +460,36 @@ export function computeArchitectureHops(
   return result;
 }
 
+interface AttemptResult {
+  readonly layout: ArchitectureLayout;
+  /** Residual lane conflicts after negotiation; 0 means a clean assignment. */
+  readonly residualConflicts: number;
+}
+
+/** Extra corridor space reserved inside one group by the capacity rounds. */
+interface CapacityBoosts {
+  readonly columns: ReadonlyMap<string, number>;
+  readonly rows: ReadonlyMap<string, number>;
+  readonly title: ReadonlyMap<string, number>;
+}
+
+const NO_BOOSTS: CapacityBoosts = {
+  columns: new Map<string, number>(),
+  rows: new Map<string, number>(),
+  title: new Map<string, number>(),
+};
+
 /**
  * A deterministic greedy grid/stack layout for one architecture document.
  * `metrics` defaults to the designed architecture metrics.
+ * `boosts` adds extra cell or title gap inside named groups when a corridor
+ * needs more parallel lanes; it never changes the supplied metrics.
  */
 function attemptArchitectureLayout(
   document: ArchitectureDocument,
   metrics: ArchitectureMetrics,
-): { readonly layout: ArchitectureLayout; readonly failures: number } {
+  boosts: CapacityBoosts = NO_BOOSTS,
+): AttemptResult {
   const groupsById: Map<string, ArchitectureGroup> = new Map<string, ArchitectureGroup>();
   const servicesById: Map<string, ArchitectureService> = new Map<string, ArchitectureService>();
   const junctionsById: Map<string, ArchitectureJunction> = new Map<string, ArchitectureJunction>();
@@ -930,16 +952,19 @@ function attemptArchitectureLayout(
       rowHeights[row] = Math.max(rowHeights[row], entry.size.height);
     });
     const columnOffsets: number[] = [];
+    const columnGap: number =
+      metrics.gridGap + (boosts.columns.get(container) ?? 0);
+    const rowGap: number = metrics.gridGap + (boosts.rows.get(container) ?? 0);
     let cursorX: number = 0;
     for (const width of columnWidths) {
       columnOffsets.push(cursorX);
-      cursorX += width + metrics.gridGap;
+      cursorX += width + columnGap;
     }
     const rowOffsets: number[] = [];
     let cursorY: number = 0;
     for (const height of rowHeights) {
       rowOffsets.push(cursorY);
-      cursorY += height + metrics.gridGap;
+      cursorY += height + rowGap;
     }
 
     const placed: ChildEntry[] = [];
@@ -997,6 +1022,7 @@ function attemptArchitectureLayout(
       height:
         metrics.groupTitleHeight +
         metrics.groupTitleGap +
+        (boosts.title.get(id) ?? 0) +
         grid.height +
         metrics.groupPadding,
     };
@@ -1132,7 +1158,10 @@ function attemptArchitectureLayout(
           placeContainer(
             grid.entries,
             box.x + metrics.groupPadding,
-            box.y + metrics.groupTitleHeight + metrics.groupTitleGap,
+            box.y +
+              metrics.groupTitleHeight +
+              metrics.groupTitleGap +
+              (boosts.title.get(entry.id) ?? 0),
             depth + 1,
           );
         }
@@ -1867,6 +1896,7 @@ function attemptArchitectureLayout(
   interface LaneSegment {
     readonly start: number;
     readonly end: number;
+    readonly edgeIndex: number;
   }
 
   const laneH: Map<number, LaneSegment[]> = new Map<number, LaneSegment[]>();
@@ -1894,11 +1924,13 @@ function attemptArchitectureLayout(
     fixed: number,
     start: number,
     end: number,
+    edgeIndex: number,
   ): void => {
     const key: number = roundCoordinate(fixed);
     const segment: LaneSegment = {
       start: Math.min(start, end),
       end: Math.max(start, end),
+      edgeIndex,
     };
     if (segment.end - segment.start < 0.5) {
       return;
@@ -1912,22 +1944,40 @@ function attemptArchitectureLayout(
     }
   };
 
+  type LaneMode = "hard" | "soft" | "ignore";
+
+  // Negotiated-congestion history: a line that keeps conflicting gets more
+  // expensive on the next pass, so edges spread onto distinct tracks.
+  const historyH: Map<number, number> = new Map<number, number>();
+  const historyV: Map<number, number> = new Map<number, number>();
+  const COLLINEAR_COST: number = 1000000;
+  const PARALLEL_COST: number = 50000;
+  const HISTORY_COST: number = 10000;
+
   /**
-   * Infinity for a collinear overlap with an earlier edge, a large penalty for
-   * a parallel run closer than one track, and zero otherwise.
+   * Hard mode: Infinity for a collinear overlap with an earlier edge and for
+   * a parallel run closer than one track. Soft mode: the same conflicts as a
+   * finite cost weighted by how often each line has conflicted before.
+   * Ignore mode: zero.
    */
   const lanePenalty = (
     axis: "horizontal" | "vertical",
     fixed: number,
     start: number,
     end: number,
+    mode: LaneMode,
   ): number => {
+    if (mode === "ignore") {
+      return 0;
+    }
     const map: Map<number, LaneSegment[]> = axis === "horizontal" ? laneH : laneV;
     const lines: readonly number[] = axis === "horizontal" ? laneLinesH : laneLinesV;
+    const history: Map<number, number> =
+      axis === "horizontal" ? historyH : historyV;
     const spacing: number = metrics.edgeTrackGap;
     const low: number = Math.min(start, end);
     const high: number = Math.max(start, end);
-    const penalty: number = 0;
+    let penalty: number = 0;
     let index: number = lowerBoundNumber(lines, fixed - spacing);
     while (index < lines.length && lines[index] <= fixed + spacing) {
       const line: number = lines[index];
@@ -1942,8 +1992,12 @@ function attemptArchitectureLayout(
         if (overlap <= 0.5) {
           continue;
         }
-        // Hard reservation: no shared line and no run within one track.
-        return Infinity;
+        if (mode === "hard") {
+          // Hard reservation: no shared line and no run within one track.
+          return Infinity;
+        }
+        const base: number = distance < 0.5 ? COLLINEAR_COST : PARALLEL_COST;
+        penalty += base + (history.get(line) ?? 0) * HISTORY_COST;
       }
       index += 1;
     }
@@ -1994,7 +2048,7 @@ function attemptArchitectureLayout(
     directionA: ArchitecturePoint,
     goal: ArchitecturePoint,
     budget: { remaining: number },
-    ignoreLanes: boolean = false,
+    mode: LaneMode = "hard",
   ): ArchitecturePoint[] | null => {
     if (lattice === null || budget.remaining <= 0) {
       return null;
@@ -2079,12 +2133,14 @@ function attemptArchitectureLayout(
       Math.abs(lattice.xs[x] - goalPoint.x) +
       Math.abs(lattice.ys[y] - goalPoint.y);
 
-    const best: Map<number, number> = new Map<number, number>();
-    const parent: Map<number, number> = new Map<number, number>();
+    const best: Float64Array = new Float64Array(columns * rows * 3).fill(
+      Infinity,
+    );
+    const parent: Int32Array = new Int32Array(columns * rows * 3).fill(-1);
     let order: number = 0;
     let expansions: number = 0;
     const startKey: number = stateOf(startX, startY, 0);
-    best.set(startKey, 0);
+    best[startKey] = 0;
     pushEntry({ f: heuristic(startX, startY), g: 0, key: startKey, order });
     order += 1;
 
@@ -2100,8 +2156,8 @@ function attemptArchitectureLayout(
       if (entry === undefined) {
         break;
       }
-      const known: number | undefined = best.get(entry.key);
-      if (known !== undefined && entry.g > known + 0.0001) {
+      const known: number = best[entry.key];
+      if (entry.g > known + 0.0001) {
         continue;
       }
       const cell: number = Math.floor(entry.key / 3);
@@ -2146,11 +2202,10 @@ function attemptArchitectureLayout(
           continue;
         }
         const moveDirection: number = dx !== 0 ? 1 : 2;
-        const lane: number = ignoreLanes
-          ? 0
-          : dx !== 0
-            ? lanePenalty("horizontal", lattice.ys[y], lattice.xs[x], lattice.xs[nx])
-            : lanePenalty("vertical", lattice.xs[x], lattice.ys[y], lattice.ys[ny]);
+        const lane: number =
+          dx !== 0
+            ? lanePenalty("horizontal", lattice.ys[y], lattice.xs[x], lattice.xs[nx], mode)
+            : lanePenalty("vertical", lattice.xs[x], lattice.ys[y], lattice.ys[ny], mode);
         if (lane === Infinity) {
           continue;
         }
@@ -2161,12 +2216,12 @@ function attemptArchitectureLayout(
           direction !== 0 && direction !== moveDirection ? TURN_PENALTY : 0;
         const nextG: number = entry.g + step + turn + lane;
         const nextKey: number = stateOf(nx, ny, moveDirection);
-        const previousBest: number | undefined = best.get(nextKey);
-        if (previousBest !== undefined && previousBest <= nextG + 0.0001) {
+        const previousBest: number = best[nextKey];
+        if (previousBest <= nextG + 0.0001) {
           continue;
         }
-        best.set(nextKey, nextG);
-        parent.set(nextKey, entry.key);
+        best[nextKey] = nextG;
+        parent[nextKey] = entry.key;
         pushEntry({
           f: nextG + heuristic(nx, ny),
           g: nextG,
@@ -2188,8 +2243,8 @@ function attemptArchitectureLayout(
         x: lattice.xs[cell % columns],
         y: lattice.ys[Math.floor(cell / columns)],
       });
-      const previous: number | undefined = parent.get(key);
-      if (previous === undefined) {
+      const previous: number = parent[key];
+      if (previous < 0) {
         break;
       }
       key = previous;
@@ -2201,21 +2256,78 @@ function attemptArchitectureLayout(
   const expansionBudget: { remaining: number } = {
     remaining: MAX_TOTAL_EXPANSIONS,
   };
-  let failures: number = 0;
-  const routedEdges: RoutedEdge[] = [];
-  preparedEdges.forEach((prepared: PreparedEdge): void => {
-    const meta = prepared.meta;
-    const channelOffset: number =
-      ((meta.index % 5) - 2) * (metrics.edgeTrackGap / 2);
+  const routedByPrepared: (RoutedEdge | null)[] = preparedEdges.map(
+    (): RoutedEdge | null => null,
+  );
+  /*
+   * Route in port-sweep order: edges leaving nearby ports on the same side are
+   * routed consecutively, so their runs settle as an ordered bundle instead of
+   * interleaving. Ties keep document order, so the result is deterministic.
+   */
+  const routeOrder: number[] = preparedEdges.map(
+    (_: PreparedEdge, index: number): number => index,
+  );
+  routeOrder.sort(
+    (a: number, b: number): number =>
+      preparedEdges[a].fromAnchor.y - preparedEdges[b].fromAnchor.y ||
+      preparedEdges[a].fromAnchor.x - preparedEdges[b].fromAnchor.x ||
+      preparedEdges[a].toAnchor.y - preparedEdges[b].toAnchor.y ||
+      preparedEdges[a].toAnchor.x - preparedEdges[b].toAnchor.x ||
+      a - b,
+  );
+
+  const reserveRoute = (
+    points: readonly ArchitecturePoint[],
+    preparedIndex: number,
+  ): void => {
+    for (let i: number = 0; i + 1 < points.length; i += 1) {
+      const a: ArchitecturePoint = points[i];
+      const b: ArchitecturePoint = points[i + 1];
+      if (Math.abs(a.y - b.y) < 0.001) {
+        addLaneInterval(laneH, laneLinesH, a.y, a.x, b.x, preparedIndex);
+      } else if (Math.abs(a.x - b.x) < 0.001) {
+        addLaneInterval(laneV, laneLinesV, a.x, a.y, b.y, preparedIndex);
+      }
+    }
+  };
+
+  /** Drop every lane reservation owned by one edge, so it can be rerouted. */
+  const releaseLanes = (edgeIndex: number): void => {
+    const strip = (map: Map<number, LaneSegment[]>, lines: number[]): void => {
+      const keys: number[] = [...map.keys()];
+      for (const line of keys) {
+        const kept: LaneSegment[] = (map.get(line) ?? []).filter(
+          (segment: LaneSegment): boolean => segment.edgeIndex !== edgeIndex,
+        );
+        if (kept.length > 0) {
+          map.set(line, kept);
+          continue;
+        }
+        map.delete(line);
+        const position: number = lowerBoundNumber(lines, line);
+        if (lines[position] === line) {
+          lines.splice(position, 1);
+        }
+      }
+    };
+    strip(laneH, laneLinesH);
+    strip(laneV, laneLinesV);
+  };
+
+  const routePrepared = (
+    prepared: PreparedEdge,
+    mode: LaneMode,
+  ): ArchitecturePoint[] | null => {
     const coincident: boolean =
       Math.abs(prepared.p1.x - prepared.q1.x) < 0.5 &&
       Math.abs(prepared.p1.y - prepared.q1.y) < 0.5;
-    const sameAnchor: boolean =
-      Math.abs(prepared.fromAnchor.x - prepared.toAnchor.x) < 0.5 &&
-      Math.abs(prepared.fromAnchor.y - prepared.toAnchor.y) < 0.5;
-    let route: ArchitecturePoint[];
     if (coincident) {
-      route = sameAnchor
+      const sameAnchor: boolean =
+        Math.abs(prepared.fromAnchor.x - prepared.toAnchor.x) < 0.5 &&
+        Math.abs(prepared.fromAnchor.y - prepared.toAnchor.y) < 0.5;
+      const channelOffset: number =
+        ((prepared.meta.index % 5) - 2) * (metrics.edgeTrackGap / 2);
+      return sameAnchor
         ? routeOrthogonal(
             prepared.p1,
             prepared.directionA,
@@ -2224,37 +2336,145 @@ function attemptArchitectureLayout(
             channelOffset,
           )
         : [prepared.p1];
-    } else {
-      /*
-       * Lane-separated first; if that search fails within its budget, retry
-       * with lanes ignored rather than dropping to the band-unaware router.
-       */
-      const laneRoute: ArchitecturePoint[] | null = routeLattice(
-        prepared.p1,
-        prepared.directionA,
-        prepared.q1,
-        expansionBudget,
-      );
-      if (laneRoute === null) {
-        failures += 1;
+    }
+    return routeLattice(
+      prepared.p1,
+      prepared.directionA,
+      prepared.q1,
+      expansionBudget,
+      mode,
+    );
+  };
+
+  interface ConflictRun {
+    readonly edgeIndex: number;
+    readonly axis: "horizontal" | "vertical";
+    readonly fixed: number;
+    readonly start: number;
+    readonly end: number;
+  }
+
+  const runsOfPoints = (
+    points: readonly ArchitecturePoint[],
+    edgeIndex: number,
+  ): ConflictRun[] => {
+    const runs: ConflictRun[] = [];
+    for (let i: number = 0; i + 1 < points.length; i += 1) {
+      const a: ArchitecturePoint = points[i];
+      const b: ArchitecturePoint = points[i + 1];
+      if (Math.abs(a.y - b.y) < 0.001 && Math.abs(a.x - b.x) >= 0.5) {
+        runs.push({
+          edgeIndex,
+          axis: "horizontal",
+          fixed: a.y,
+          start: Math.min(a.x, b.x),
+          end: Math.max(a.x, b.x),
+        });
+      } else if (Math.abs(a.x - b.x) < 0.001 && Math.abs(a.y - b.y) >= 0.5) {
+        runs.push({
+          edgeIndex,
+          axis: "vertical",
+          fixed: a.x,
+          start: Math.min(a.y, b.y),
+          end: Math.max(a.y, b.y),
+        });
       }
-      const obstacleRoute: ArchitecturePoint[] | null =
-        laneRoute ??
+    }
+    return runs;
+  };
+
+  interface RouteConflict {
+    readonly edgeA: number;
+    readonly edgeB: number;
+    readonly axis: "horizontal" | "vertical";
+    readonly lineA: number;
+    readonly lineB: number;
+  }
+
+  /** Every pair of runs from different edges that is collinear or under one track. */
+  const routeConflicts = (
+    routes: readonly (RoutedEdge | null)[],
+  ): RouteConflict[] => {
+    const runs: ConflictRun[] = [];
+    routes.forEach((routed: RoutedEdge | null, edgeIndex: number): void => {
+      if (routed !== null) {
+        runs.push(...runsOfPoints(routed.points, edgeIndex));
+      }
+    });
+    const spacing: number = metrics.edgeTrackGap;
+    const conflicts: RouteConflict[] = [];
+    for (let i: number = 0; i < runs.length; i += 1) {
+      for (let j: number = i + 1; j < runs.length; j += 1) {
+        const first: ConflictRun = runs[i];
+        const second: ConflictRun = runs[j];
+        if (first.edgeIndex === second.edgeIndex || first.axis !== second.axis) {
+          continue;
+        }
+        if (Math.abs(first.fixed - second.fixed) >= spacing - 0.5) {
+          continue;
+        }
+        const overlap: number =
+          Math.min(first.end, second.end) - Math.max(first.start, second.start);
+        if (overlap <= 0.5) {
+          continue;
+        }
+        conflicts.push({
+          edgeA: first.edgeIndex,
+          edgeB: second.edgeIndex,
+          axis: first.axis,
+          lineA: first.fixed,
+          lineB: second.fixed,
+        });
+      }
+    }
+    return conflicts;
+  };
+
+  const bumpHistory = (conflict: RouteConflict): void => {
+    /*
+     * Bump every lattice line within one track of the conflicted line, not
+     * just the exact line: a reroute that lands 8px away conflicts just the
+     * same, so the cost has to cover the whole band.
+     */
+    const spacing: number = metrics.edgeTrackGap;
+    const bump = (axis: "horizontal" | "vertical", line: number): void => {
+      const map: Map<number, number> = axis === "horizontal" ? historyH : historyV;
+      const candidates: readonly number[] =
+        axis === "horizontal" ? latticeYs : latticeXs;
+      for (const candidate of candidates) {
+        if (Math.abs(candidate - line) <= spacing + 0.5) {
+          map.set(candidate, (map.get(candidate) ?? 0) + 1);
+        }
+      }
+    };
+    bump(conflict.axis, conflict.lineA);
+    bump(conflict.axis, conflict.lineB);
+  };
+
+  const routeOne = (preparedIndex: number, mode: LaneMode): void => {
+    const prepared: PreparedEdge = preparedEdges[preparedIndex];
+    const meta = prepared.meta;
+    let route: ArchitecturePoint[] | null = routePrepared(prepared, mode);
+    if (route === null) {
+      /*
+       * No route even with soft lanes: take the least-bad route. Ignoring
+       * lanes still respects cards and title bands, and the overlap repair
+       * below separates what it can.
+       */
+      route =
         routeLattice(
           prepared.p1,
           prepared.directionA,
           prepared.q1,
           expansionBudget,
-          true,
-        );
-      route =
-        obstacleRoute ??
+          "ignore",
+        ) ??
         routeOrthogonal(
           prepared.p1,
           prepared.directionA,
           prepared.q1,
           prepared.directionB,
-          channelOffset,
+          ((meta.index % 5) - 2) * (metrics.edgeTrackGap / 2),
         );
     }
     const points: ArchitecturePoint[] = simplify([
@@ -2262,32 +2482,195 @@ function attemptArchitectureLayout(
       ...route,
       prepared.toAnchor,
     ]);
-    for (let i: number = 0; i + 1 < points.length; i += 1) {
-      const a: ArchitecturePoint = points[i];
-      const b: ArchitecturePoint = points[i + 1];
-      if (Math.abs(a.y - b.y) < 0.001) {
-        addLaneInterval(laneH, laneLinesH, a.y, a.x, b.x);
-      } else if (Math.abs(a.x - b.x) < 0.001) {
-        addLaneInterval(laneV, laneLinesV, a.x, a.y, b.y);
-      }
-    }
-    routedEdges.push({
+    reserveRoute(points, preparedIndex);
+    routedByPrepared[preparedIndex] = {
       edge: meta.edge,
       fromKind: meta.from.kind,
       toKind: meta.to.kind,
       fromSide: meta.from.side,
       toSide: meta.to.side,
       points,
-    });
-  });
+    };
+  };
+
+  /*
+   * Negotiated congestion: route everything, then repeatedly rip up the most
+   * conflicted edge and reroute it while conflicted lines get more expensive.
+   * The best assignment wins, so the result never gets worse.
+   */
+  const MAX_NEGOTIATION_STEPS: number = 400;
+  const PLATEAU_STEPS: number = 60;
+  let lastImprovement: number = 0;
+  const lastRerouted: Map<number, number> = new Map<number, number>();
+  let bestRoutes: (RoutedEdge | null)[] = [];
+  let bestConflictCount: number = Infinity;
+  for (let pass: number = 0; pass <= MAX_NEGOTIATION_STEPS; pass += 1) {
+    let toRoute: number[] = [];
+    if (pass === 0) {
+      toRoute = [...routeOrder];
+    } else {
+      const conflicts: RouteConflict[] = routeConflicts(routedByPrepared);
+      if (conflicts.length === 0) {
+        break;
+      }
+      for (const conflict of conflicts) {
+        bumpHistory(conflict);
+      }
+      const counts: Map<number, number> = new Map<number, number>();
+      for (const conflict of conflicts) {
+        counts.set(conflict.edgeA, (counts.get(conflict.edgeA) ?? 0) + 1);
+        counts.set(conflict.edgeB, (counts.get(conflict.edgeB) ?? 0) + 1);
+      }
+      let pick: number | null = null;
+      let pickCount: number = -1;
+      for (const [edgeIndex, count] of counts) {
+        const last: number = lastRerouted.get(edgeIndex) ?? -1;
+        const pickLast: number = pick === null ? -1 : (lastRerouted.get(pick) ?? -1);
+        if (count > pickCount || (count === pickCount && last < pickLast)) {
+          pick = edgeIndex;
+          pickCount = count;
+        }
+      }
+      if (pick !== null) {
+        lastRerouted.set(pick, pass);
+        releaseLanes(pick);
+        routedByPrepared[pick] = null;
+        toRoute = [pick];
+      }
+    }
+    for (const preparedIndex of toRoute) {
+      routeOne(preparedIndex, pass === 0 ? "hard" : "soft");
+    }
+    const conflictCount: number = routeConflicts(routedByPrepared).length;
+    if (conflictCount < bestConflictCount) {
+      bestConflictCount = conflictCount;
+      lastImprovement = pass;
+      bestRoutes = routedByPrepared.map(
+        (routed: RoutedEdge | null): RoutedEdge | null => routed,
+      );
+    }
+    if (conflictCount === 0 || pass - lastImprovement > PLATEAU_STEPS) {
+      break;
+    }
+  }
+  for (let i: number = 0; i < routedByPrepared.length; i += 1) {
+    routedByPrepared[i] = bestRoutes[i] ?? routedByPrepared[i];
+  }
+
+  /*
+   * Pairwise repair for the last residual conflicts: rip up BOTH edges of a
+   * conflicting pair at once and reroute them in both orders, keeping the
+   * assignment with fewer conflicts. A one-at-a-time reroute can deadlock when
+   * each edge blocks the other, while two freed lanes may fit together.
+   */
+  const setEdgeRoute = (
+    edgeIndex: number,
+    points: readonly ArchitecturePoint[],
+  ): void => {
+    releaseLanes(edgeIndex);
+    reserveRoute(points, edgeIndex);
+    const prepared: PreparedEdge = preparedEdges[edgeIndex];
+    routedByPrepared[edgeIndex] = {
+      edge: prepared.meta.edge,
+      fromKind: prepared.meta.from.kind,
+      toKind: prepared.meta.to.kind,
+      fromSide: prepared.meta.from.side,
+      toSide: prepared.meta.to.side,
+      points,
+    };
+  };
+  for (let round: number = 0; round < 8; round += 1) {
+    const conflicts: RouteConflict[] = routeConflicts(routedByPrepared);
+    if (conflicts.length === 0) {
+      break;
+    }
+    let improved: boolean = false;
+    for (const conflict of conflicts) {
+      const pair: readonly [number, number] = [conflict.edgeA, conflict.edgeB];
+      const saved: readonly (readonly ArchitecturePoint[])[] = pair.map(
+        (edgeIndex: number): readonly ArchitecturePoint[] =>
+          routedByPrepared[edgeIndex]?.points ?? [],
+      );
+      let bestCount: number = routeConflicts(routedByPrepared).length;
+      let bestAssignment: readonly (readonly ArchitecturePoint[])[] | null =
+        null;
+      const orders: readonly (readonly [number, number])[] = [
+        pair,
+        [pair[1], pair[0]],
+      ];
+      for (const order of orders) {
+        for (const edgeIndex of pair) {
+          releaseLanes(edgeIndex);
+        }
+        const candidate: Map<number, readonly ArchitecturePoint[]> =
+          new Map<number, readonly ArchitecturePoint[]>();
+        let complete: boolean = true;
+        for (const edgeIndex of order) {
+          const prepared: PreparedEdge = preparedEdges[edgeIndex];
+          const route: ArchitecturePoint[] | null = routePrepared(
+            prepared,
+            "hard",
+          );
+          if (route === null) {
+            complete = false;
+            break;
+          }
+          const points: ArchitecturePoint[] = simplify([
+            prepared.fromAnchor,
+            ...route,
+            prepared.toAnchor,
+          ]);
+          reserveRoute(points, edgeIndex);
+          routedByPrepared[edgeIndex] = {
+            edge: prepared.meta.edge,
+            fromKind: prepared.meta.from.kind,
+            toKind: prepared.meta.to.kind,
+            fromSide: prepared.meta.from.side,
+            toSide: prepared.meta.to.side,
+            points,
+          };
+          candidate.set(edgeIndex, points);
+        }
+        if (complete) {
+          const count: number = routeConflicts(routedByPrepared).length;
+          if (count < bestCount) {
+            bestCount = count;
+            bestAssignment = pair.map(
+              (edgeIndex: number): readonly ArchitecturePoint[] =>
+                candidate.get(edgeIndex) ?? [],
+            );
+          }
+        }
+      }
+      for (const edgeIndex of pair) {
+        releaseLanes(edgeIndex);
+      }
+      pair.forEach((edgeIndex: number, position: number): void => {
+        setEdgeRoute(
+          edgeIndex,
+          bestAssignment?.[position] ?? saved[position],
+        );
+      });
+      if (bestAssignment !== null) {
+        improved = true;
+      }
+    }
+    if (!improved) {
+      break;
+    }
+  }
+  const routedEdges: RoutedEdge[] = routedByPrepared.filter(
+    (routed: RoutedEdge | null): routed is RoutedEdge => routed !== null,
+  );
 
   // ---- Overlap separation ------------------------------------------------
 
   /*
-   * The lattice forbids sharing a line, but a one-lane corridor can still
-   * force two edges onto it. Each residual collinear overlap is repaired by
-   * jogging the later edge's run sideways by one track when the shifted run is
-   * free of cards, title bands, and other edges.
+   * The lane reservation normally keeps edges apart, but a saturated corridor
+   * can still leave a collinear overlap or a parallel run under one track.
+   * Each residual is repaired by jogging one edge's run sideways when the
+   * shifted run is free of cards, title bands, and other edges. Either edge of
+   * the pair may move.
    */
   interface EdgeRun {
     readonly edgeIndex: number;
@@ -2298,13 +2681,17 @@ function attemptArchitectureLayout(
     readonly end: number;
   }
 
-  interface RunOverlap {
-    readonly laterEdge: number;
+  interface OverlapSide {
+    readonly edge: number;
     readonly segmentIndex: number;
-    readonly axis: "horizontal" | "vertical";
     readonly fixed: number;
+  }
+
+  interface RunOverlap {
+    readonly axis: "horizontal" | "vertical";
     readonly start: number;
     readonly end: number;
+    readonly sides: readonly [OverlapSide, OverlapSide];
   }
 
   const runsOf = (points: readonly ArchitecturePoint[], edgeIndex: number): EdgeRun[] => {
@@ -2339,7 +2726,7 @@ function attemptArchitectureLayout(
         if (first.edgeIndex === second.edgeIndex || first.axis !== second.axis) {
           continue;
         }
-        if (Math.abs(first.fixed - second.fixed) >= 0.5) {
+        if (Math.abs(first.fixed - second.fixed) >= metrics.edgeTrackGap - 0.5) {
           continue;
         }
         const start: number = Math.max(first.start, second.start);
@@ -2347,22 +2734,30 @@ function attemptArchitectureLayout(
         if (end - start <= 0.5) {
           continue;
         }
-        const later: EdgeRun =
-          first.edgeIndex > second.edgeIndex ? first : second;
         overlaps.push({
-          laterEdge: later.edgeIndex,
-          segmentIndex: later.segmentIndex,
-          axis: later.axis,
-          fixed: later.fixed,
+          axis: first.axis,
           start,
           end,
+          sides: [
+            {
+              edge: first.edgeIndex,
+              segmentIndex: first.segmentIndex,
+              fixed: first.fixed,
+            },
+            {
+              edge: second.edgeIndex,
+              segmentIndex: second.segmentIndex,
+              fixed: second.fixed,
+            },
+          ],
         });
       }
     }
     return overlaps.sort(
       (a: RunOverlap, b: RunOverlap): number =>
-        a.laterEdge - b.laterEdge ||
-        a.segmentIndex - b.segmentIndex ||
+        Math.min(a.sides[0].edge, a.sides[1].edge) -
+          Math.min(b.sides[0].edge, b.sides[1].edge) ||
+        a.sides[0].segmentIndex - b.sides[0].segmentIndex ||
         a.start - b.start,
     );
   };
@@ -2408,7 +2803,7 @@ function attemptArchitectureLayout(
     fixed: number,
     start: number,
     end: number,
-    laterEdge: number,
+    ownEdge: number,
   ): boolean => {
     for (const obstacle of obstacles) {
       if (runBlocks(axis, fixed, start, end, obstacle)) {
@@ -2416,7 +2811,7 @@ function attemptArchitectureLayout(
       }
     }
     for (const run of runs) {
-      if (run.edgeIndex === laterEdge || run.axis !== axis) {
+      if (run.edgeIndex === ownEdge || run.axis !== axis) {
         continue;
       }
       if (Math.abs(run.fixed - fixed) >= metrics.edgeTrackGap - 0.5) {
@@ -2432,9 +2827,10 @@ function attemptArchitectureLayout(
   const shiftOverlap = (
     working: readonly (readonly ArchitecturePoint[])[],
     overlap: RunOverlap,
+    side: OverlapSide,
   ): ArchitecturePoint[] | null => {
-    const points: readonly ArchitecturePoint[] = working[overlap.laterEdge];
-    const index: number = overlap.segmentIndex;
+    const points: readonly ArchitecturePoint[] = working[side.edge];
+    const index: number = side.segmentIndex;
     const a: ArchitecturePoint = points[index];
     const b: ArchitecturePoint = points[index + 1];
     if (a === undefined || b === undefined) {
@@ -2446,18 +2842,27 @@ function attemptArchitectureLayout(
     const ascending: boolean = horizontal ? a.x <= b.x : a.y <= b.y;
     const runs: readonly EdgeRun[] = allRuns(working);
     const lane: number = metrics.edgeTrackGap;
+    const other: OverlapSide | undefined = overlap.sides.find(
+      (entry: OverlapSide): boolean =>
+        entry.edge !== side.edge || entry.fixed !== side.fixed,
+    );
+    const offsets: number[] = [lane, -lane, lane * 2, -lane * 2, lane * 3, -lane * 3];
+    if (other !== undefined) {
+      // Land exactly one track from the conflicting run, from either side.
+      offsets.push(other.fixed + lane - side.fixed, other.fixed - lane - side.fixed);
+    }
 
-    for (const offset of [lane, -lane, lane * 2, -lane * 2, lane * 3, -lane * 3]) {
-      const fixed: number = overlap.fixed + offset;
-      if (!runFree(runs, overlap.axis, fixed, overlap.start, overlap.end, overlap.laterEdge)) {
+    for (const offset of offsets) {
+      const fixed: number = side.fixed + offset;
+      if (!runFree(runs, overlap.axis, fixed, overlap.start, overlap.end, side.edge)) {
         continue;
       }
       // The two jog connectors must be free as well.
       const jogAxis: "horizontal" | "vertical" =
         overlap.axis === "horizontal" ? "vertical" : "horizontal";
       if (
-        !runFree(runs, jogAxis, overlap.start, overlap.fixed, fixed, overlap.laterEdge) ||
-        !runFree(runs, jogAxis, overlap.end, overlap.fixed, fixed, overlap.laterEdge)
+        !runFree(runs, jogAxis, overlap.start, side.fixed, fixed, side.edge) ||
+        !runFree(runs, jogAxis, overlap.end, side.fixed, fixed, side.edge)
       ) {
         continue;
       }
@@ -2467,12 +2872,12 @@ function attemptArchitectureLayout(
       const highPoint: ArchitecturePoint = ascending ? b : a;
       const ascendingRun: ArchitecturePoint[] = [lowPoint];
       if (overlap.start > low + 0.01) {
-        ascendingRun.push(axisPoint(overlap.start, overlap.fixed));
+        ascendingRun.push(axisPoint(overlap.start, side.fixed));
       }
       ascendingRun.push(
         axisPoint(overlap.start, fixed),
         axisPoint(overlap.end, fixed),
-        axisPoint(overlap.end, overlap.fixed),
+        axisPoint(overlap.end, side.fixed),
       );
       if (overlap.end < high - 0.01) {
         ascendingRun.push(highPoint);
@@ -2500,13 +2905,24 @@ function attemptArchitectureLayout(
     }
     let shifted: boolean = false;
     for (const overlap of overlaps) {
-      const next: ArchitecturePoint[] | null = shiftOverlap(
-        workingPoints,
-        overlap,
-      );
-      if (next !== null) {
-        workingPoints[overlap.laterEdge] = next;
-        shifted = true;
+      // Prefer moving the later edge, but either side is allowed.
+      const order: readonly OverlapSide[] =
+        overlap.sides[0].edge >= overlap.sides[1].edge
+          ? [overlap.sides[0], overlap.sides[1]]
+          : [overlap.sides[1], overlap.sides[0]];
+      for (const side of order) {
+        const next: ArchitecturePoint[] | null = shiftOverlap(
+          workingPoints,
+          overlap,
+          side,
+        );
+        if (next !== null) {
+          workingPoints[side.edge] = next;
+          shifted = true;
+          break;
+        }
+      }
+      if (shifted) {
         break;
       }
     }
@@ -2818,33 +3234,228 @@ function attemptArchitectureLayout(
       junctions,
       edges,
     },
-    failures,
+    residualConflicts: routeConflicts(routedEdges).length,
   };
 }
 
 /**
- * Deterministic lane reservation with dynamic capacity: route on the lane
- * lattice; if a corridor is too narrow for every edge to keep its own lane,
- * widen the group, root, and outer corridors and try again. The widest
- * attempt is bounded, so the layout always terminates.
+ * One residual lane conflict between two edges, in final coordinates.
+ * `start`/`end` are the shared extent along the run's axis.
+ */
+interface LayoutConflict {
+  readonly axis: "horizontal" | "vertical";
+  readonly fixed: number;
+  readonly start: number;
+  readonly end: number;
+}
+
+/**
+ * Collinear overlaps and parallel runs closer than one track between
+ * different edges. Perpendicular crossings are not conflicts.
+ */
+function positionedConflicts(
+  layout: ArchitectureLayout,
+  spacing: number,
+): LayoutConflict[] {
+  interface Run {
+    readonly edge: number;
+    readonly axis: "horizontal" | "vertical";
+    readonly fixed: number;
+    readonly start: number;
+    readonly end: number;
+  }
+  const runs: Run[] = [];
+  layout.edges.forEach((edge: ArchitecturePositionedEdge, edgeIndex: number): void => {
+    for (let i: number = 0; i + 1 < edge.points.length; i += 1) {
+      const a: ArchitecturePoint = edge.points[i];
+      const b: ArchitecturePoint = edge.points[i + 1];
+      if (Math.abs(a.y - b.y) < 0.001 && Math.abs(a.x - b.x) >= 0.5) {
+        runs.push({
+          edge: edgeIndex,
+          axis: "horizontal",
+          fixed: a.y,
+          start: Math.min(a.x, b.x),
+          end: Math.max(a.x, b.x),
+        });
+      } else if (Math.abs(a.x - b.x) < 0.001 && Math.abs(a.y - b.y) >= 0.5) {
+        runs.push({
+          edge: edgeIndex,
+          axis: "vertical",
+          fixed: a.x,
+          start: Math.min(a.y, b.y),
+          end: Math.max(a.y, b.y),
+        });
+      }
+    }
+  });
+  const conflicts: LayoutConflict[] = [];
+  for (let i: number = 0; i < runs.length; i += 1) {
+    for (let j: number = i + 1; j < runs.length; j += 1) {
+      const first: Run = runs[i];
+      const second: Run = runs[j];
+      if (first.edge === second.edge || first.axis !== second.axis) {
+        continue;
+      }
+      if (Math.abs(first.fixed - second.fixed) >= spacing - 0.5) {
+        continue;
+      }
+      const start: number = Math.max(first.start, second.start);
+      const end: number = Math.min(first.end, second.end);
+      if (end - start <= 0.5) {
+        continue;
+      }
+      conflicts.push({
+        axis: first.axis,
+        fixed: first.fixed,
+        start,
+        end,
+      });
+    }
+  }
+  return conflicts;
+}
+
+/** Innermost group containing the middle of each conflicting run. */
+function conflictedAxes(
+  layout: ArchitectureLayout,
+  spacing: number,
+): {
+  readonly columns: readonly string[];
+  readonly rows: readonly string[];
+  readonly title: readonly string[];
+} {
+  const contentTop = (group: ArchitecturePositionedGroup): number => {
+    let top: number = group.y + group.height;
+    for (const child of layout.groups) {
+      if (child.parentId === group.id) {
+        top = Math.min(top, child.y);
+      }
+    }
+    for (const service of layout.services) {
+      if (service.groupId === group.id) {
+        top = Math.min(top, service.y);
+      }
+    }
+    for (const junction of layout.junctions) {
+      if (junction.groupId === group.id) {
+        top = Math.min(top, junction.y);
+      }
+    }
+    return top;
+  };
+  const columns: Set<string> = new Set<string>();
+  const rows: Set<string> = new Set<string>();
+  const title: Set<string> = new Set<string>();
+  for (const conflict of positionedConflicts(layout, spacing)) {
+    const middle: number = (conflict.start + conflict.end) / 2;
+    const x: number = conflict.axis === "horizontal" ? middle : conflict.fixed;
+    const y: number = conflict.axis === "horizontal" ? conflict.fixed : middle;
+    let best: ArchitecturePositionedGroup | null = null;
+    for (const group of layout.groups) {
+      if (
+        x > group.x + 0.01 &&
+        x < group.x + group.width - 0.01 &&
+        y > group.y + 0.01 &&
+        y < group.y + group.height - 0.01
+      ) {
+        if (best === null || group.depth > best.depth) {
+          best = group;
+        }
+      }
+    }
+    if (best === null) {
+      continue;
+    }
+    /*
+     * Parallel horizontal runs are separated vertically, so they need more
+     * row gap; vertical runs need more column gap. A horizontal run above the
+     * group's first content row sits in the title corridor, which only a
+     * larger title gap can widen.
+     */
+    if (conflict.axis === "horizontal") {
+      if (conflict.fixed < contentTop(best) - 0.01) {
+        title.add(best.id);
+      } else {
+        rows.add(best.id);
+      }
+    } else {
+      columns.add(best.id);
+    }
+  }
+  return {
+    columns: [...columns].sort(),
+    rows: [...rows].sort(),
+    title: [...title].sort(),
+  };
+}
+
+/**
+ * Deterministic architecture layout. The supplied metrics are used as-is for
+ * padding, group gap and margin: separation comes from reserving distinct edge
+ * lanes. When the fixed corridor of a group cannot carry the lanes the router
+ * needs, that corridor grows by one track on the needed axis and the layout is
+ * retried; the growth is local and bounded, never a global scale.
  */
 export function layoutArchitecture(
   document: ArchitectureDocument,
   metrics: ArchitectureMetrics = DEFAULT_ARCHITECTURE_METRICS,
 ): ArchitectureLayout {
-  const widen = (current: ArchitectureMetrics): ArchitectureMetrics => ({
-    ...current,
-    groupPadding: current.groupPadding * 1.5,
-    groupGap: current.groupGap * 1.5,
-    groupTitleGap: current.groupTitleGap * 1.5,
-    margin: current.margin * 1.5,
+  const columns: Map<string, number> = new Map<string, number>();
+  const rows: Map<string, number> = new Map<string, number>();
+  const title: Map<string, number> = new Map<string, number>();
+  let attempt: AttemptResult = attemptArchitectureLayout(document, metrics, {
+    columns,
+    rows,
+    title,
   });
-
-  let current: ArchitectureMetrics = metrics;
-  let attempt = attemptArchitectureLayout(document, current);
-  for (let level: number = 0; level < 3 && attempt.failures > 0; level += 1) {
-    current = widen(current);
-    attempt = attemptArchitectureLayout(document, current);
+  const MAX_CAPACITY_ROUNDS: number = 5;
+  /*
+   * Only severe conflicts (closer than half a track) drive corridor growth:
+   * boosting every group with any near-parallel run overshoots and creates new
+   * conflicts elsewhere. Growth itself is half a track per round so a corridor
+   * can land on the offset that actually fits.
+   */
+  const CAPACITY_CONFLICT_SPACING: number = metrics.edgeTrackGap / 2;
+  const CAPACITY_STEP: number = metrics.edgeTrackGap / 2;
+  let previousResidual: number = attempt.residualConflicts;
+  let stalled: number = 0;
+  for (
+    let round: number = 0;
+    round < MAX_CAPACITY_ROUNDS && attempt.residualConflicts > 0;
+    round += 1
+  ) {
+    const axes = conflictedAxes(attempt.layout, CAPACITY_CONFLICT_SPACING);
+    if (
+      axes.columns.length === 0 &&
+      axes.rows.length === 0 &&
+      axes.title.length === 0
+    ) {
+      break;
+    }
+    for (const id of axes.columns) {
+      columns.set(id, (columns.get(id) ?? 0) + CAPACITY_STEP);
+    }
+    for (const id of axes.rows) {
+      rows.set(id, (rows.get(id) ?? 0) + CAPACITY_STEP);
+    }
+    for (const id of axes.title) {
+      title.set(id, (title.get(id) ?? 0) + CAPACITY_STEP);
+    }
+    attempt = attemptArchitectureLayout(document, metrics, {
+      columns,
+      rows,
+      title,
+    });
+    // Stop once extra corridors no longer pay off; the work stays bounded.
+    if (attempt.residualConflicts >= previousResidual) {
+      stalled += 1;
+      if (stalled >= 2) {
+        break;
+      }
+    } else {
+      stalled = 0;
+    }
+    previousResidual = attempt.residualConflicts;
   }
   return attempt.layout;
 }
