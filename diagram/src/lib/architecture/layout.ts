@@ -18,6 +18,7 @@ import type {
   ArchitectureEndpoint,
   ArchitectureEndpointKind,
   ArchitectureGroup,
+  ArchitectureHop,
   ArchitectureIconKind,
   ArchitectureJunction,
   ArchitectureLayout,
@@ -76,6 +77,10 @@ interface Arrangement {
   readonly order: readonly string[];
   readonly rowHints: readonly (readonly string[])[];
   readonly columnHints: readonly (readonly string[])[];
+  /** Every ordering constraint used, kept for the root row decision. */
+  readonly constraints: readonly Constraint[];
+  /** True when a constraint or hint orders items horizontally. */
+  readonly horizontal: boolean;
 }
 
 interface Constraint {
@@ -164,6 +169,295 @@ function outward(side: ArchitectureSide): ArchitecturePoint {
     case "R":
       return { x: 1, y: 0 };
   }
+}
+
+/** Smallest bridge radius worth drawing; below it the hop is skipped. */
+const HOP_MIN_RADIUS: number = 2.5;
+
+interface HopSegment {
+  readonly edgeIndex: number;
+  readonly segmentIndex: number;
+  readonly axis: "horizontal" | "vertical";
+  /** Range on the segment's axis. */
+  readonly start: number;
+  readonly end: number;
+  /** Constant coordinate on the other axis. */
+  readonly fixed: number;
+}
+
+interface HopCrossing {
+  readonly x: number;
+  readonly y: number;
+  readonly horizontal: HopSegment;
+  readonly vertical: HopSegment;
+}
+
+interface PendingHop {
+  readonly segment: HopSegment;
+  readonly position: number;
+  readonly radius: number;
+}
+
+function hopSegmentsOf(
+  points: readonly ArchitecturePoint[],
+  edgeIndex: number,
+): readonly HopSegment[] {
+  const segments: HopSegment[] = [];
+  for (let i: number = 0; i + 1 < points.length; i += 1) {
+    const a: ArchitecturePoint = points[i];
+    const b: ArchitecturePoint = points[i + 1];
+    if (
+      !Number.isFinite(a.x) ||
+      !Number.isFinite(a.y) ||
+      !Number.isFinite(b.x) ||
+      !Number.isFinite(b.y)
+    ) {
+      continue;
+    }
+    if (Math.abs(a.y - b.y) < 0.001 && Math.abs(a.x - b.x) >= 0.001) {
+      segments.push({
+        edgeIndex,
+        segmentIndex: i,
+        axis: "horizontal",
+        start: Math.min(a.x, b.x),
+        end: Math.max(a.x, b.x),
+        fixed: a.y,
+      });
+    } else if (Math.abs(a.x - b.x) < 0.001 && Math.abs(a.y - b.y) >= 0.001) {
+      segments.push({
+        edgeIndex,
+        segmentIndex: i,
+        axis: "vertical",
+        start: Math.min(a.y, b.y),
+        end: Math.max(a.y, b.y),
+        fixed: a.x,
+      });
+    }
+  }
+  return segments;
+}
+
+function firstAtOrAfter(segments: readonly HopSegment[], value: number): number {
+  let low: number = 0;
+  let high: number = segments.length;
+  while (low < high) {
+    const middle: number = Math.floor((low + high) / 2);
+    if (segments[middle].fixed < value) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  return low;
+}
+
+/**
+ * Crossing bridges for routed orthogonal edges.
+ *
+ * At each strict-interior perpendicular crossing of two different edges one
+ * line is bridged by a small arc: the horizontal segment is preferred, and
+ * the vertical one is used only when the horizontal segment has no room. Hops
+ * near segment ends, corners, and other hops are merged or dropped, and each
+ * radius shrinks to the available room. The result is pure and deterministic.
+ * The path builder draws horizontal hops bulging up and vertical hops bulging
+ * right, whichever way the line travels.
+ */
+export function computeArchitectureHops(
+  polylines: readonly (readonly ArchitecturePoint[])[],
+  metrics: ArchitectureMetrics = DEFAULT_ARCHITECTURE_METRICS,
+): readonly (readonly ArchitectureHop[])[] {
+  const result: ArchitectureHop[][] = polylines.map(
+    (): ArchitectureHop[] => [],
+  );
+  const margin: number = metrics.edgeHopRadius + 2;
+  const segments: HopSegment[] = [];
+  polylines.forEach((points: readonly ArchitecturePoint[], edgeIndex: number): void => {
+    segments.push(...hopSegmentsOf(points, edgeIndex));
+  });
+
+  const verticals: HopSegment[] = segments
+    .filter((segment: HopSegment): boolean => segment.axis === "vertical")
+    .sort(
+      (a: HopSegment, b: HopSegment): number =>
+        a.fixed - b.fixed ||
+        a.start - b.start ||
+        a.edgeIndex - b.edgeIndex ||
+        a.segmentIndex - b.segmentIndex,
+    );
+  const horizontals: HopSegment[] = segments
+    .filter((segment: HopSegment): boolean => segment.axis === "horizontal")
+    .sort(
+      (a: HopSegment, b: HopSegment): number =>
+        a.edgeIndex - b.edgeIndex || a.segmentIndex - b.segmentIndex,
+    );
+
+  const crossings: HopCrossing[] = [];
+  for (const horizontal of horizontals) {
+    const low: number = horizontal.start + margin;
+    const high: number = horizontal.end - margin;
+    if (high <= low) {
+      continue;
+    }
+    for (let i: number = firstAtOrAfter(verticals, low); i < verticals.length; i += 1) {
+      const vertical: HopSegment = verticals[i];
+      if (vertical.fixed > high) {
+        break;
+      }
+      if (vertical.edgeIndex === horizontal.edgeIndex) {
+        continue;
+      }
+      if (vertical.fixed <= low || vertical.fixed >= high) {
+        continue;
+      }
+      if (
+        horizontal.fixed <= vertical.start + margin ||
+        horizontal.fixed >= vertical.end - margin
+      ) {
+        continue;
+      }
+      crossings.push({
+        x: vertical.fixed,
+        y: horizontal.fixed,
+        horizontal,
+        vertical,
+      });
+    }
+  }
+
+  /** True when the arc fits between the segment's trimmed ends. */
+  const hasRoom = (segment: HopSegment, coordinate: number): boolean =>
+    coordinate - (segment.start + margin) >= HOP_MIN_RADIUS &&
+    segment.end - margin - coordinate >= HOP_MIN_RADIUS;
+
+  // One bridge per crossing point: several edges meeting at one point hop once.
+  const points: Map<string, HopCrossing[]> = new Map<string, HopCrossing[]>();
+  for (const crossing of crossings) {
+    const key: string = `${Math.round(crossing.x * 1000)}:${Math.round(crossing.y * 1000)}`;
+    const list: HopCrossing[] | undefined = points.get(key);
+    if (list === undefined) {
+      points.set(key, [crossing]);
+    } else {
+      list.push(crossing);
+    }
+  }
+
+  const pending: Map<string, PendingHop[]> = new Map<string, PendingHop[]>();
+  for (const group of points.values()) {
+    const horizontal = group
+      .filter((crossing: HopCrossing): boolean =>
+        hasRoom(crossing.horizontal, crossing.x),
+      )
+      .sort(
+        (a: HopCrossing, b: HopCrossing): number =>
+          a.horizontal.edgeIndex - b.horizontal.edgeIndex ||
+          a.horizontal.segmentIndex - b.horizontal.segmentIndex,
+      );
+    const vertical = group
+      .filter((crossing: HopCrossing): boolean =>
+        hasRoom(crossing.vertical, crossing.y),
+      )
+      .sort(
+        (a: HopCrossing, b: HopCrossing): number =>
+          a.vertical.edgeIndex - b.vertical.edgeIndex ||
+          a.vertical.segmentIndex - b.vertical.segmentIndex,
+      );
+    const chosen: PendingHop | null =
+      horizontal.length > 0
+        ? {
+            segment: horizontal[0].horizontal,
+            position: horizontal[0].x,
+            radius: metrics.edgeHopRadius,
+          }
+        : vertical.length > 0
+          ? {
+              segment: vertical[0].vertical,
+              position: vertical[0].y,
+              radius: metrics.edgeHopRadius,
+            }
+          : null;
+    if (chosen === null) {
+      continue;
+    }
+    const key: string = `${chosen.segment.edgeIndex}:${chosen.segment.segmentIndex}`;
+    const list: PendingHop[] | undefined = pending.get(key);
+    if (list === undefined) {
+      pending.set(key, [chosen]);
+    } else {
+      list.push(chosen);
+    }
+  }
+
+  for (const list of pending.values()) {
+    const segment: HopSegment = list[0].segment;
+    list.sort((a: PendingHop, b: PendingHop): number => a.position - b.position);
+
+    const merged: PendingHop[] = [];
+    for (const hop of list) {
+      const last: PendingHop | undefined =
+        merged.length > 0 ? merged[merged.length - 1] : undefined;
+      if (
+        last !== undefined &&
+        hop.position - last.position < last.radius + hop.radius + 2
+      ) {
+        merged[merged.length - 1] = {
+          segment,
+          position: (last.position + hop.position) / 2,
+          radius: Math.max(last.radius, hop.radius),
+        };
+      } else {
+        merged.push(hop);
+      }
+    }
+
+    merged.forEach((hop: PendingHop, index: number): void => {
+      const previous: PendingHop | undefined =
+        index > 0 ? merged[index - 1] : undefined;
+      const next: PendingHop | undefined =
+        index + 1 < merged.length ? merged[index + 1] : undefined;
+      const leftLimit: number =
+        previous === undefined
+          ? segment.start + margin
+          : previous.position + previous.radius;
+      const rightLimit: number =
+        next === undefined
+          ? segment.end - margin
+          : next.position - next.radius;
+      const radius: number = Math.min(
+        hop.radius,
+        hop.position - leftLimit,
+        rightLimit - hop.position,
+      );
+      if (radius < HOP_MIN_RADIUS) {
+        return;
+      }
+      result[segment.edgeIndex].push(
+        segment.axis === "horizontal"
+          ? {
+              x: hop.position,
+              y: segment.fixed,
+              radius,
+              axis: "horizontal",
+              segment: segment.segmentIndex,
+            }
+          : {
+              x: segment.fixed,
+              y: hop.position,
+              radius,
+              axis: "vertical",
+              segment: segment.segmentIndex,
+            },
+      );
+    });
+  }
+
+  for (const hops of result) {
+    hops.sort(
+      (a: ArchitectureHop, b: ArchitectureHop): number =>
+        a.segment - b.segment ||
+        (a.axis === "horizontal" ? a.x - b.x : a.y - b.y),
+    );
+  }
+  return result;
 }
 
 /**
@@ -401,6 +695,7 @@ export function layoutArchitecture(
     const constraints: Constraint[] = [];
     const rowHints: string[][] = [];
     const columnHints: string[][] = [];
+    let horizontal: boolean = false;
 
     for (const align of document.aligns) {
       const members: string[] = align.members.filter((member: string): boolean =>
@@ -414,6 +709,7 @@ export function layoutArchitecture(
       }
       if (align.direction === "row") {
         rowHints.push(members);
+        horizontal = true;
       } else {
         columnHints.push(members);
       }
@@ -430,6 +726,14 @@ export function layoutArchitecture(
       }
       const fromSide: ArchitectureSide | null = edge.from.side;
       const toSide: ArchitectureSide | null = edge.to.side;
+      if (
+        fromSide === "L" ||
+        fromSide === "R" ||
+        toSide === "L" ||
+        toSide === "R"
+      ) {
+        horizontal = true;
+      }
       let before: string;
       let after: string;
       if (fromSide !== null) {
@@ -461,6 +765,8 @@ export function layoutArchitecture(
       order: stableTopo(ids, constraints),
       rowHints,
       columnHints,
+      constraints,
+      horizontal,
     };
   };
 
@@ -489,7 +795,7 @@ export function layoutArchitecture(
         if (from === -1 || from === target) {
           continue;
         }
-        if (locked.has(current[target]) || hint.includes(current[target])) {
+        if (locked.has(current[target])) {
           continue;
         }
         const swapped: string = current[target];
@@ -682,7 +988,57 @@ export function layoutArchitecture(
     return size;
   };
 
-  // ---- Root stack ---------------------------------------------------------
+  // ---- Root row ----------------------------------------------------------
+
+  /*
+   * Root items read as one horizontal band: the browser on the left, then the
+   * groups, then deployment notes. Horizontal port relations keep their
+   * left-to-right topological order; with only vertical relations the row is
+   * ordered by role (sources, middle, sinks) and declaration order. Very wide
+   * diagrams wrap at a fixed width so the row never grows without bound.
+   */
+  const MAX_ROOT_ROW_WIDTH: number = 4096;
+
+  const layerOrder = (
+    ids: readonly string[],
+    constraints: readonly Constraint[],
+  ): string[] => {
+    const indegree: Map<string, number> = new Map<string, number>();
+    const outdegree: Map<string, number> = new Map<string, number>();
+    const index: Map<string, number> = new Map<string, number>();
+    ids.forEach((id: string, position: number): void => {
+      indegree.set(id, 0);
+      outdegree.set(id, 0);
+      index.set(id, position);
+    });
+    for (const constraint of constraints) {
+      if (
+        constraint.from === constraint.to ||
+        !indegree.has(constraint.from) ||
+        !indegree.has(constraint.to)
+      ) {
+        continue;
+      }
+      indegree.set(constraint.to, (indegree.get(constraint.to) ?? 0) + 1);
+      outdegree.set(constraint.from, (outdegree.get(constraint.from) ?? 0) + 1);
+    }
+    const rank = (id: string): number => {
+      const incoming: number = indegree.get(id) ?? 0;
+      const outgoing: number = outdegree.get(id) ?? 0;
+      if (incoming === 0 && outgoing > 0) {
+        return 0;
+      }
+      if (outgoing === 0 && incoming > 0) {
+        return 2;
+      }
+      return 1;
+    };
+    return [...ids].sort(
+      (a: string, b: string): number =>
+        rank(a) - rank(b) ||
+        (index.get(a) ?? 0) - (index.get(b) ?? 0),
+    );
+  };
 
   const rootChildIds: readonly string[] = childrenOf.get(ROOT) ?? [];
   const rootEntries: ChildEntry[] = rootChildIds.map(
@@ -699,24 +1055,27 @@ export function layoutArchitecture(
   const rootById: Map<string, ChildEntry> = new Map<string, ChildEntry>(
     rootEntries.map((entry: ChildEntry): [string, ChildEntry] => [entry.id, entry]),
   );
-  const rootAxis: "row" | "column" =
-    rootArrangement.rowHints.length > 0 ? "row" : "column";
-  let rootCursor: number = 0;
+  const rootOrder: readonly string[] = rootArrangement.horizontal
+    ? rootArrangement.order
+    : layerOrder(rootChildIds, rootArrangement.constraints);
   const orderedRoot: ChildEntry[] = [];
-  for (const id of rootArrangement.order) {
+  let rowX: number = 0;
+  let rowY: number = 0;
+  let rowHeight: number = 0;
+  for (const id of rootOrder) {
     const entry: ChildEntry | undefined = rootById.get(id);
     if (entry === undefined) {
       continue;
     }
-    if (rootAxis === "row") {
-      entry.x = rootCursor;
-      entry.y = 0;
-      rootCursor += entry.size.width + metrics.groupGap;
-    } else {
-      entry.x = 0;
-      entry.y = rootCursor;
-      rootCursor += entry.size.height + metrics.groupGap;
+    if (rowX > 0 && rowX + entry.size.width > MAX_ROOT_ROW_WIDTH) {
+      rowY += rowHeight + metrics.groupGap;
+      rowX = 0;
+      rowHeight = 0;
     }
+    entry.x = rowX;
+    entry.y = rowY;
+    rowX += entry.size.width + metrics.groupGap;
+    rowHeight = Math.max(rowHeight, entry.size.height);
     orderedRoot.push(entry);
   }
 
@@ -1116,9 +1475,23 @@ export function layoutArchitecture(
     return result;
   };
 
-  const routedEdges: RoutedEdge[] = [];
+  interface PreparedEdge {
+    readonly meta: {
+      readonly index: number;
+      readonly edge: ArchitectureEdge;
+      readonly from: AnchorBase;
+      readonly to: AnchorBase;
+    };
+    readonly fromAnchor: ArchitecturePoint;
+    readonly toAnchor: ArchitecturePoint;
+    readonly p1: ArchitecturePoint;
+    readonly q1: ArchitecturePoint;
+    readonly directionA: ArchitecturePoint;
+    readonly directionB: ArchitecturePoint;
+  }
+
+  const preparedEdges: PreparedEdge[] = [];
   edgeMeta.forEach((meta): void => {
-    const edge: ArchitectureEdge = meta.edge;
     const from: AnchorBase = meta.from;
     const to: AnchorBase = meta.to;
     const fromCenter: ArchitecturePoint = {
@@ -1175,28 +1548,485 @@ export function layoutArchitecture(
         }
       }
     }
+    preparedEdges.push({
+      meta,
+      fromAnchor,
+      toAnchor,
+      p1,
+      q1,
+      directionA,
+      directionB,
+    });
+  });
+
+  // ---- Routing lattice ---------------------------------------------------
+
+  /*
+   * Orthogonal visibility lattice. Candidate lines are the ports and stubs,
+   * every box boundary plus a clearance, and each group's padding corridors.
+   * A move along a lattice line is allowed unless its open segment enters a
+   * service/junction card or a group title band (each inflated by the
+   * clearance). Group side and bottom borders are not obstacles: edges may
+   * enter there and use the internal corridors.
+   */
+  const ROUTE_CLEARANCE: number = 4;
+  const TURN_PENALTY: number = 24;
+  const MAX_LATTICE_CELLS: number = 60000;
+  const MAX_ASTAR_EXPANSIONS: number = 20000;
+  const MAX_TOTAL_EXPANSIONS: number = 400000;
+
+  const roundCoordinate = (value: number): number =>
+    Math.round(value * 1000) / 1000;
+
+  const titleBands: readonly Box[] = placedGroups.map(
+    (group: PlacedGroup): Box => ({
+      x: group.box.x,
+      y: group.box.y,
+      width: group.box.width,
+      height: metrics.groupTitleHeight,
+    }),
+  );
+
+  const inflate = (box: Box, amount: number): Box => ({
+    x: box.x - amount,
+    y: box.y - amount,
+    width: box.width + amount * 2,
+    height: box.height + amount * 2,
+  });
+
+  const xValues: number[] = [];
+  const yValues: number[] = [];
+  const pushValue = (list: number[], value: number): void => {
+    if (Number.isFinite(value)) {
+      list.push(roundCoordinate(value));
+    }
+  };
+
+  let contentMinX: number = Infinity;
+  let contentMinY: number = Infinity;
+  let contentMaxX: number = -Infinity;
+  let contentMaxY: number = -Infinity;
+  for (const node of boxes.values()) {
+    contentMinX = Math.min(contentMinX, node.box.x);
+    contentMinY = Math.min(contentMinY, node.box.y);
+    contentMaxX = Math.max(contentMaxX, node.box.x + node.box.width);
+    contentMaxY = Math.max(contentMaxY, node.box.y + node.box.height);
+  }
+  if (Number.isFinite(contentMinX)) {
+    pushValue(xValues, contentMinX - metrics.margin);
+    pushValue(xValues, contentMaxX + metrics.margin);
+    pushValue(yValues, contentMinY - metrics.margin);
+    pushValue(yValues, contentMaxY + metrics.margin);
+  }
+
+  for (const node of boxes.values()) {
+    const box: Box = node.box;
+    const horizontal: readonly number[] = [
+      box.x - ROUTE_CLEARANCE,
+      box.x,
+      box.x + box.width,
+      box.x + box.width + ROUTE_CLEARANCE,
+    ];
+    const vertical: readonly number[] = [
+      box.y - ROUTE_CLEARANCE,
+      box.y,
+      box.y + box.height,
+      box.y + box.height + ROUTE_CLEARANCE,
+    ];
+    for (const value of horizontal) {
+      pushValue(xValues, value);
+    }
+    for (const value of vertical) {
+      pushValue(yValues, value);
+    }
+  }
+
+  /*
+   * Padding corridors: the lane just under a title band is exactly where a
+   * service's top stub ends (title 32 + padding 20 - stub 12 = 40), so an edge
+   * can travel there without touching the band or the first card row.
+   */
+  for (const group of placedGroups) {
+    const box: Box = group.box;
+    pushValue(xValues, box.x + metrics.groupPadding);
+    pushValue(xValues, box.x + box.width - metrics.groupPadding);
+    pushValue(yValues, box.y + metrics.groupTitleHeight + ROUTE_CLEARANCE);
+    pushValue(
+      yValues,
+      box.y + metrics.groupTitleHeight + metrics.groupPadding - metrics.stubLength,
+    );
+    pushValue(
+      yValues,
+      box.y + metrics.groupTitleHeight + metrics.groupPadding / 2,
+    );
+  }
+
+  for (const prepared of preparedEdges) {
+    pushValue(xValues, prepared.fromAnchor.x);
+    pushValue(yValues, prepared.fromAnchor.y);
+    pushValue(xValues, prepared.toAnchor.x);
+    pushValue(yValues, prepared.toAnchor.y);
+    pushValue(xValues, prepared.p1.x);
+    pushValue(yValues, prepared.p1.y);
+    pushValue(xValues, prepared.q1.x);
+    pushValue(yValues, prepared.q1.y);
+  }
+
+  const uniqueSorted = (values: readonly number[]): number[] =>
+    [...new Set<number>(values)].sort(
+      (a: number, b: number): number => a - b,
+    );
+  const latticeXs: readonly number[] = uniqueSorted(xValues);
+  const latticeYs: readonly number[] = uniqueSorted(yValues);
+
+  interface Lattice {
+    readonly xs: readonly number[];
+    readonly ys: readonly number[];
+    readonly xIndex: ReadonlyMap<number, number>;
+    readonly yIndex: ReadonlyMap<number, number>;
+    /** `blockedH[row][column]`: the move from column to column + 1. */
+    readonly blockedH: readonly (readonly boolean[])[];
+    /** `blockedV[row][column]`: the move from row to row + 1. */
+    readonly blockedV: readonly (readonly boolean[])[];
+  }
+
+  const buildLattice = (): Lattice | null => {
+    if (
+      latticeXs.length < 2 ||
+      latticeYs.length < 2 ||
+      latticeXs.length * latticeYs.length > MAX_LATTICE_CELLS
+    ) {
+      return null;
+    }
+    const xIndex: Map<number, number> = new Map<number, number>();
+    latticeXs.forEach((value: number, index: number): void => {
+      xIndex.set(value, index);
+    });
+    const yIndex: Map<number, number> = new Map<number, number>();
+    latticeYs.forEach((value: number, index: number): void => {
+      yIndex.set(value, index);
+    });
+    const flags = (length: number): boolean[] => {
+      const list: boolean[] = [];
+      for (let i: number = 0; i < length; i += 1) {
+        list.push(false);
+      }
+      return list;
+    };
+    const blockedH: boolean[][] = latticeYs.map(
+      (): boolean[] => flags(latticeXs.length - 1),
+    );
+    const blockedV: boolean[][] = [];
+    for (let row: number = 0; row + 1 < latticeYs.length; row += 1) {
+      blockedV.push(flags(latticeXs.length));
+    }
+
+    const obstacles: readonly Box[] = [
+      ...placedServices.map(
+        (service: PlacedService): Box => inflate(service.box, ROUTE_CLEARANCE),
+      ),
+      ...placedJunctions.map(
+        (junction: PlacedJunction): Box => inflate(junction.box, ROUTE_CLEARANCE),
+      ),
+      ...titleBands.map((band: Box): Box => inflate(band, ROUTE_CLEARANCE)),
+    ];
+    for (const obstacle of obstacles) {
+      const left: number | undefined = xIndex.get(roundCoordinate(obstacle.x));
+      const right: number | undefined = xIndex.get(
+        roundCoordinate(obstacle.x + obstacle.width),
+      );
+      const top: number | undefined = yIndex.get(roundCoordinate(obstacle.y));
+      const bottom: number | undefined = yIndex.get(
+        roundCoordinate(obstacle.y + obstacle.height),
+      );
+      if (
+        left === undefined ||
+        right === undefined ||
+        top === undefined ||
+        bottom === undefined
+      ) {
+        continue;
+      }
+      for (let row: number = top + 1; row < bottom; row += 1) {
+        for (let column: number = left; column < right; column += 1) {
+          blockedH[row][column] = true;
+        }
+      }
+      for (let column: number = left + 1; column < right; column += 1) {
+        for (let row: number = top; row < bottom; row += 1) {
+          blockedV[row][column] = true;
+        }
+      }
+    }
+    return { xs: latticeXs, ys: latticeYs, xIndex, yIndex, blockedH, blockedV };
+  };
+
+  const lattice: Lattice | null = buildLattice();
+
+  interface HeapEntry {
+    readonly f: number;
+    readonly g: number;
+    readonly key: number;
+    readonly order: number;
+  }
+
+  const heapLess = (a: HeapEntry, b: HeapEntry): boolean => {
+    if (Math.abs(a.f - b.f) > 0.0001) {
+      return a.f < b.f;
+    }
+    if (Math.abs(a.g - b.g) > 0.0001) {
+      return a.g > b.g;
+    }
+    return a.order < b.order;
+  };
+
+  /**
+   * Shortest orthogonal route on the lattice with a turn penalty.
+   * Returns the polyline from the start stub to the goal stub, or null when
+   * no route exists within the expansion budget.
+   */
+  const routeLattice = (
+    start: ArchitecturePoint,
+    directionA: ArchitecturePoint,
+    goal: ArchitecturePoint,
+    budget: { remaining: number },
+  ): ArchitecturePoint[] | null => {
+    if (lattice === null || budget.remaining <= 0) {
+      return null;
+    }
+    const startX: number | undefined = lattice.xIndex.get(
+      roundCoordinate(start.x),
+    );
+    const startY: number | undefined = lattice.yIndex.get(
+      roundCoordinate(start.y),
+    );
+    const goalX: number | undefined = lattice.xIndex.get(
+      roundCoordinate(goal.x),
+    );
+    const goalY: number | undefined = lattice.yIndex.get(
+      roundCoordinate(goal.y),
+    );
+    if (
+      startX === undefined ||
+      startY === undefined ||
+      goalX === undefined ||
+      goalY === undefined
+    ) {
+      return null;
+    }
+
+    const heap: HeapEntry[] = [];
+    const swap = (first: number, second: number): void => {
+      const temp: HeapEntry = heap[first];
+      heap[first] = heap[second];
+      heap[second] = temp;
+    };
+    const pushEntry = (entry: HeapEntry): void => {
+      heap.push(entry);
+      let index: number = heap.length - 1;
+      while (index > 0) {
+        const parent: number = Math.floor((index - 1) / 2);
+        if (!heapLess(heap[index], heap[parent])) {
+          break;
+        }
+        swap(index, parent);
+        index = parent;
+      }
+    };
+    const popEntry = (): HeapEntry | undefined => {
+      if (heap.length === 0) {
+        return undefined;
+      }
+      const top: HeapEntry = heap[0];
+      const last: HeapEntry | undefined = heap.pop();
+      if (last !== undefined && heap.length > 0) {
+        heap[0] = last;
+        let index: number = 0;
+        for (;;) {
+          const left: number = index * 2 + 1;
+          const right: number = left + 1;
+          let smallest: number = index;
+          if (left < heap.length && heapLess(heap[left], heap[smallest])) {
+            smallest = left;
+          }
+          if (right < heap.length && heapLess(heap[right], heap[smallest])) {
+            smallest = right;
+          }
+          if (smallest === index) {
+            break;
+          }
+          swap(index, smallest);
+          index = smallest;
+        }
+      }
+      return top;
+    };
+
+    const columns: number = lattice.xs.length;
+    const rows: number = lattice.ys.length;
+    const goalPoint: ArchitecturePoint = {
+      x: lattice.xs[goalX],
+      y: lattice.ys[goalY],
+    };
+    const stateOf = (x: number, y: number, direction: number): number =>
+      (y * columns + x) * 3 + direction;
+    const heuristic = (x: number, y: number): number =>
+      Math.abs(lattice.xs[x] - goalPoint.x) +
+      Math.abs(lattice.ys[y] - goalPoint.y);
+
+    const best: Map<number, number> = new Map<number, number>();
+    const parent: Map<number, number> = new Map<number, number>();
+    let order: number = 0;
+    let expansions: number = 0;
+    const startKey: number = stateOf(startX, startY, 0);
+    best.set(startKey, 0);
+    pushEntry({ f: heuristic(startX, startY), g: 0, key: startKey, order });
+    order += 1;
+
+    const moves: readonly (readonly [number, number])[] = [
+      [1, 0],
+      [0, 1],
+      [-1, 0],
+      [0, -1],
+    ];
+    let endKey: number | null = null;
+    while (endKey === null) {
+      const entry: HeapEntry | undefined = popEntry();
+      if (entry === undefined) {
+        break;
+      }
+      const known: number | undefined = best.get(entry.key);
+      if (known !== undefined && entry.g > known + 0.0001) {
+        continue;
+      }
+      const cell: number = Math.floor(entry.key / 3);
+      const x: number = cell % columns;
+      const y: number = Math.floor(cell / columns);
+      const direction: number = entry.key % 3;
+      if (x === goalX && y === goalY) {
+        endKey = entry.key;
+        break;
+      }
+      expansions += 1;
+      if (expansions > Math.min(MAX_ASTAR_EXPANSIONS, budget.remaining)) {
+        break;
+      }
+      for (const move of moves) {
+        const dx: number = move[0];
+        const dy: number = move[1];
+        const nx: number = x + dx;
+        const ny: number = y + dy;
+        if (nx < 0 || ny < 0 || nx >= columns || ny >= rows) {
+          continue;
+        }
+        // The first step leaves the stub; it never reverses into the node.
+        if (direction === 0 && dx * directionA.x + dy * directionA.y < 0) {
+          continue;
+        }
+        if (dx !== 0) {
+          if (lattice.blockedH[y][Math.min(x, nx)]) {
+            continue;
+          }
+        } else if (lattice.blockedV[Math.min(y, ny)][x]) {
+          continue;
+        }
+        const moveDirection: number = dx !== 0 ? 1 : 2;
+        const step: number =
+          Math.abs(lattice.xs[nx] - lattice.xs[x]) +
+          Math.abs(lattice.ys[ny] - lattice.ys[y]);
+        const turn: number =
+          direction !== 0 && direction !== moveDirection ? TURN_PENALTY : 0;
+        const nextG: number = entry.g + step + turn;
+        const nextKey: number = stateOf(nx, ny, moveDirection);
+        const previousBest: number | undefined = best.get(nextKey);
+        if (previousBest !== undefined && previousBest <= nextG + 0.0001) {
+          continue;
+        }
+        best.set(nextKey, nextG);
+        parent.set(nextKey, entry.key);
+        pushEntry({
+          f: nextG + heuristic(nx, ny),
+          g: nextG,
+          key: nextKey,
+          order,
+        });
+        order += 1;
+      }
+    }
+    budget.remaining = Math.max(0, budget.remaining - Math.max(1, expansions));
+    if (endKey === null) {
+      return null;
+    }
+    const points: ArchitecturePoint[] = [];
+    let key: number = endKey;
+    for (;;) {
+      const cell: number = Math.floor(key / 3);
+      points.push({
+        x: lattice.xs[cell % columns],
+        y: lattice.ys[Math.floor(cell / columns)],
+      });
+      const previous: number | undefined = parent.get(key);
+      if (previous === undefined) {
+        break;
+      }
+      key = previous;
+    }
+    points.reverse();
+    return points;
+  };
+
+  const expansionBudget: { remaining: number } = {
+    remaining: MAX_TOTAL_EXPANSIONS,
+  };
+  const routedEdges: RoutedEdge[] = [];
+  preparedEdges.forEach((prepared: PreparedEdge): void => {
+    const meta = prepared.meta;
     const channelOffset: number =
       ((meta.index % 5) - 2) * (metrics.edgeTrackGap / 2);
     const coincident: boolean =
-      Math.abs(p1.x - q1.x) < 0.5 && Math.abs(p1.y - q1.y) < 0.5;
+      Math.abs(prepared.p1.x - prepared.q1.x) < 0.5 &&
+      Math.abs(prepared.p1.y - prepared.q1.y) < 0.5;
     const sameAnchor: boolean =
-      Math.abs(fromAnchor.x - toAnchor.x) < 0.5 &&
-      Math.abs(fromAnchor.y - toAnchor.y) < 0.5;
-    const route: ArchitecturePoint[] =
-      coincident && !sameAnchor
-        ? [p1]
-        : routeOrthogonal(p1, directionA, q1, directionB, channelOffset);
+      Math.abs(prepared.fromAnchor.x - prepared.toAnchor.x) < 0.5 &&
+      Math.abs(prepared.fromAnchor.y - prepared.toAnchor.y) < 0.5;
+    let route: ArchitecturePoint[];
+    if (coincident) {
+      route = sameAnchor
+        ? routeOrthogonal(
+            prepared.p1,
+            prepared.directionA,
+            prepared.q1,
+            prepared.directionB,
+            channelOffset,
+          )
+        : [prepared.p1];
+    } else {
+      route =
+        routeLattice(
+          prepared.p1,
+          prepared.directionA,
+          prepared.q1,
+          expansionBudget,
+        ) ??
+        routeOrthogonal(
+          prepared.p1,
+          prepared.directionA,
+          prepared.q1,
+          prepared.directionB,
+          channelOffset,
+        );
+    }
     const points: ArchitecturePoint[] = simplify([
-      fromAnchor,
+      prepared.fromAnchor,
       ...route,
-      toAnchor,
+      prepared.toAnchor,
     ]);
     routedEdges.push({
-      edge,
-      fromKind: from.kind,
-      toKind: to.kind,
-      fromSide: from.side,
-      toSide: to.side,
+      edge: meta.edge,
+      fromKind: meta.from.kind,
+      toKind: meta.to.kind,
+      fromSide: meta.from.side,
+      toSide: meta.to.side,
       points,
     });
   });
@@ -1258,7 +2088,10 @@ export function layoutArchitecture(
     y: finite(point.y + shiftY),
   });
 
-  const roundedPath = (points: readonly ArchitecturePoint[]): string => {
+  const roundedPath = (
+    points: readonly ArchitecturePoint[],
+    hops: readonly ArchitectureHop[],
+  ): string => {
     if (points.length === 0) {
       return "";
     }
@@ -1278,41 +2111,101 @@ export function layoutArchitecture(
       lastX = x;
       lastY = y;
     };
-    for (let i: number = 1; i < points.length - 1; i += 1) {
-      const prev: ArchitecturePoint = points[i - 1];
-      const current: ArchitecturePoint = points[i];
-      const next: ArchitecturePoint = points[i + 1];
-      const inX: number = current.x - prev.x;
-      const inY: number = current.y - prev.y;
-      const outX: number = next.x - current.x;
-      const outY: number = next.y - current.y;
-      const inLength: number = Math.hypot(inX, inY);
-      const outLength: number = Math.hypot(outX, outY);
-      if (inLength < 0.001 || outLength < 0.001) {
+
+    for (let i: number = 0; i + 1 < points.length; i += 1) {
+      const a: ArchitecturePoint = points[i];
+      const b: ArchitecturePoint = points[i + 1];
+      const inX: number = b.x - a.x;
+      const inY: number = b.y - a.y;
+      const length: number = Math.hypot(inX, inY);
+      if (length < 0.001) {
         continue;
       }
-      const radius: number = Math.min(
-        metrics.edgeCornerRadius,
-        inLength / 2,
-        outLength / 2,
-      );
-      if (radius < 0.5 || inX * outX + inY * outY < 0) {
-        pushLine(current.x, current.y);
-        continue;
+      const dirX: number = inX / length;
+      const dirY: number = inY / length;
+      const horizontal: boolean = Math.abs(dirX) > 0.5;
+      const travel: number = horizontal ? Math.sign(dirX) : Math.sign(dirY);
+
+      // Corner trim at b, shared with the next segment's start.
+      let endX: number = b.x;
+      let endY: number = b.y;
+      let cornerRadius: number = 0;
+      let nextDirX: number = 0;
+      let nextDirY: number = 0;
+      if (i + 2 < points.length) {
+        const after: ArchitecturePoint = points[i + 2];
+        const outX: number = after.x - b.x;
+        const outY: number = after.y - b.y;
+        const outLength: number = Math.hypot(outX, outY);
+        if (outLength >= 0.001) {
+          const candidate: number = Math.min(
+            metrics.edgeCornerRadius,
+            length / 2,
+            outLength / 2,
+          );
+          const dot: number =
+            dirX * (outX / outLength) + dirY * (outY / outLength);
+          if (candidate >= 0.5 && dot >= 0) {
+            cornerRadius = candidate;
+            nextDirX = outX / outLength;
+            nextDirY = outY / outLength;
+            endX = b.x - dirX * cornerRadius;
+            endY = b.y - dirY * cornerRadius;
+          }
+        }
       }
-      const entryX: number = current.x - (inX / inLength) * radius;
-      const entryY: number = current.y - (inY / inLength) * radius;
-      const exitX: number = current.x + (outX / outLength) * radius;
-      const exitY: number = current.y + (outY / outLength) * radius;
-      pushLine(entryX, entryY);
-      parts.push(
-        `Q ${current.x.toFixed(3)} ${current.y.toFixed(3)} ${exitX.toFixed(3)} ${exitY.toFixed(3)}`,
-      );
-      lastX = exitX;
-      lastY = exitY;
+
+      const segmentHops: ArchitectureHop[] = hops
+        .filter((hop: ArchitectureHop): boolean => hop.segment === i)
+        .sort((hopA: ArchitectureHop, hopB: ArchitectureHop): number => {
+          const positionA: number = horizontal ? hopA.x : hopA.y;
+          const positionB: number = horizontal ? hopB.x : hopB.y;
+          return (positionA - positionB) * travel;
+        });
+
+      for (const hop of segmentHops) {
+        const position: number = horizontal ? hop.x : hop.y;
+        const arcFrom: number = position - hop.radius * travel;
+        const arcTo: number = position + hop.radius * travel;
+        const cursor: number = horizontal ? lastX : lastY;
+        const limit: number = horizontal ? endX : endY;
+        const ahead = (value: number): boolean =>
+          (value - cursor) * travel >= -0.001 &&
+          (limit - value) * travel >= -0.001;
+        if (!ahead(arcFrom) || !ahead(arcTo)) {
+          continue;
+        }
+        /*
+         * Both travel directions bulge to the same visual side (up for a
+         * horizontal hop, right for a vertical one), so the crossing always
+         * reads as "over": clockwise when travelling with the axis.
+         */
+        const sweep: number = travel > 0 ? 1 : 0;
+        const radius: string = hop.radius.toFixed(3);
+        if (horizontal) {
+          pushLine(arcFrom, a.y);
+          parts.push(`A ${radius} ${radius} 0 0 ${sweep} ${arcTo.toFixed(3)} ${a.y.toFixed(3)}`);
+          lastX = arcTo;
+          lastY = a.y;
+        } else {
+          pushLine(a.x, arcFrom);
+          parts.push(`A ${radius} ${radius} 0 0 ${sweep} ${a.x.toFixed(3)} ${arcTo.toFixed(3)}`);
+          lastX = a.x;
+          lastY = arcTo;
+        }
+      }
+
+      pushLine(endX, endY);
+      if (cornerRadius > 0) {
+        const exitX: number = b.x + nextDirX * cornerRadius;
+        const exitY: number = b.y + nextDirY * cornerRadius;
+        parts.push(
+          `Q ${b.x.toFixed(3)} ${b.y.toFixed(3)} ${exitX.toFixed(3)} ${exitY.toFixed(3)}`,
+        );
+        lastX = exitX;
+        lastY = exitY;
+      }
     }
-    const last: ArchitecturePoint = points[points.length - 1];
-    pushLine(last.x, last.y);
     return parts.join(" ");
   };
 
@@ -1364,9 +2257,33 @@ export function layoutArchitecture(
     },
   );
 
+  const translatedPoints: readonly (readonly ArchitecturePoint[])[] =
+    routedEdges.map(
+      (routed: RoutedEdge): readonly ArchitecturePoint[] =>
+        routed.points.map(translatePoint),
+    );
+  const hopsByEdge: readonly (readonly ArchitectureHop[])[] =
+    computeArchitectureHops(translatedPoints, metrics);
+
+  /** A hop must never sit inside a group title band, even if a route slips in. */
+  const hopInTitleBand = (hop: ArchitectureHop): boolean =>
+    placedGroups.some((group: PlacedGroup): boolean => {
+      const box: Box = translateBox(group.box);
+      return (
+        hop.x > box.x &&
+        hop.x < box.x + box.width &&
+        hop.y > box.y &&
+        hop.y < box.y + metrics.groupTitleHeight
+      );
+    });
+
   const edges: ArchitecturePositionedEdge[] = routedEdges.map(
-    (routed: RoutedEdge): ArchitecturePositionedEdge => {
-      const points: ArchitecturePoint[] = routed.points.map(translatePoint);
+    (routed: RoutedEdge, index: number): ArchitecturePositionedEdge => {
+      const points: readonly ArchitecturePoint[] =
+        translatedPoints[index] ?? [];
+      const hops: readonly ArchitectureHop[] = (
+        hopsByEdge[index] ?? []
+      ).filter((hop: ArchitectureHop): boolean => !hopInTitleBand(hop));
       return {
         id: routed.edge.id,
         from: routed.edge.from.id,
@@ -1379,7 +2296,8 @@ export function layoutArchitecture(
         endArrow: routed.edge.endArrow,
         label: routed.edge.label,
         points,
-        path: roundedPath(points),
+        path: roundedPath(points, hops),
+        hops: hops.length > 0 ? hops : undefined,
       };
     },
   );

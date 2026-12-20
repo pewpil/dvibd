@@ -1,10 +1,10 @@
+import { readFileSync } from "node:fs";
 import { captureArtifact, expectNoDiagnostics } from "@solidjs/diagnostics";
 import { cleanup, render } from "@solidjs/testing-library";
 import { flush } from "solid-js";
 import { afterEach, describe, expect, test } from "vitest";
 import ArchitectureView from "./ArchitectureView";
 import { layoutArchitecture } from "../lib/architecture/layout";
-import { DEFAULT_ARCHITECTURE_METRICS } from "../lib/architecture/metrics";
 import { parseMermaidArchitecture } from "../lib/architecture/parse-mermaid";
 import type {
   ArchitectureLayout,
@@ -129,7 +129,7 @@ describe("ArchitectureView", () => {
     expect(titles).toBeLessThan(services);
   });
 
-  test("masks every group title band before the icon and the text", () => {
+  test("renders plain group titles with no band, halo, or stroke", () => {
     const layout: ArchitectureLayout = layoutOf(SOURCE);
     const { container } = renderView(layout);
     const svg: SVGSVGElement = svgOf(container);
@@ -138,54 +138,38 @@ describe("ArchitectureView", () => {
     );
     expect(titleGroups).toHaveLength(layout.groups.length);
 
-    layout.groups.forEach((group, index) => {
-      const titleGroup: Element = titleGroups[index];
+    for (const titleGroup of titleGroups) {
+      // No rect may blank or back the title row: edges stay visible there.
+      expect(titleGroup.querySelectorAll("rect")).toHaveLength(0);
       const children: Element[] = Array.from(titleGroup.children);
-      const underlayIndex: number = children.findIndex(
-        (child: Element): boolean => child.id === style.groupTitleUnderlay,
-      );
-      const bandIndex: number = children.findIndex(
-        (child: Element): boolean => child.id === style.groupTitleBand,
-      );
       const textIndex: number = children.findIndex(
         (child: Element): boolean => child.id === style.groupTitleText,
       );
       const iconIndex: number = children.findIndex(
         (child: Element): boolean => child.tagName.toLowerCase() === "g",
       );
-
-      expect(underlayIndex).toBe(0);
-      expect(bandIndex).toBe(1);
-      expect(textIndex).toBeGreaterThan(bandIndex);
+      expect(textIndex).toBeGreaterThanOrEqual(0);
       if (iconIndex !== -1) {
-        expect(iconIndex).toBeGreaterThan(bandIndex);
         expect(iconIndex).toBeLessThan(textIndex);
       }
+    }
 
-      const underlay: Element = children[underlayIndex];
-      expect(underlay.tagName.toLowerCase()).toBe("rect");
-      expect(underlay.getAttribute("data-underlay")).toBe("true");
-      expect(Number(underlay.getAttribute("x"))).toBeCloseTo(group.x + 1, 3);
-      expect(Number(underlay.getAttribute("y"))).toBeCloseTo(group.y + 1, 3);
-      expect(Number(underlay.getAttribute("width"))).toBeCloseTo(
-        group.width - 2,
-        3,
-      );
-      expect(Number(underlay.getAttribute("height"))).toBeCloseTo(
-        DEFAULT_ARCHITECTURE_METRICS.groupTitleHeight - 1,
-        3,
-      );
-
-      const band: Element = children[bandIndex];
-      expect(band.tagName.toLowerCase()).toBe("rect");
-      expect(band.getAttribute("x")).toBe(underlay.getAttribute("x"));
-      expect(band.getAttribute("y")).toBe(underlay.getAttribute("y"));
-      expect(band.getAttribute("width")).toBe(underlay.getAttribute("width"));
-      expect(band.getAttribute("height")).toBe(underlay.getAttribute("height"));
-    });
+    // The title is plain ink-soft text: no halo stroke or paint order.
+    const css: string = readFileSync(
+      "src/styles/components/ArchitectureView.module.css",
+      "utf8",
+    );
+    const start: number = css.indexOf("text#groupTitleText");
+    expect(start).toBeGreaterThanOrEqual(0);
+    const block: string = css.slice(start, css.indexOf("}", start));
+    expect(block).toContain("fill: var(--ink-soft)");
+    expect(block).not.toContain("paint-order");
+    expect(block).not.toContain("stroke");
+    expect(css).not.toContain("groupTitleUnderlay");
+    expect(css).not.toContain("groupTitleBand");
   });
 
-  test("keeps the full group title on the region while the band text truncates", () => {
+  test("keeps the full group title on the region while the title text truncates", () => {
     const source: string =
       "architecture-beta\n  group g(cloud)[A very long group title that cannot fit inside the minimum group width at all]\n";
     const layout: ArchitectureLayout = layoutOf(source);
@@ -204,11 +188,6 @@ describe("ArchitectureView", () => {
       "aria-label",
       layout.groups[0].title,
     );
-  });
-
-  test("binds distinct module ids for the title band layers", () => {
-    expect(style.groupTitleUnderlay).not.toBe(style.groupTitleBand);
-    expect(style.groupTitleUnderlay).not.toBe(style.groupTitleText);
   });
 
   test("renders one icon per icon-bearing item and the unknown fallback", () => {

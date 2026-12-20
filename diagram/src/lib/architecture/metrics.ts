@@ -34,6 +34,7 @@ export const DEFAULT_ARCHITECTURE_METRICS: ArchitectureMetrics = {
   stubLength: 12,
   edgeCornerRadius: 6,
   edgeTrackGap: 16,
+  edgeHopRadius: 6,
   arrowLength: 8,
   arrowWidth: 6,
   portSpacing: 16,

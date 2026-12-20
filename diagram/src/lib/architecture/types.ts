@@ -154,6 +154,8 @@ export interface ArchitectureMetrics {
   readonly edgeCornerRadius: number;
   /** Minimum separation between parallel edge channels. */
   readonly edgeTrackGap: number;
+  /** Radius of a crossing bridge (a hop) where two edges cross. */
+  readonly edgeHopRadius: number;
   readonly arrowLength: number;
   readonly arrowWidth: number;
   /** Separation between two ports on the same side of one node. */
@@ -218,6 +220,21 @@ export interface ArchitecturePositionedJunction {
 }
 
 /**
+ * A bridge where one edge crosses another: the hopping line is broken by a
+ * small arc so the crossing reads as "no intersection". The other line stays
+ * straight.
+ */
+export interface ArchitectureHop {
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+  /** Axis of the hopping segment in final coordinates. */
+  readonly axis: "horizontal" | "vertical";
+  /** Index of the simplified polyline segment the hop sits on. */
+  readonly segment: number;
+}
+
+/**
  * A routed edge. `points` run from the `from` port to the `to` port in drawing
  * order, so an arrow at the start still belongs to `from`. `path` is the
  * rounded orthogonal SVG path built from those points.
@@ -235,6 +252,12 @@ export interface ArchitecturePositionedEdge {
   readonly label: string | null;
   readonly points: readonly ArchitecturePoint[];
   readonly path: string;
+  /**
+   * Crossing bridges along this edge, ascending by coordinate within each
+   * segment; the path draws them in travel order. Optional: absent means no
+   * hops.
+   */
+  readonly hops?: readonly ArchitectureHop[];
 }
 
 /** The complete, deterministic layout result. */

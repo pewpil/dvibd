@@ -1,11 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { layoutArchitecture } from "./layout";
+import { computeArchitectureHops, layoutArchitecture } from "./layout";
 import { DEFAULT_ARCHITECTURE_METRICS } from "./metrics";
 import { parseMermaidArchitecture } from "./parse-mermaid";
 import type {
   ArchitectureDocument,
   ArchitectureGroup,
+  ArchitectureHop,
   ArchitectureJunction,
   ArchitectureLayout,
   ArchitectureMetrics,
@@ -238,6 +239,76 @@ function expectContained(
   expectNoSiblingOverlap(rootChildren(layout));
 }
 
+/** True when an orthogonal segment enters the rect's open interior. */
+function segmentCrossesInterior(
+  a: ArchitecturePoint,
+  b: ArchitecturePoint,
+  rect: Frame,
+): boolean {
+  const horizontal: boolean = Math.abs(a.y - b.y) < EPSILON;
+  if (horizontal) {
+    return (
+      a.y > rect.y + EPSILON &&
+      a.y < rect.y + rect.height - EPSILON &&
+      Math.max(a.x, b.x) > rect.x + EPSILON &&
+      Math.min(a.x, b.x) < rect.x + rect.width - EPSILON
+    );
+  }
+  return (
+    a.x > rect.x + EPSILON &&
+    a.x < rect.x + rect.width - EPSILON &&
+    Math.max(a.y, b.y) > rect.y + EPSILON &&
+    Math.min(a.y, b.y) < rect.y + rect.height - EPSILON
+  );
+}
+
+/** No routed segment may enter a group's top title band. */
+function expectNoTitleBandCrossings(layout: ArchitectureLayout): void {
+  for (const group of layout.groups) {
+    const band: Frame = {
+      x: group.x,
+      y: group.y,
+      width: group.width,
+      height: DEFAULT_ARCHITECTURE_METRICS.groupTitleHeight,
+    };
+    for (const edge of layout.edges) {
+      for (let i: number = 0; i + 1 < edge.points.length; i += 1) {
+        expect(
+          segmentCrossesInterior(edge.points[i], edge.points[i + 1], band),
+        ).toBe(false);
+      }
+    }
+  }
+}
+
+const pointAt = (x: number, y: number): ArchitecturePoint => ({ x, y });
+
+/** SVG sweep flags of the hop arcs in a path. */
+function arcSweeps(edge: ArchitecturePositionedEdge): readonly number[] {
+  const pattern: RegExp = /A [\d.]+ [\d.]+ 0 0 ([01]) /g;
+  const sweeps: number[] = [];
+  let match: RegExpExecArray | null = pattern.exec(edge.path);
+  while (match !== null) {
+    sweeps.push(Number(match[1]));
+    match = pattern.exec(edge.path);
+  }
+  return sweeps;
+}
+
+function firstHoppedEdge(
+  layout: ArchitectureLayout,
+  axis: "horizontal" | "vertical" = "horizontal",
+): ArchitecturePositionedEdge {
+  const found: ArchitecturePositionedEdge | undefined = layout.edges.find(
+    (edge: ArchitecturePositionedEdge): boolean =>
+      (edge.hops ?? []).some((hop: ArchitectureHop): boolean => hop.axis === axis),
+  );
+  if (found === undefined) {
+    throw new Error(`Expected a hopped ${axis} edge`);
+  }
+  return found;
+}
+
 function expectOrthogonal(edge: ArchitecturePositionedEdge): void {
   expect(edge.points.length).toBeGreaterThanOrEqual(2);
   for (let i: number = 1; i < edge.points.length; i += 1) {
@@ -407,6 +478,11 @@ describe("layoutArchitecture containment", () => {
     );
   });
 
+  test("never routes an edge through a group title band", () => {
+    expectNoTitleBandCrossings(layoutOf(NESTED_SOURCE));
+    expectNoTitleBandCrossings(layoutOf(largeFixture()));
+  });
+
   test("gives a group a title band above its children", () => {
     const layout: ArchitectureLayout = layoutOf(
       "architecture-beta\n  group g(cloud)[G]\n  service a(server)[A] in g\n",
@@ -451,6 +527,47 @@ describe("layoutArchitecture spacing", () => {
       rootChildren(layout),
       DEFAULT_ARCHITECTURE_METRICS.groupGap,
     );
+  });
+
+  test("lays root items out in one horizontal row, sources first", () => {
+    const layout: ArchitectureLayout = layoutOf(
+      [
+        "architecture-beta",
+        "  group dev(server)[Dev]",
+        "  group prod(cloud)[Prod]",
+        "  service browser(internet)[Browser]",
+        "  service web(server)[Web] in dev",
+        "  service db(database)[Database] in prod",
+        "  browser:B -- T:web",
+      ].join("\n"),
+    );
+    const root: readonly Frame[] = rootChildren(layout);
+    expect(root.length).toBe(3);
+    const first: Frame = root[0];
+    for (const frame of root) {
+      expect(frame.y).toBeCloseTo(first.y, 3);
+    }
+    const leftToRight: readonly Frame[] = [...root].sort(
+      (a: Frame, b: Frame): number => a.x - b.x,
+    );
+    expect(leftToRight[0]).toBe(serviceAt(layout, "browser"));
+    expectMinimumSeparation(root, DEFAULT_ARCHITECTURE_METRICS.groupGap);
+    expectNoTitleBandCrossings(layout);
+  });
+
+  test("wraps a very wide root row without overlap", () => {
+    const lines: string[] = ["architecture-beta"];
+    for (let i: number = 0; i < 30; i += 1) {
+      lines.push(`  service s${i}(server)[Service number ${i}]`);
+    }
+    const layout: ArchitectureLayout = layoutOf(lines.join("\n"));
+    const root: readonly Frame[] = rootChildren(layout);
+    expect(root.length).toBe(30);
+    const rows: ReadonlySet<number> = new Set<number>(
+      root.map((frame: Frame): number => Math.round(frame.y)),
+    );
+    expect(rows.size).toBeGreaterThan(1);
+    expectMinimumSeparation(root, DEFAULT_ARCHITECTURE_METRICS.groupGap);
   });
 
   test("keeps the designed padding between a group frame and its content", () => {
@@ -578,9 +695,9 @@ describe("layoutArchitecture ports and paths", () => {
       "architecture-beta\n  service a(server)[A]\n  service b(server)[B]\n  a -- b\n",
     );
     const edge: ArchitecturePositionedEdge = edgeAt(layout, 0);
-    // Root children stack vertically, so the facing sides are bottom and top.
-    expect(edge.fromSide).toBe("B");
-    expect(edge.toSide).toBe("T");
+    // Root children sit in one row, so the facing sides are right and left.
+    expect(edge.fromSide).toBe("R");
+    expect(edge.toSide).toBe("L");
     expectOrthogonal(edge);
   });
 });
@@ -611,12 +728,13 @@ describe("layoutArchitecture ordering", () => {
     const layout: ArchitectureLayout = layoutOf(
       [
         "architecture-beta",
-        "  service a(server)[A]",
-        "  service b(server)[B]",
-        "  service c(server)[C]",
-        "  service d(server)[D]",
-        "  service e(server)[E]",
-        "  service f(server)[F]",
+        "  group g(cloud)[G]",
+        "  service a(server)[A] in g",
+        "  service b(server)[B] in g",
+        "  service c(server)[C] in g",
+        "  service d(server)[D] in g",
+        "  service e(server)[E] in g",
+        "  service f(server)[F] in g",
         "  align column a b c",
       ].join("\n"),
     );
@@ -741,6 +859,120 @@ describe("layoutArchitecture at system-topology scale", () => {
   });
 });
 
+const CROSSING_SOURCE: string = [
+  "architecture-beta",
+  "  group g(cloud)[G]",
+  "  service a(server)[A service with a long wrapping label] in g",
+  "  junction j in g",
+  "  service b(server)[B service with a long wrapping label] in g",
+  "  service c(server)[C] in g",
+  "  align row a j b",
+  "  a:R -- L:b",
+  "  j:B -- T:c",
+].join("\n");
+
+describe("architecture crossing hops", () => {
+  test("bridges a perpendicular crossing on the horizontal segment", () => {
+    const hops: readonly (readonly ArchitectureHop[])[] = computeArchitectureHops([
+      [pointAt(0, 100), pointAt(200, 100)],
+      [pointAt(100, 0), pointAt(100, 200)],
+    ]);
+    expect(hops[0]).toHaveLength(1);
+    expect(hops[0][0]).toMatchObject({
+      axis: "horizontal",
+      x: 100,
+      y: 100,
+      segment: 0,
+    });
+    expect(hops[1]).toHaveLength(0);
+  });
+
+  test("falls back to the vertical segment when the horizontal run is too short", () => {
+    const hops: readonly (readonly ArchitectureHop[])[] = computeArchitectureHops([
+      [pointAt(0, 100), pointAt(20, 100)],
+      [pointAt(10, 0), pointAt(10, 200)],
+    ]);
+    expect(hops[0]).toHaveLength(0);
+    expect(hops[1]).toHaveLength(1);
+    expect(hops[1][0]).toMatchObject({ axis: "vertical", x: 10, y: 100 });
+  });
+
+  test("merges close crossings on one segment into one bridge", () => {
+    const hops: readonly (readonly ArchitectureHop[])[] = computeArchitectureHops([
+      [pointAt(0, 100), pointAt(200, 100)],
+      [pointAt(100, 0), pointAt(100, 200)],
+      [pointAt(110, 0), pointAt(110, 200)],
+    ]);
+    expect(hops[0]).toHaveLength(1);
+    expect(hops[0][0].x).toBeCloseTo(105, 3);
+  });
+
+  test("hops only one line when several edges meet at one point", () => {
+    const hops: readonly (readonly ArchitectureHop[])[] = computeArchitectureHops([
+      [pointAt(0, 100), pointAt(200, 100)],
+      [pointAt(100, 0), pointAt(100, 200)],
+      [pointAt(100, -100), pointAt(100, 50)],
+    ]);
+    expect(hops.flat()).toHaveLength(1);
+  });
+
+  test("never hops at endpoints, corners, or collinear overlaps", () => {
+    const nearEnd: readonly (readonly ArchitectureHop[])[] = computeArchitectureHops([
+      [pointAt(0, 100), pointAt(200, 100)],
+      [pointAt(5, 50), pointAt(5, 150)],
+    ]);
+    expect(nearEnd.flat()).toHaveLength(0);
+
+    const atCorner: readonly (readonly ArchitectureHop[])[] = computeArchitectureHops([
+      [pointAt(0, 100), pointAt(100, 100), pointAt(100, 200)],
+      [pointAt(100, 0), pointAt(100, 300)],
+    ]);
+    expect(atCorner.flat()).toHaveLength(0);
+
+    const collinear: readonly (readonly ArchitectureHop[])[] = computeArchitectureHops([
+      [pointAt(0, 100), pointAt(200, 100)],
+      [pointAt(50, 100), pointAt(150, 100)],
+    ]);
+    expect(collinear.flat()).toHaveLength(0);
+  });
+
+  test("is deterministic", () => {
+    const polylines: readonly (readonly ArchitecturePoint[])[] = [
+      [pointAt(0, 100), pointAt(200, 100)],
+      [pointAt(100, 0), pointAt(100, 200)],
+    ];
+    expect(computeArchitectureHops(polylines)).toEqual(
+      computeArchitectureHops(polylines),
+    );
+  });
+
+  test("routes a hop where two edges cross and still ends at the ports", () => {
+    const layout: ArchitectureLayout = layoutOf(CROSSING_SOURCE);
+    const hopped: ArchitecturePositionedEdge = firstHoppedEdge(layout);
+    const hop: ArchitectureHop | undefined = hopped.hops?.[0];
+    expect(hop?.axis).toBe("horizontal");
+    expect(hop?.radius).toBeGreaterThanOrEqual(2.5);
+    expect(hop?.radius).toBeLessThanOrEqual(
+      DEFAULT_ARCHITECTURE_METRICS.edgeHopRadius,
+    );
+    expect(hopped.path).toMatch(/A [\d.]+ [\d.]+ 0 0 [01] /);
+    expectNoTitleBandCrossings(layout);
+    for (const edge of layout.edges) {
+      expectPort(layout, edge, "from");
+      expectPort(layout, edge, "to");
+    }
+  });
+
+  test("bulges to the same visual side on reverse-travel segments", () => {
+    const forward: ArchitectureLayout = layoutOf(CROSSING_SOURCE);
+    const reverse: ArchitectureLayout = layoutOf(
+      CROSSING_SOURCE.replace("a:R -- L:b", "b:L -- R:a"),
+    );
+    expect(arcSweeps(firstHoppedEdge(forward))[0]).toBe(1);
+    expect(arcSweeps(firstHoppedEdge(reverse))[0]).toBe(0);
+  });
+});
+
 describe("layoutArchitecture on the local system-topology source", () => {
   const localSource: string = "../docs/diagrams/mermaid/src/system-topology.mmd";
   const hasLocalSource: boolean = existsSync(localSource);
@@ -772,6 +1004,13 @@ describe("layoutArchitecture on the local system-topology source", () => {
         rootChildren(layout),
         DEFAULT_ARCHITECTURE_METRICS.groupGap,
       );
+      expectNoTitleBandCrossings(layout);
+      const hopCount: number = layout.edges.reduce(
+        (total: number, edge: ArchitecturePositionedEdge): number =>
+          total + (edge.hops?.length ?? 0),
+        0,
+      );
+      expect(hopCount).toBeGreaterThan(0);
       for (const edge of layout.edges) {
         expectOrthogonal(edge);
       }
