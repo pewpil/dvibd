@@ -1,6 +1,7 @@
 import type { JSX } from "@solidjs/web";
-import { createMemo, For, Match, Show, Switch } from "solid-js";
+import { createMemo, For, Match, onSettled, Show, Switch } from "solid-js";
 import type { ErCardinality } from "../lib/er/types";
+import CanvasControl from "./CanvasControl";
 import ErEdgeGlyph from "./ErEdgeGlyph";
 import Glyph from "./Glyph";
 import ShapeBadge from "./ShapeBadge";
@@ -18,6 +19,7 @@ import {
   nodeLabel,
   type ConnectionDirection,
   type EndpointDescriptor,
+  type GraphKind,
   type GraphSelection,
   type GraphViewEdge,
   type GraphViewModel,
@@ -36,11 +38,29 @@ export interface GraphNavigationProps {
   onActivateNode: (id: string) => void;
   /** Panel-originated edge activation: select, then centre. */
   onActivateEdge: (id: string) => void;
+  /** Connections-list neighbour activation: stack history, then centre. */
+  onActivateConnectionNode: (id: string) => void;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  onBack: () => void;
+  onForward: () => void;
   onClear: () => void;
 }
 
 function countLabel(count: number, noun: string): string {
   return `${count} ${count === 1 ? noun : `${noun}s`}`;
+}
+
+/** The preview count noun follows the reader (§19.5). */
+function connectionCountNoun(kind: GraphKind): string {
+  switch (kind) {
+    case "er":
+      return "relationship";
+    case "sequence":
+      return "message";
+    default:
+      return "connection";
+  }
 }
 
 function travelGlyphName(
@@ -122,7 +142,7 @@ function ConnectionRow(props: {
   model: GraphViewModel;
   nodeId: string;
   item: IncidentEdge;
-  onActivateNode: (id: string) => void;
+  onActivateConnectionNode: (id: string) => void;
 }): JSX.Element {
   const neighbor = (): EndpointDescriptor => {
     const target: string = neighborId(props.item.edge, props.nodeId);
@@ -174,7 +194,7 @@ function ConnectionRow(props: {
           type="button"
           data-edge-id={props.item.edge.id}
           aria-label={rowName(props.item.edge, props.item.direction, neighbor())}
-          onClick={() => props.onActivateNode(neighbor().id)}
+          onClick={() => props.onActivateConnectionNode(neighbor().id)}
         >
           <RowContent
             edge={props.item.edge}
@@ -196,7 +216,7 @@ function ErConnectionRow(props: {
   model: GraphViewModel;
   nodeId: string;
   edge: GraphViewEdge;
-  onActivateNode: (id: string) => void;
+  onActivateConnectionNode: (id: string) => void;
 }): JSX.Element {
   const reversed = (): boolean =>
     props.edge.from !== props.edge.to && props.edge.to === props.nodeId;
@@ -240,11 +260,11 @@ function ErConnectionRow(props: {
       data-edge-id={props.edge.id}
       aria-label={name()}
       disabled={other().kind !== "node"}
-      onClick={() => props.onActivateNode(other().id)}
+      onClick={() => props.onActivateConnectionNode(other().id)}
     >
       <span id={style.erLabelRow}>
         <Show when={props.edge.label}>
-          {(label) => <span id={style.rowChip}>{label()}</span>}
+          {(label) => <span id={style.erLabelText}>{label()}</span>}
         </Show>
       </span>
       <span id={style.erFieldRow}>
@@ -406,6 +426,8 @@ export default function GraphNavigation(
   props: GraphNavigationProps,
 ): JSX.Element {
   let headingElement: HTMLHeadingElement | undefined;
+  let backButton: HTMLButtonElement | undefined;
+  let forwardButton: HTMLButtonElement | undefined;
 
   const headingId = (): string => `${props.idPrefix}-heading`;
   const previewHeadingId = (): string => `${props.idPrefix}-preview`;
@@ -457,22 +479,76 @@ export default function GraphNavigation(
     focusHeading();
   };
 
+  const activateConnectionNode = (id: string): void => {
+    props.onActivateConnectionNode(id);
+    focusHeading();
+  };
+
+  /*
+   * After a history move, focus stays on the pressed control while it is still
+   * enabled, otherwise it moves to the heading (§19.11). The stacks update in
+   * a transition, so the decision runs once the update settles.
+   */
+  const goBack = (): void => {
+    props.onBack();
+    onSettled(() => {
+      if (props.canGoBack) {
+        backButton?.focus();
+      } else {
+        focusHeading();
+      }
+    });
+  };
+
+  const goForward = (): void => {
+    props.onForward();
+    onSettled(() => {
+      if (props.canGoForward) {
+        forwardButton?.focus();
+      } else {
+        focusHeading();
+      }
+    });
+  };
+
   return (
     <aside
       id={style.navigationPanel}
       class={{ [style.drawerPanel]: props.variant === "drawer" }}
       aria-labelledby={headingId()}
     >
-      <h2
-        id={headingId()}
-        class={style.heading}
-        tabindex="-1"
-        ref={(element: HTMLHeadingElement) => {
-          headingElement = element;
-        }}
-      >
-        Navigation
-      </h2>
+      <div id={style.headingRow}>
+        <h2
+          id={headingId()}
+          class={style.heading}
+          tabindex="-1"
+          ref={(element: HTMLHeadingElement) => {
+            headingElement = element;
+          }}
+        >
+          Navigation
+        </h2>
+        <div id={style.historyControls}>
+          <CanvasControl
+            icon="travel-in"
+            label="Back"
+            disabled={!props.canGoBack}
+            onClick={goBack}
+            buttonRef={(element: HTMLButtonElement) => {
+              backButton = element;
+            }}
+          />
+          <CanvasControl
+            icon="travel-out"
+            label="Forward"
+            disabled={!props.canGoForward}
+            onClick={goForward}
+            buttonRef={(element: HTMLButtonElement) => {
+              forwardButton = element;
+            }}
+          />
+        </div>
+      </div>
 
       <Show
         when={hasGraph()}
@@ -584,18 +660,12 @@ export default function GraphNavigation(
                   <Show when={node().group}>
                     {(group) => <span>Group: {group()}</span>}
                   </Show>
-                  <Show
-                    when={props.model.kind === "er"}
-                    fallback={
-                      <span>
-                        {countLabel(connections().length, "connection")}
-                      </span>
-                    }
-                  >
-                    <span>
-                      {countLabel(connections().length, "relationship")}
-                    </span>
-                  </Show>
+                  <span>
+                    {countLabel(
+                      connections().length,
+                      connectionCountNoun(props.model.kind),
+                    )}
+                  </span>
                 </div>
               </div>
 
@@ -625,7 +695,7 @@ export default function GraphNavigation(
                               model={props.model}
                               nodeId={node().id}
                               item={item}
-                              onActivateNode={activateNode}
+                              onActivateConnectionNode={activateConnectionNode}
                             />
                           }
                         >
@@ -633,7 +703,7 @@ export default function GraphNavigation(
                             model={props.model}
                             nodeId={node().id}
                             edge={item.edge}
-                            onActivateNode={activateNode}
+                            onActivateConnectionNode={activateConnectionNode}
                           />
                         </Show>
                       </li>

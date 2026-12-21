@@ -17,6 +17,11 @@ export interface NavigationDrawerProps {
   selection: GraphSelection;
   onActivateNode: (id: string) => void;
   onActivateEdge: (id: string) => void;
+  onActivateConnectionNode: (id: string) => void;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  onBack: () => void;
+  onForward: () => void;
   onClear: () => void;
   onClose: () => void;
 }
@@ -146,6 +151,11 @@ export default function NavigationDrawer(
           variant="drawer"
           onActivateNode={props.onActivateNode}
           onActivateEdge={props.onActivateEdge}
+          onActivateConnectionNode={props.onActivateConnectionNode}
+          canGoBack={props.canGoBack}
+          canGoForward={props.canGoForward}
+          onBack={props.onBack}
+          onForward={props.onForward}
           onClear={props.onClear}
         />
       </div>

@@ -34,4 +34,15 @@ span#shapeBadge {
     background: transparent;
     color: var(--ink-soft);
   }
+
+  &[data-kind="participant"] {
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+  }
+
+  &[data-kind="actor"] {
+    border: 1px solid var(--line-strong);
+    background: var(--wash);
+    color: var(--ink);
+  }
 }

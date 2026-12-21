@@ -18,6 +18,16 @@ figure#sequence {
       stroke-width: 1.5;
     }
 
+    & > defs > marker > path#arrowSolidAccent {
+      fill: var(--accent);
+    }
+
+    & > defs > marker > path#arrowOpenAccent {
+      fill: none;
+      stroke: var(--accent);
+      stroke-width: 1.5;
+    }
+
     /* Rect bands paint behind everything; nesting is handled by the layout. */
     & > g#rects > rect#rectBand {
       fill: var(--wash);
@@ -117,7 +127,30 @@ figure#sequence {
         }
       }
 
+      /* Wide transparent hit stroke; non-scaling so zoom never thins it. */
+      & > path#messageHit {
+        fill: none;
+        stroke: transparent;
+        stroke-width: 12;
+        pointer-events: stroke;
+        vector-effect: non-scaling-stroke;
+      }
+
+      &:hover:not(.messageSelected) > path#messageLine {
+        stroke: var(--ink);
+      }
+
+      &.messageSelected > path#messageLine {
+        stroke: var(--accent);
+        stroke-width: 2;
+      }
+
       & > text#messageLabel {
+        /*
+         * The label text is part of the owning message's hit target; the
+         * figure's pointer-events: none still clears the rest.
+         */
+        pointer-events: auto;
         fill: var(--ink);
         font-family: var(--font-body);
         font-size: 12px;
@@ -190,6 +223,9 @@ figure#sequence {
     }
 
     & > g#participants > g#participant {
+      /* Only the participant header is a hit target; the rest stays inert. */
+      pointer-events: auto;
+
       & > rect#participantUnderlay {
         fill: var(--bg);
       }
@@ -198,6 +234,15 @@ figure#sequence {
         fill: var(--surface-strong);
         stroke: var(--ink-soft);
         stroke-width: 1.5;
+      }
+
+      &:hover:not(.participantSelected) > rect#participantBox {
+        stroke: var(--ink);
+      }
+
+      &.participantSelected > rect#participantBox {
+        stroke: var(--accent);
+        stroke-width: 2;
       }
 
       & > g#actorGlyph {
@@ -217,5 +262,11 @@ figure#sequence {
         font-weight: 500;
       }
     }
+  }
+}
+
+@media (pointer: coarse) {
+  figure#sequence > svg#svg > g#messages > g#message > path#messageHit {
+    stroke-width: 24;
   }
 }

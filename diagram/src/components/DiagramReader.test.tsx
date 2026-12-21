@@ -1,5 +1,6 @@
 import { captureArtifact, expectNoDiagnostics } from "@solidjs/diagnostics";
 import { cleanup, fireEvent, render, within } from "@solidjs/testing-library";
+import type { JSX } from "@solidjs/web";
 import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { DiagramSourceView } from "../server/diagramSource";
@@ -14,9 +15,13 @@ import {
   flowSelectionBox,
 } from "../lib/navigation/boxes";
 import { centeredScroll } from "../lib/navigation/center";
-import type { GraphBox } from "../lib/navigation/types";
+import type {
+  GraphBox,
+  GraphSelection,
+} from "../lib/navigation/types";
 import { route } from "../routes/(gui)/d/[slug]";
 import DiagramReader from "./DiagramReader";
+import { useGraphSelection } from "./useGraphSelection";
 
 const mocks = vi.hoisted(() => ({
   getDiagramSource: vi.fn(),
@@ -1314,6 +1319,13 @@ describe("DiagramReader navigation panel", () => {
     return viewport;
   }
 
+  function historyControl(
+    result: ReturnType<typeof render>,
+    name: "Back" | "Forward",
+  ): HTMLElement {
+    return within(asideOf(result)).getByRole("button", { name });
+  }
+
   function clickOn(
     result: ReturnType<typeof render>,
     target: Element,
@@ -1341,6 +1353,279 @@ describe("DiagramReader navigation panel", () => {
     });
     flush();
   }
+
+  function separatorOf(result: ReturnType<typeof render>): HTMLElement {
+    return result.getByRole("separator", {
+      name: "Resize navigation panel",
+    });
+  }
+
+  function stageWidthOf(separator: HTMLElement): string {
+    const stage: Element | null = separator.parentElement;
+    if (!(stage instanceof HTMLElement)) {
+      return "";
+    }
+    return stage.style.getPropertyValue("--navigation-panel-width");
+  }
+
+  test("resize separator has the design bounds and the default stage width", async () => {
+    const result: ReturnType<typeof render> = renderedReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+
+    const separator: HTMLElement = separatorOf(result);
+    expect(separator).toHaveAttribute("aria-orientation", "vertical");
+    expect(separator).toHaveAttribute("aria-valuemin", "240");
+    expect(separator).toHaveAttribute("aria-valuemax", "480");
+    expect(separator).toHaveAttribute("aria-valuenow", "280");
+    expect(separator).toHaveAttribute("tabindex", "0");
+    expect(stageWidthOf(separator)).toBe("280px");
+  });
+
+  test("resize separator keyboard steps update the width and the stage", async () => {
+    const result: ReturnType<typeof render> = renderedReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    const separator: HTMLElement = separatorOf(result);
+
+    fireEvent.keyDown(separator, { key: "ArrowLeft" });
+    flush();
+    expect(separator).toHaveAttribute("aria-valuenow", "296");
+    expect(stageWidthOf(separator)).toBe("296px");
+
+    fireEvent.keyDown(separator, { key: "ArrowRight" });
+    flush();
+    expect(separator).toHaveAttribute("aria-valuenow", "280");
+
+    fireEvent.keyDown(separator, { key: "ArrowLeft", shiftKey: true });
+    flush();
+    expect(separator).toHaveAttribute("aria-valuenow", "328");
+
+    fireEvent.keyDown(separator, { key: "Home" });
+    flush();
+    expect(separator).toHaveAttribute("aria-valuenow", "240");
+    expect(stageWidthOf(separator)).toBe("240px");
+
+    fireEvent.keyDown(separator, { key: "End" });
+    flush();
+    expect(separator).toHaveAttribute("aria-valuenow", "480");
+    expect(stageWidthOf(separator)).toBe("480px");
+  });
+
+  test("resize separator pointer drag widens, narrows, clamps, and ends", async () => {
+    const result: ReturnType<typeof render> = renderedReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    const separator: HTMLElement = separatorOf(result);
+
+    fireEvent.pointerDown(separator, { pointerId: 1, clientX: 500, button: 0 });
+    fireEvent.pointerMove(separator, { pointerId: 1, clientX: 400 });
+    flush();
+    expect(separator).toHaveAttribute("aria-valuenow", "380");
+    expect(stageWidthOf(separator)).toBe("380px");
+    expect(document.body.style.userSelect).toBe("none");
+
+    fireEvent.pointerMove(separator, { pointerId: 1, clientX: 1000 });
+    flush();
+    expect(separator).toHaveAttribute("aria-valuenow", "240");
+
+    fireEvent.pointerMove(separator, { pointerId: 1, clientX: 0 });
+    flush();
+    expect(separator).toHaveAttribute("aria-valuenow", "480");
+
+    fireEvent.pointerUp(separator, { pointerId: 1, clientX: 0 });
+    flush();
+    expect(document.body.style.userSelect).toBe("");
+
+    fireEvent.pointerMove(separator, { pointerId: 1, clientX: 300 });
+    flush();
+    expect(separator).toHaveAttribute("aria-valuenow", "480");
+
+    fireEvent.keyDown(separator, { key: "Home" });
+    flush();
+    fireEvent.pointerDown(separator, { pointerId: 2, clientX: 500, button: 0 });
+    fireEvent.pointerMove(separator, { pointerId: 2, clientX: 450 });
+    flush();
+    expect(separator).toHaveAttribute("aria-valuenow", "290");
+
+    fireEvent.pointerCancel(separator, { pointerId: 2, clientX: 450 });
+    flush();
+    expect(document.body.style.userSelect).toBe("");
+    fireEvent.pointerMove(separator, { pointerId: 2, clientX: 300 });
+    flush();
+    expect(separator).toHaveAttribute("aria-valuenow", "290");
+  });
+
+  test("the aside width survives the source view toggle", async () => {
+    const result: ReturnType<typeof render> = renderedReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    const separator: HTMLElement = separatorOf(result);
+    fireEvent.keyDown(separator, { key: "ArrowLeft" });
+    flush();
+    expect(separator).toHaveAttribute("aria-valuenow", "296");
+
+    fireEvent.click(result.getByRole("button", { name: "Show source" }));
+    flush();
+    expect(
+      result.queryByRole("separator", { name: "Resize navigation panel" }),
+    ).toBeNull();
+
+    fireEvent.click(result.getAllByRole("button", { name: "Hide source" })[0]);
+    flush();
+    const restored: HTMLElement = separatorOf(result);
+    expect(restored).toHaveAttribute("aria-valuenow", "296");
+    expect(stageWidthOf(restored)).toBe("296px");
+  });
+
+  test("a new slug resets the aside width", async () => {
+    const [slug, setSlug] = createSignal<string>(SLUG);
+    queueSource({ status: "ok", slug: SLUG, source: VALID_SOURCE });
+    queueSource({ status: "ok", slug: STATE_SLUG, source: STATE_SOURCE });
+    const result: ReturnType<typeof render> = render(() => (
+      <DiagramReader slug={slug()} />
+    ));
+    flush();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    fireEvent.keyDown(separatorOf(result), { key: "ArrowLeft" });
+    flush();
+    expect(separatorOf(result)).toHaveAttribute("aria-valuenow", "296");
+
+    setSlug(STATE_SLUG);
+    flush();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: STATE_TITLE })).toBeInTheDocument(),
+    );
+    expect(separatorOf(result)).toHaveAttribute("aria-valuenow", "280");
+    expect(stageWidthOf(separatorOf(result))).toBe("280px");
+  });
+
+  test("the drawer renders no second resize separator", async () => {
+    const result: ReturnType<typeof render> = renderedReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    fireEvent.click(result.getByRole("button", { name: "Show navigation" }));
+    flush();
+    const dialog: HTMLElement = result.getByRole("dialog", {
+      name: "Navigation",
+    });
+    expect(within(dialog).queryByRole("separator")).toBeNull();
+    expect(
+      result.getAllByRole("separator", { name: "Resize navigation panel" }),
+    ).toHaveLength(1);
+  });
+
+  test("opening the source view ends an in-flight resize drag", async () => {
+    const result: ReturnType<typeof render> = renderedReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    const separator: HTMLElement = separatorOf(result);
+    fireEvent.pointerDown(separator, { pointerId: 7, clientX: 500, button: 0 });
+    flush();
+    expect(document.body.style.userSelect).toBe("none");
+
+    fireEvent.click(result.getByRole("button", { name: "Show source" }));
+    flush();
+    expect(document.body.style.userSelect).toBe("");
+  });
+
+  test("clicking a flowchart edge label selects its edge", async () => {
+    queueSource({
+      status: "ok",
+      slug: SLUG,
+      source: "flowchart TB\n  A[Start] -->|Go| B[Done]\n",
+    });
+    const result: ReturnType<typeof render> = renderReader(SLUG);
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    const label: Element = result.container.querySelector(
+      "[data-edge-id] text",
+    ) as Element;
+    expect(label.textContent).toContain("Go");
+
+    clickOn(result, label);
+
+    expect(
+      result.container.querySelector('[data-edge-id][data-selected="true"]'),
+    ).not.toBeNull();
+    expect(within(asideOf(result)).getByText("Preview")).toBeInTheDocument();
+    expect(within(asideOf(result)).getByText("Endpoints")).toBeInTheDocument();
+  });
+
+  test("dragging beyond slop from an edge label does not select it", async () => {
+    queueSource({
+      status: "ok",
+      slug: SLUG,
+      source: "flowchart TB\n  A[Start] -->|Go| B[Done]\n",
+    });
+    const result: ReturnType<typeof render> = renderReader(SLUG);
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    const label: Element = result.container.querySelector(
+      "[data-edge-id] text",
+    ) as Element;
+
+    clickOn(result, label, { dx: 24, dy: 0 });
+
+    expect(
+      result.container.querySelector('[data-edge-id][data-selected="true"]'),
+    ).toBeNull();
+    expect(within(asideOf(result)).queryByText("Preview")).toBeNull();
+  });
+
+  test("clicking the blank canvas clears an edge selection", async () => {
+    const result: ReturnType<typeof render> = renderedReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    clickOn(result, result.container.querySelector("[data-edge-id]") as Element);
+    expect(within(asideOf(result)).getByText("Endpoints")).toBeInTheDocument();
+
+    clickOn(
+      result,
+      result.getByRole("img", { name: CATALOG_TITLE }),
+    );
+
+    expect(within(asideOf(result)).queryByText("Endpoints")).toBeNull();
+    expect(
+      within(asideOf(result)).getByText(
+        "Select a node or edge to preview it here.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  test("clicking a sequence message label selects its message", async () => {
+    const result: ReturnType<typeof render> = renderedSequenceReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: SEQ_TITLE })).toBeInTheDocument(),
+    );
+    const label: Element | null = result.container.querySelector(
+      "[data-edge-id] text",
+    );
+    if (label === null) {
+      throw new Error("Expected a sequence message label");
+    }
+    expect(label.textContent).toContain("GET /");
+
+    clickOn(result, label, {
+      canvasLabel: `Sequence diagram canvas for ${SEQ_TITLE}`,
+    });
+
+    expect(
+      result.container.querySelector('[data-edge-id][data-selected="true"]'),
+    ).not.toBeNull();
+    expect(within(asideOf(result)).getByText("Endpoints")).toBeInTheDocument();
+  });
 
   test("renders the Navigation panel for flowchart, state, ER, and architecture readers", async () => {
     const flow: ReturnType<typeof render> = renderedReader();
@@ -1390,7 +1675,7 @@ describe("DiagramReader navigation panel", () => {
     ).toBeInTheDocument();
   });
 
-  test("has no Navigation panel or toggle for the sequence reader", async () => {
+  test("renders the Navigation panel for the sequence reader and selects participant and message", async () => {
     const sequence: ReturnType<typeof render> = renderedSequenceReader();
     await vi.waitFor(() =>
       expect(
@@ -1398,11 +1683,43 @@ describe("DiagramReader navigation panel", () => {
       ).toBeInTheDocument(),
     );
     expect(
-      sequence.queryByRole("button", { name: /navigation/i }),
-    ).toBeNull();
+      within(asideOf(sequence)).getByText(
+        "Select a participant or message to preview it here.",
+      ),
+    ).toBeInTheDocument();
     expect(
-      sequence.queryByRole("complementary", { name: "Navigation" }),
-    ).toBeNull();
+      sequence.getByRole("button", { name: "Show navigation" }),
+    ).toBeInTheDocument();
+
+    const canvasLabel: string = `Sequence diagram canvas for ${SEQ_TITLE}`;
+    const participant: Element = sequence.container.querySelector(
+      '[data-node-id="Server"]',
+    ) as Element;
+    clickOn(sequence, participant, { canvasLabel });
+    expect(participant.getAttribute("data-selected")).toBe("true");
+    const previewCard: HTMLElement | null | undefined = within(asideOf(sequence))
+      .getByText("Preview")
+      .closest("section")
+      ?.querySelector<HTMLElement>("div");
+    if (previewCard === null || previewCard === undefined) {
+      throw new Error("Expected a preview card");
+    }
+    expect(within(previewCard).getByText("Participant")).toBeInTheDocument();
+    expect(
+      within(asideOf(sequence)).getAllByText("Outgoing").length,
+    ).toBeGreaterThan(0);
+
+    const message: Element = sequence.container.querySelector(
+      '[data-edge-id="m0"]',
+    ) as Element;
+    clickOn(sequence, message, { canvasLabel });
+    expect(message.getAttribute("data-selected")).toBe("true");
+    expect(
+      within(asideOf(sequence)).getByText("Endpoints"),
+    ).toBeInTheDocument();
+    expect(
+      within(asideOf(sequence)).getByRole("button", { name: "From Browser" }),
+    ).toBeInTheDocument();
   });
 
   test("clicking a node selects it without scrolling the canvas", async () => {
@@ -1550,6 +1867,360 @@ describe("DiagramReader navigation panel", () => {
     expect(
       result.container
         .querySelector('[data-node-id="B"]')
+        ?.getAttribute("data-selected"),
+    ).toBe("true");
+  });
+
+  const HISTORY_SOURCE: string = [
+    "flowchart TB",
+    "  A[Alpha] --> B[Beta]",
+    "  B --> C[Gamma]",
+    "  C --> D[Delta]",
+    "  A --> A",
+  ].join("\n");
+
+  function historyLayout(): FlowLayout {
+    const parsed = parseMermaidFlowchart(HISTORY_SOURCE);
+    if (parsed.document === null) {
+      throw new Error("Expected a parsed flowchart");
+    }
+    return layoutFlowchart(parsed.document, DEFAULT_FLOW_METRICS);
+  }
+
+  function renderedHistoryReader(): ReturnType<typeof render> {
+    queueSource({ status: "ok", slug: SLUG, source: HISTORY_SOURCE });
+    return renderReader(SLUG);
+  }
+
+  function selectAlpha(result: ReturnType<typeof render>): void {
+    clickOn(
+      result,
+      result.container.querySelector('[data-node-id="A"]') as Element,
+    );
+  }
+
+  /** Select A, then follow its connection row to B, so Back has one entry. */
+  function buildHistory(result: ReturnType<typeof render>): void {
+    selectAlpha(result);
+    fireEvent.click(
+      within(asideOf(result)).getByRole("button", { name: /^Outgoing, Beta/ }),
+    );
+    flush();
+  }
+
+  test("Back and Forward restore connection history and centre the target", async () => {
+    const result: ReturnType<typeof render> = renderedHistoryReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    const viewport: HTMLElement = viewportOf(result);
+    stubViewport(viewport, 300, 100, 2000, 1000);
+    const layout: FlowLayout = historyLayout();
+
+    selectAlpha(result);
+    expect(historyControl(result, "Back")).toBeDisabled();
+    expect(historyControl(result, "Forward")).toBeDisabled();
+
+    fireEvent.click(
+      within(asideOf(result)).getByRole("button", { name: /^Outgoing, Beta/ }),
+    );
+    flush();
+    expect(historyControl(result, "Back")).toBeEnabled();
+    expect(historyControl(result, "Forward")).toBeDisabled();
+
+    fireEvent.click(historyControl(result, "Back"));
+    flush();
+    expect(
+      result.container
+        .querySelector('[data-node-id="A"]')
+        ?.getAttribute("data-selected"),
+    ).toBe("true");
+    expect(historyControl(result, "Forward")).toBeEnabled();
+    const alphaBox: GraphBox | null = flowSelectionBox(layout, {
+      kind: "node",
+      id: "A",
+    });
+    if (alphaBox === null) {
+      throw new Error("Expected a box for node A");
+    }
+    const expectedAlpha = centeredScroll(alphaBox, 1, viewport);
+    expect(viewport.scrollLeft).toBeCloseTo(expectedAlpha.left, 6);
+    expect(viewport.scrollTop).toBeCloseTo(expectedAlpha.top, 6);
+
+    fireEvent.click(historyControl(result, "Forward"));
+    flush();
+    expect(
+      result.container
+        .querySelector('[data-node-id="B"]')
+        ?.getAttribute("data-selected"),
+    ).toBe("true");
+    const betaBox: GraphBox | null = flowSelectionBox(layout, {
+      kind: "node",
+      id: "B",
+    });
+    if (betaBox === null) {
+      throw new Error("Expected a box for node B");
+    }
+    const expectedBeta = centeredScroll(betaBox, 1, viewport);
+    expect(viewport.scrollLeft).toBeCloseTo(expectedBeta.left, 6);
+    expect(viewport.scrollTop).toBeCloseTo(expectedBeta.top, 6);
+  });
+
+  test("canvas, outline, Escape, endpoint, and clear selections reset both stacks", async () => {
+    const result: ReturnType<typeof render> = renderedHistoryReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    const expectReset = (): void => {
+      expect(historyControl(result, "Back")).toBeDisabled();
+      expect(historyControl(result, "Forward")).toBeDisabled();
+    };
+
+    buildHistory(result);
+    expect(historyControl(result, "Back")).toBeEnabled();
+    fireEvent.click(within(asideOf(result)).getByRole("button", { name: "Alpha" }));
+    flush();
+    expectReset();
+
+    buildHistory(result);
+    clickOn(
+      result,
+      result.container.querySelector('[data-node-id="B"]') as Element,
+    );
+    flush();
+    expectReset();
+
+    buildHistory(result);
+    fireEvent.keyDown(viewportOf(result), { key: "Escape" });
+    flush();
+    expectReset();
+
+    buildHistory(result);
+    fireEvent.click(
+      within(asideOf(result)).getByRole("button", { name: "Back to overview" }),
+    );
+    flush();
+    expectReset();
+
+    clickOn(result, result.container.querySelector("[data-edge-id]") as Element);
+    flush();
+    fireEvent.click(within(asideOf(result)).getByRole("button", { name: "To Beta" }));
+    flush();
+    expectReset();
+  });
+
+  test("a self-relation connection row adds no history entry", async () => {
+    const result: ReturnType<typeof render> = renderedHistoryReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    selectAlpha(result);
+    fireEvent.click(
+      within(asideOf(result)).getByRole("button", {
+        name: /^Self-loop, Alpha/,
+      }),
+    );
+    flush();
+    expect(historyControl(result, "Back")).toBeDisabled();
+    expect(historyControl(result, "Forward")).toBeDisabled();
+    expect(
+      result.container
+        .querySelector('[data-node-id="A"]')
+        ?.getAttribute("data-selected"),
+    ).toBe("true");
+  });
+
+  test("multi-level Back and Forward walk the connection history", async () => {
+    const result: ReturnType<typeof render> = renderedHistoryReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    const selected = (id: string): boolean =>
+      result.container
+        .querySelector(`[data-node-id="${id}"]`)
+        ?.getAttribute("data-selected") === "true";
+
+    selectAlpha(result);
+    fireEvent.click(
+      within(asideOf(result)).getByRole("button", { name: /^Outgoing, Beta/ }),
+    );
+    flush();
+    fireEvent.click(
+      within(asideOf(result)).getByRole("button", { name: /^Outgoing, Gamma/ }),
+    );
+    flush();
+    expect(selected("C")).toBe(true);
+
+    fireEvent.click(historyControl(result, "Back"));
+    flush();
+    expect(selected("B")).toBe(true);
+    expect(historyControl(result, "Forward")).toBeEnabled();
+
+    fireEvent.click(historyControl(result, "Back"));
+    flush();
+    expect(selected("A")).toBe(true);
+
+    fireEvent.click(historyControl(result, "Forward"));
+    flush();
+    expect(selected("B")).toBe(true);
+    fireEvent.click(historyControl(result, "Forward"));
+    flush();
+    expect(selected("C")).toBe(true);
+    expect(historyControl(result, "Forward")).toBeDisabled();
+  });
+
+  test("a new Connections selection clears Forward and pushes the current selection", async () => {
+    const result: ReturnType<typeof render> = renderedHistoryReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    buildHistory(result);
+    fireEvent.click(historyControl(result, "Back"));
+    flush();
+    expect(historyControl(result, "Forward")).toBeEnabled();
+
+    fireEvent.click(
+      within(asideOf(result)).getByRole("button", { name: /^Outgoing, Beta/ }),
+    );
+    flush();
+    expect(historyControl(result, "Forward")).toBeDisabled();
+    expect(historyControl(result, "Back")).toBeEnabled();
+
+    fireEvent.click(historyControl(result, "Back"));
+    flush();
+    expect(
+      result.container
+        .querySelector('[data-node-id="A"]')
+        ?.getAttribute("data-selected"),
+    ).toBe("true");
+  });
+
+  function SelectionHarness(props: {
+    readonly invalidIds: readonly string[];
+  }): JSX.Element {
+    const api = useGraphSelection({
+      viewport: () => undefined,
+      zoom: () => 1,
+      boxOf: () => null,
+      isValid: (candidate: GraphSelection): boolean =>
+        candidate.kind === "none" || !props.invalidIds.includes(candidate.id),
+    });
+    const active = (): string => {
+      const current: GraphSelection = api.activeSelection();
+      return current.kind === "none" ? "none" : current.id;
+    };
+    return (
+      <div>
+        <output data-testid="active">{active()}</output>
+        <output data-testid="back">{api.canGoBack() ? "yes" : "no"}</output>
+        <output data-testid="forward">
+          {api.canGoForward() ? "yes" : "no"}
+        </output>
+        <button type="button" onClick={() => api.selectNode("A")}>
+          select A
+        </button>
+        <button type="button" onClick={() => api.followConnectionNode("B")}>
+          follow B
+        </button>
+        <button type="button" onClick={() => api.followConnectionNode("C")}>
+          follow C
+        </button>
+        <button type="button" onClick={() => api.goBack()}>
+          history back
+        </button>
+        <button type="button" onClick={() => api.goForward()}>
+          history forward
+        </button>
+      </div>
+    );
+  }
+
+  test("a stale invalid selection never enters history or enables Forward", () => {
+    const [invalidIds, setInvalidIds] = createSignal<readonly string[]>([]);
+    const result: ReturnType<typeof render> = render(() => (
+      <SelectionHarness invalidIds={invalidIds()} />
+    ));
+    flush();
+    const click = (name: string): void => {
+      fireEvent.click(result.getByRole("button", { name }));
+      flush();
+    };
+
+    click("select A");
+    click("follow B");
+    expect(result.getByTestId("back")).toHaveTextContent("yes");
+
+    setInvalidIds(["B"]);
+    flush();
+    expect(result.getByTestId("active")).toHaveTextContent("none");
+
+    click("history back");
+    expect(result.getByTestId("active")).toHaveTextContent("A");
+    expect(result.getByTestId("forward")).toHaveTextContent("no");
+
+    click("follow C");
+    click("history back");
+    expect(result.getByTestId("forward")).toHaveTextContent("yes");
+
+    setInvalidIds(["A"]);
+    flush();
+    click("history forward");
+    expect(result.getByTestId("back")).toHaveTextContent("no");
+    expect(result.getByTestId("forward")).toHaveTextContent("no");
+  });
+
+  test("the source view preserves history", async () => {
+    const result: ReturnType<typeof render> = renderedHistoryReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    buildHistory(result);
+    fireEvent.click(historyControl(result, "Back"));
+    flush();
+    expect(historyControl(result, "Forward")).toBeEnabled();
+
+    fireEvent.click(result.getByRole("button", { name: "Show source" }));
+    flush();
+    fireEvent.click(result.getAllByRole("button", { name: "Hide source" })[0]);
+    flush();
+
+    expect(historyControl(result, "Forward")).toBeEnabled();
+    fireEvent.click(historyControl(result, "Forward"));
+    flush();
+    expect(
+      result.container
+        .querySelector('[data-node-id="B"]')
+        ?.getAttribute("data-selected"),
+    ).toBe("true");
+  });
+
+  test("the drawer shows the same history controls and state as the aside", async () => {
+    const result: ReturnType<typeof render> = renderedHistoryReader();
+    await vi.waitFor(() =>
+      expect(result.getByRole("img", { name: CATALOG_TITLE })).toBeInTheDocument(),
+    );
+    const aside: HTMLElement = asideOf(result);
+    buildHistory(result);
+
+    fireEvent.click(result.getByRole("button", { name: "Show navigation" }));
+    flush();
+    const dialog: HTMLElement = result.getByRole("dialog", {
+      name: "Navigation",
+    });
+    const drawerBack: HTMLElement = within(dialog).getByRole("button", {
+      name: "Back",
+    });
+    expect(drawerBack).toBeEnabled();
+    expect(within(aside).getByRole("button", { name: "Back" })).toBeEnabled();
+
+    fireEvent.click(drawerBack);
+    flush();
+    expect(
+      within(aside).getByRole("button", { name: "Forward" }),
+    ).toBeEnabled();
+    expect(
+      result.container
+        .querySelector('[data-node-id="A"]')
         ?.getAttribute("data-selected"),
     ).toBe("true");
   });
@@ -1733,6 +2404,13 @@ describe("DiagramReader navigation panel", () => {
     expect(
       within(asideOf(result)).getByText("Preview"),
     ).toBeInTheDocument();
+    fireEvent.click(
+      within(asideOf(result)).getByRole("button", { name: /^Outgoing, Done/ }),
+    );
+    flush();
+    expect(
+      within(asideOf(result)).getByRole("button", { name: "Back" }),
+    ).toBeEnabled();
 
     setSlug(STATE_SLUG);
     flush();
@@ -1745,6 +2423,12 @@ describe("DiagramReader navigation panel", () => {
       ),
     ).toBeInTheDocument();
     expect(within(asideOf(result)).queryByText("Preview")).toBeNull();
+    expect(
+      within(asideOf(result)).getByRole("button", { name: "Back" }),
+    ).toBeDisabled();
+    expect(
+      within(asideOf(result)).getByRole("button", { name: "Forward" }),
+    ).toBeDisabled();
   });
 
   test("selecting from the panel produces no reactive diagnostics", async () => {

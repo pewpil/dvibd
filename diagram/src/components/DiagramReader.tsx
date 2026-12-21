@@ -63,11 +63,13 @@ import {
   architectureSelectionBox,
   erSelectionBox,
   flowSelectionBox,
+  sequenceSelectionBox,
   stateSelectionBox,
 } from "../lib/navigation/boxes";
 import { fromArchitectureDocument } from "../lib/navigation/architecture";
 import { fromErDocument } from "../lib/navigation/er";
 import { fromFlowDocument } from "../lib/navigation/flow";
+import { fromSequenceDocument } from "../lib/navigation/sequence";
 import { fromStateDocument } from "../lib/navigation/state";
 import {
   type GraphBox,
@@ -91,6 +93,10 @@ import SourceView, { SOURCE_REGION_ID } from "./SourceView";
 import StatePanel from "./StatePanel";
 import StateView from "./StateView";
 import { useGraphSelection } from "./useGraphSelection";
+import {
+  MIN_ASIDE_WIDTH,
+  useResizableAside,
+} from "./useResizableAside";
 import style from "../styles/components/DiagramReader.module.css";
 
 export interface DiagramReaderProps {
@@ -270,7 +276,8 @@ function parseGraph(entry: DiagramEntry, source: string): GraphRender | null {
       const title: string = result.document.title ?? entry.title;
       /*
        * No Empty copy is designed for a valid sequence with no participants or
-       * rows, so it renders its minimum canvas instead of inventing a panel.
+       * rows, so it renders its minimum canvas; the Navigation panel still
+       * lists whatever the model contains.
        */
       return {
         title,
@@ -278,10 +285,16 @@ function parseGraph(entry: DiagramEntry, source: string): GraphRender | null {
         height: layout.height,
         canvasNoun: "Sequence diagram",
         emptyState: null,
-        navigation: null,
-        boxOf: (): GraphBox | null => null,
-        renderContent: (): JSX.Element => (
-          <SequenceView layout={layout} title={title} slug={entry.slug} />
+        navigation: fromSequenceDocument(result.document),
+        boxOf: (selection: GraphSelection): GraphBox | null =>
+          sequenceSelectionBox(layout, selection),
+        renderContent: (selection: () => GraphSelection): JSX.Element => (
+          <SequenceView
+            layout={layout}
+            title={title}
+            slug={entry.slug}
+            selection={selection()}
+          />
         ),
       };
     }
@@ -552,9 +565,14 @@ function MermaidGraphReader(props: MermaidGraphReaderProps): JSX.Element {
 
   const {
     activeSelection,
+    canGoBack,
+    canGoForward,
     selectNode,
     selectEdge,
     clear,
+    followConnectionNode,
+    goBack,
+    goForward,
     centerOn,
   } = useGraphSelection({
     viewport: () => viewport,
@@ -563,21 +581,40 @@ function MermaidGraphReader(props: MermaidGraphReaderProps): JSX.Element {
     isValid: isValidSelection,
   });
 
-  // A new diagram starts with no selection and a closed drawer.
+  const {
+    stageRef: navigationStageRef,
+    releaseStage: releaseNavigationStage,
+    width: navigationWidth,
+    maxWidth: navigationMaxWidth,
+    resizing: navigationResizing,
+    onPointerDown: handleSeparatorPointerDown,
+    onPointerMove: handleSeparatorPointerMove,
+    onPointerUp: handleSeparatorPointerUp,
+    onPointerCancel: handleSeparatorPointerCancel,
+    onLostPointerCapture: handleSeparatorLostPointerCapture,
+    onKeyDown: handleSeparatorKeyDown,
+    reset: resetNavigationWidth,
+  } = useResizableAside();
+
+  // A new diagram starts with no selection, a closed drawer, and the default
+  // aside width.
   createEffect(
     () => props.entry.slug,
     (): void => {
       clear();
       setNavigationOpen(false);
+      resetNavigationWidth();
     },
   );
 
-  // The drawer is not part of the source surface.
+  // The drawer and the aside are not part of the source surface: the stage
+  // unmounts, so release its observer and end any resize drag.
   createEffect(
     () => sourceOpen(),
     (open: boolean): void => {
       if (open) {
         setNavigationOpen(false);
+        releaseNavigationStage();
       }
     },
   );
@@ -691,6 +728,30 @@ function MermaidGraphReader(props: MermaidGraphReaderProps): JSX.Element {
     centerOn(boxOf({ kind: "edge", id }));
   };
 
+  /**
+   * Connections-list activation is the one history-stacking source: select the
+   * neighbour, then centre it.
+   */
+  const activateConnectionNode = (id: string): void => {
+    followConnectionNode(id);
+    centerOn(boxOf({ kind: "node", id }));
+  };
+
+  const restoreSelection = (restored: GraphSelection | null): void => {
+    if (restored === null) {
+      return;
+    }
+    centerOn(boxOf(restored));
+  };
+
+  const handleBack = (): void => {
+    restoreSelection(goBack());
+  };
+
+  const handleForward = (): void => {
+    restoreSelection(goForward());
+  };
+
   const closeNavigation = (): void => {
     setNavigationOpen(false);
     navigationToggle?.focus();
@@ -742,7 +803,13 @@ function MermaidGraphReader(props: MermaidGraphReaderProps): JSX.Element {
         </Match>
         <Match when={graph()}>
           {(current) => (
-            <div id={style.graphStage}>
+            <div
+              id={style.graphStage}
+              ref={navigationStageRef}
+              style={{
+                "--navigation-panel-width": `${navigationWidth()}px`,
+              }}
+            >
               <Switch>
                 <Match when={current().emptyState}>
                   {(copy) => (
@@ -780,6 +847,25 @@ function MermaidGraphReader(props: MermaidGraphReaderProps): JSX.Element {
                 </Match>
               </Switch>
               <Show when={navigation()}>
+                <div
+                  id={style.asideResizeHandle}
+                  class={{ [style.resizing]: navigationResizing() }}
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label="Resize navigation panel"
+                  aria-valuemin={MIN_ASIDE_WIDTH}
+                  aria-valuemax={navigationMaxWidth()}
+                  aria-valuenow={Math.round(navigationWidth())}
+                  tabindex="0"
+                  onPointerDown={handleSeparatorPointerDown}
+                  onPointerMove={handleSeparatorPointerMove}
+                  onPointerUp={handleSeparatorPointerUp}
+                  onPointerCancel={handleSeparatorPointerCancel}
+                  onLostPointerCapture={handleSeparatorLostPointerCapture}
+                  onKeyDown={handleSeparatorKeyDown}
+                />
+              </Show>
+              <Show when={navigation()}>
                 {(model) => (
                   <GraphNavigation
                     model={model()}
@@ -788,6 +874,11 @@ function MermaidGraphReader(props: MermaidGraphReaderProps): JSX.Element {
                     variant="aside"
                     onActivateNode={activateNode}
                     onActivateEdge={activateEdge}
+                    onActivateConnectionNode={activateConnectionNode}
+                    canGoBack={canGoBack()}
+                    canGoForward={canGoForward()}
+                    onBack={handleBack}
+                    onForward={handleForward}
                     onClear={clear}
                   />
                 )}
@@ -815,6 +906,11 @@ function MermaidGraphReader(props: MermaidGraphReaderProps): JSX.Element {
             selection={activeSelection()}
             onActivateNode={activateNode}
             onActivateEdge={activateEdge}
+            onActivateConnectionNode={activateConnectionNode}
+            canGoBack={canGoBack()}
+            canGoForward={canGoForward()}
+            onBack={handleBack}
+            onForward={handleForward}
             onClear={clear}
             onClose={closeNavigation}
           />

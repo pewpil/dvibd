@@ -10,6 +10,7 @@ import type {
   SequencePositionedNote,
   SequencePositionedParticipant,
 } from "../lib/sequence/types";
+import type { GraphSelection } from "../lib/navigation/types";
 import style from "../styles/components/SequenceView.module.css";
 
 export interface SequenceViewProps {
@@ -19,6 +20,22 @@ export interface SequenceViewProps {
   /** Stable per-diagram key for marker ids. */
   slug: string;
   metrics?: SequenceMetrics;
+  /** Shared Navigation selection; participants are nodes, messages edges. */
+  selection?: GraphSelection;
+}
+
+function nodeSelected(
+  selection: GraphSelection | undefined,
+  id: string,
+): boolean {
+  return selection !== undefined && selection.kind === "node" && selection.id === id;
+}
+
+function edgeSelected(
+  selection: GraphSelection | undefined,
+  id: string,
+): boolean {
+  return selection !== undefined && selection.kind === "edge" && selection.id === id;
 }
 
 /** Screen-space inset of the pinned participant row, in CSS pixels. */
@@ -239,9 +256,15 @@ function describe(layout: SequenceLayout): string {
 function ParticipantHeader(props: {
   participant: SequencePositionedParticipant;
   metrics: SequenceMetrics;
+  selected: boolean;
 }): JSX.Element {
   return (
-    <g id={style.participant}>
+    <g
+      id={style.participant}
+      data-node-id={props.participant.id}
+      data-selected={props.selected ? "true" : undefined}
+      class={{ [style.participantSelected]: props.selected }}
+    >
       {/* Opaque backing: messages and notes scrolling behind must not show through. */}
       <rect
         id={style.participantUnderlay}
@@ -296,11 +319,29 @@ function ParticipantHeader(props: {
 function MessageRow(props: {
   message: SequencePositionedMessage;
   metrics: SequenceMetrics;
+  selected: boolean;
   solidMarker: string;
   openMarker: string;
+  accentSolidMarker: string;
+  accentOpenMarker: string;
 }): JSX.Element {
+  const marker = (): string | undefined => {
+    if (!props.message.arrow) {
+      return undefined;
+    }
+    if (props.message.line === "dashed") {
+      return `url(#${props.selected ? props.accentOpenMarker : props.openMarker})`;
+    }
+    return `url(#${props.selected ? props.accentSolidMarker : props.solidMarker})`;
+  };
+
   return (
-    <g id={style.message}>
+    <g
+      id={style.message}
+      data-edge-id={props.message.id}
+      data-selected={props.selected ? "true" : undefined}
+      class={{ [style.messageSelected]: props.selected }}
+    >
       <path
         id={style.messageLine}
         class={{
@@ -308,12 +349,10 @@ function MessageRow(props: {
           [style.messageSelf]: props.message.self,
         }}
         d={props.message.path}
-        marker-end={
-          props.message.arrow
-            ? `url(#${props.message.line === "dashed" ? props.openMarker : props.solidMarker})`
-            : undefined
-        }
+        marker-end={marker()}
       />
+      {/* Wide transparent hit stroke; the visible line keeps its weight. */}
+      <path id={style.messageHit} d={props.message.path} />
       <text id={style.messageLabel} text-anchor={props.message.labelAnchor}>
         <For each={props.message.lines}>
           {(line, index) => (
@@ -593,6 +632,8 @@ export default function SequenceView(props: SequenceViewProps): JSX.Element {
     props.metrics ?? DEFAULT_SEQUENCE_METRICS;
   const solidMarker = (): string => `seq-arrow-solid-${props.slug}`;
   const openMarker = (): string => `seq-arrow-open-${props.slug}`;
+  const accentSolidMarker = (): string => `seq-arrow-solid-accent-${props.slug}`;
+  const accentOpenMarker = (): string => `seq-arrow-open-accent-${props.slug}`;
   const titleId = (): string => `seq-title-${props.slug}`;
   const descriptionId = (): string => `seq-desc-${props.slug}`;
 
@@ -747,6 +788,30 @@ export default function SequenceView(props: SequenceViewProps): JSX.Element {
           >
             <path id={style.arrowOpen} d="M0,0 L8,3 L0,6" />
           </marker>
+          <marker
+            id={accentSolidMarker()}
+            viewBox="0 0 8 6"
+            refX="8"
+            refY="3"
+            markerWidth={metrics().arrowLength}
+            markerHeight={metrics().arrowWidth}
+            markerUnits="userSpaceOnUse"
+            orient="auto"
+          >
+            <path id={style.arrowSolidAccent} d="M0,0 L8,3 L0,6 Z" />
+          </marker>
+          <marker
+            id={accentOpenMarker()}
+            viewBox="0 0 8 6"
+            refX="8"
+            refY="3"
+            markerWidth={metrics().arrowLength}
+            markerHeight={metrics().arrowWidth}
+            markerUnits="userSpaceOnUse"
+            orient="auto"
+          >
+            <path id={style.arrowOpenAccent} d="M0,0 L8,3 L0,6" />
+          </marker>
         </defs>
         <g id={style.rects} aria-hidden="true">
           <For each={props.layout.rects}>
@@ -807,8 +872,11 @@ export default function SequenceView(props: SequenceViewProps): JSX.Element {
               <MessageRow
                 message={message}
                 metrics={metrics()}
+                selected={edgeSelected(props.selection, message.id)}
                 solidMarker={solidMarker()}
                 openMarker={openMarker()}
+                accentSolidMarker={accentSolidMarker()}
+                accentOpenMarker={accentOpenMarker()}
               />
             )}
           </For>
@@ -844,6 +912,7 @@ export default function SequenceView(props: SequenceViewProps): JSX.Element {
               <ParticipantHeader
                 participant={participant}
                 metrics={metrics()}
+                selected={nodeSelected(props.selection, participant.id)}
               />
             )}
           </For>

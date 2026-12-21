@@ -22,10 +22,20 @@ import { layoutState } from "../state/layout";
 import type { StateLayout } from "../state/layout";
 import { parseMermaidState } from "../state/parse-mermaid";
 import type { StateDocument } from "../state/types";
+import { layoutSequence } from "../sequence/layout";
+import { DEFAULT_SEQUENCE_METRICS } from "../sequence/metrics";
+import { parseMermaidSequence } from "../sequence/parse-mermaid";
+import type {
+  SequenceDocument,
+  SequenceLayout,
+  SequencePositionedMessage,
+  SequencePositionedParticipant,
+} from "../sequence/types";
 import {
   architectureSelectionBox,
   erSelectionBox,
   flowSelectionBox,
+  sequenceSelectionBox,
   stateSelectionBox,
   unionBoxes,
 } from "./boxes";
@@ -33,6 +43,7 @@ import { centeredScroll } from "./center";
 import { fromArchitectureDocument } from "./architecture";
 import { fromErDocument } from "./er";
 import { fromFlowDocument } from "./flow";
+import { fromSequenceDocument } from "./sequence";
 import { fromStateDocument, markerNodeId, stateNodeId } from "./state";
 import {
   cardinalityLabel,
@@ -92,7 +103,7 @@ const ER_SOURCE: string = [
   "    String authorId FK",
   "    String parentId FK",
   "  }",
-  '  User ||--o{ Post : "Post.authorId"',
+  '  User ||--o{ Post : "Post.authorId (PostAuthor)"',
   '  Post |o--o{ Post : "Post.parentId"',
 ].join("\n");
 
@@ -121,6 +132,37 @@ function architectureDocument(): ArchitectureDocument {
     throw new Error("Expected a parsed architecture diagram");
   }
   return result.document;
+}
+
+const SEQUENCE_SOURCE: string = [
+  "sequenceDiagram",
+  "  autonumber",
+  "  actor User",
+  "  participant API as Interface<br/>gateway",
+  "  participant DB",
+  "  User->>API: request",
+  "  API-->>DB: read",
+  "  DB->>DB: retry",
+  "  API->>User:",
+  "  Note over User,DB: handled",
+  "  alt cached",
+  "    API-->>User: hit",
+  "  end",
+  "  rect rgb(1,2,3)",
+  "    User->>API: next",
+  "  end",
+].join("\n");
+
+function sequenceDocument(): SequenceDocument {
+  const result = parseMermaidSequence(SEQUENCE_SOURCE);
+  if (result.document === null) {
+    throw new Error("Expected a parsed sequence diagram");
+  }
+  return result.document;
+}
+
+function sequenceLayout(): SequenceLayout {
+  return layoutSequence(sequenceDocument(), DEFAULT_SEQUENCE_METRICS);
 }
 
 describe("graph view adapters", () => {
@@ -175,6 +217,9 @@ describe("graph view adapters", () => {
     expect(author.fieldTo).toBe("Post.authorId");
     expect(author.cardinalityFrom).toBe("exactly-one");
     expect(author.cardinalityTo).toBe("zero-or-more");
+    // Navigation names the alias B; the field chain stays A's Entity.field.
+    expect(author.label).toBe("PostAuthor");
+    expect(model.edges[1].label).toBe("Post.parentId");
     expect(model.copy.nodeSection).toBe("Tables");
     expect(model.copy.edgeSection).toBe("Relationships");
   });
@@ -204,6 +249,51 @@ describe("graph view adapters", () => {
     expect(first.line).toBe("solid");
     expect(first.arrow).toBe(false);
     expect(model.edges.some((edge) => edge.arrow)).toBe(true);
+  });
+
+  test("maps sequence participants, actors, and messages and excludes annotations", () => {
+    const model = fromSequenceDocument(sequenceDocument());
+    expect(model.kind).toBe("sequence");
+    expect(model.nodes).toHaveLength(3);
+    const user = model.nodes.find((node) => node.id === "User");
+    const api = model.nodes.find((node) => node.id === "API");
+    expect(user?.kind).toBe("actor");
+    expect(user?.labelLines).toEqual(["User"]);
+    expect(api?.kind).toBe("participant");
+    expect(api?.labelLines).toEqual(["Interface", "gateway"]);
+    expect(model.groups.size).toBe(0);
+
+    // Messages are edges; notes, block frames/dividers, and rects are not.
+    expect(model.edges.map((edge) => edge.id)).toEqual([
+      "m0",
+      "m1",
+      "m2",
+      "m3",
+      "m4",
+      "m5",
+    ]);
+    const self = model.edges.find((edge) => edge.id === "m2");
+    expect(self?.from).toBe("DB");
+    expect(self?.to).toBe("DB");
+    expect(self?.line).toBe("solid");
+    const dashed = model.edges.find((edge) => edge.id === "m1");
+    expect(dashed?.line).toBe("dashed");
+    expect(dashed?.arrow).toBe(true);
+    // A blank message label stays absent instead of an empty chip.
+    expect(model.edges.find((edge) => edge.id === "m3")?.label).toBeUndefined();
+    expect(model.edges.some((edge) => edge.label === "handled")).toBe(false);
+
+    expect(model.copy.hint).toBe(
+      "Select a participant or message to preview it here.",
+    );
+    expect(model.copy.nodeSection).toBe("Participants");
+    expect(model.copy.edgeSection).toBe("Messages");
+    expect(model.copy.emptyTitle).toBe("Nothing to navigate");
+    expect(model.copy.emptyBody).toBe(
+      "This diagram has no participants or messages.",
+    );
+    expect(model.copy.entityNoun).toBe("participant");
+    expect(model.copy.connectionNoun).toBe("message");
   });
 });
 
@@ -388,6 +478,70 @@ describe("selection boxes and centring", () => {
     });
     expect(edgeBox).not.toBeNull();
     expect(edgeBox?.width).toBeGreaterThan(0);
+  });
+
+  test("boxes sequence participant headers and message paths with labels and badges", () => {
+    const layout: SequenceLayout = sequenceLayout();
+    const participant: SequencePositionedParticipant = layout.participants[0];
+    expect(
+      sequenceSelectionBox(layout, { kind: "node", id: participant.id }),
+    ).toEqual({
+      x: participant.x - participant.width / 2,
+      y: participant.y,
+      width: participant.width,
+      height: participant.height,
+    });
+
+    const message: SequencePositionedMessage | undefined = layout.messages.find(
+      (candidate: SequencePositionedMessage): boolean =>
+        !candidate.self && candidate.labelWidth > 0 && candidate.badge !== null,
+    );
+    if (message === undefined) {
+      throw new Error("Expected a labelled, numbered non-self message");
+    }
+    const box = sequenceSelectionBox(layout, { kind: "edge", id: message.id });
+    expect(box).not.toBeNull();
+    if (box === null) {
+      return;
+    }
+    const labelLeft: number =
+      message.labelAnchor === "middle"
+        ? message.labelX - message.labelWidth / 2
+        : message.labelX;
+    expect(box.x).toBeLessThanOrEqual(Math.min(message.x1, message.x2));
+    expect(box.x).toBeLessThanOrEqual(labelLeft);
+    expect(box.x).toBeLessThanOrEqual(message.badge?.x ?? 0);
+    expect(box.x + box.width).toBeGreaterThanOrEqual(
+      Math.max(message.x1, message.x2),
+    );
+    expect(box.x + box.width).toBeGreaterThanOrEqual(labelLeft + message.labelWidth);
+    expect(box.x + box.width).toBeGreaterThanOrEqual(
+      (message.badge?.x ?? 0) + (message.badge?.size ?? 0),
+    );
+
+    const self: SequencePositionedMessage | undefined = layout.messages.find(
+      (candidate: SequencePositionedMessage): boolean => candidate.self,
+    );
+    if (self === undefined) {
+      throw new Error("Expected a self message");
+    }
+    const selfBox = sequenceSelectionBox(layout, { kind: "edge", id: self.id });
+    expect(selfBox).not.toBeNull();
+    expect(selfBox?.x).toBeLessThanOrEqual(self.x1);
+    expect(selfBox?.y).toBeLessThanOrEqual(self.y);
+    expect((selfBox?.x ?? 0) + (selfBox?.width ?? 0)).toBeGreaterThanOrEqual(
+      self.x1 + DEFAULT_SEQUENCE_METRICS.selfLoopWidth,
+    );
+    expect((selfBox?.y ?? 0) + (selfBox?.height ?? 0)).toBeGreaterThanOrEqual(
+      self.y + DEFAULT_SEQUENCE_METRICS.selfLoopHeight,
+    );
+
+    expect(
+      sequenceSelectionBox(layout, { kind: "node", id: "missing" }),
+    ).toBeNull();
+    expect(
+      sequenceSelectionBox(layout, { kind: "edge", id: "missing" }),
+    ).toBeNull();
   });
 
   test("clamps the centred scroll to the scrollable room", () => {

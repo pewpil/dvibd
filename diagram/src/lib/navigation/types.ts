@@ -22,7 +22,9 @@ export type GraphNodeKind =
   | "fork-join"
   | "table"
   | "service"
-  | "junction";
+  | "junction"
+  | "participant"
+  | "actor";
 
 export type GraphLineStyle = "solid" | "dashed";
 
@@ -68,7 +70,12 @@ export type GraphSelection =
 export const NO_SELECTION: GraphSelection = { kind: "none" };
 
 /** Which renderer family an adapted model came from. */
-export type GraphKind = "flow" | "state" | "er" | "architecture";
+export type GraphKind =
+  | "flow"
+  | "state"
+  | "er"
+  | "architecture"
+  | "sequence";
 
 /** Copy the panel renders verbatim, supplied by each adapter. */
 export interface NavigationCopy {
@@ -77,14 +84,15 @@ export interface NavigationCopy {
   readonly edgeSection: string;
   readonly emptyTitle: string;
   readonly emptyBody: string;
-  /** "node", "state", or "entity" for the empty-connections sentence. */
-  readonly entityNoun: "node" | "state" | "entity";
-  /** "edge", "transition", or "relationship" for the same sentence. */
+  /** "node", "state", "entity", or "participant" for the empty-connections sentence. */
+  readonly entityNoun: "node" | "state" | "entity" | "participant";
+  /** "edge", "transition", "relationship", "connection", or "message" for the same sentence. */
   readonly connectionNoun:
     | "edge"
     | "transition"
     | "relationship"
-    | "connection";
+    | "connection"
+    | "message";
   /** Overrides the composed empty-connections sentence when it reads badly. */
   readonly noConnectionsBody?: string;
 }
@@ -236,6 +244,10 @@ export function shapeLabel(kind: GraphNodeKind): string {
       return "Service";
     case "junction":
       return "Junction";
+    case "participant":
+      return "Participant";
+    case "actor":
+      return "Actor";
   }
 }
 

@@ -12,6 +12,7 @@ import GraphNavigation from "./GraphNavigation";
 import { fromArchitectureDocument } from "../lib/navigation/architecture";
 import { fromErDocument } from "../lib/navigation/er";
 import { fromFlowDocument } from "../lib/navigation/flow";
+import { fromSequenceDocument } from "../lib/navigation/sequence";
 import { fromStateDocument } from "../lib/navigation/state";
 import type {
   GraphSelection,
@@ -21,32 +22,83 @@ import { parseMermaidArchitecture } from "../lib/architecture/parse-mermaid";
 import { parseMermaidEr } from "../lib/er/parse-mermaid";
 import type { ErDocument } from "../lib/er/types";
 import type { FlowDocument } from "../lib/flowchart/types";
+import { parseMermaidSequence } from "../lib/sequence/parse-mermaid";
 import { parseMermaidState } from "../lib/state/parse-mermaid";
 import style from "../styles/components/GraphNavigation.module.css";
+
+interface PanelOptions {
+  readonly idPrefix?: string;
+  readonly canGoBack?: () => boolean;
+  readonly canGoForward?: () => boolean;
+  readonly onBack?: () => void;
+  readonly onForward?: () => void;
+}
 
 interface Harness {
   readonly result: ReturnType<typeof render>;
   readonly selection: Accessor<GraphSelection>;
   readonly setSelection: Setter<GraphSelection>;
+  readonly nodeActivations: string[];
+  readonly edgeActivations: string[];
+  readonly connectionActivations: string[];
+  readonly backCalls: string[];
+  readonly forwardCalls: string[];
 }
 
-function renderPanel(model: GraphViewModel, idPrefix: string = "nav-test"): Harness {
+function renderPanel(
+  model: GraphViewModel,
+  options: PanelOptions = {},
+): Harness {
   const [selection, setSelection] = createSignal<GraphSelection>({
     kind: "none",
   });
+  const nodeActivations: string[] = [];
+  const edgeActivations: string[] = [];
+  const connectionActivations: string[] = [];
+  const backCalls: string[] = [];
+  const forwardCalls: string[] = [];
   const result: ReturnType<typeof render> = render(() => (
     <GraphNavigation
       model={model}
       selection={selection()}
-      idPrefix={idPrefix}
+      idPrefix={options.idPrefix ?? "nav-test"}
       variant="aside"
-      onActivateNode={(id: string) => setSelection({ kind: "node", id })}
-      onActivateEdge={(id: string) => setSelection({ kind: "edge", id })}
+      onActivateNode={(id: string) => {
+        nodeActivations.push(id);
+        setSelection({ kind: "node", id });
+      }}
+      onActivateEdge={(id: string) => {
+        edgeActivations.push(id);
+        setSelection({ kind: "edge", id });
+      }}
+      onActivateConnectionNode={(id: string) => {
+        connectionActivations.push(id);
+        setSelection({ kind: "node", id });
+      }}
+      canGoBack={options.canGoBack?.() ?? false}
+      canGoForward={options.canGoForward?.() ?? false}
+      onBack={() => {
+        backCalls.push("back");
+        options.onBack?.();
+      }}
+      onForward={() => {
+        forwardCalls.push("forward");
+        options.onForward?.();
+      }}
       onClear={() => setSelection({ kind: "none" })}
     />
   ));
   flush();
-  return { result, selection, setSelection };
+  return {
+    result,
+    selection,
+    setSelection,
+    nodeActivations,
+    edgeActivations,
+    connectionActivations,
+    backCalls,
+    forwardCalls,
+  };
 }
 
 const FLOW_DOCUMENT: FlowDocument = {
@@ -133,7 +185,7 @@ const ER_SOURCE: string = [
   "    String authorId FK",
   "    String parentId FK",
   "  }",
-  '  User ||--o{ Post : "Post.authorId"',
+  '  User ||--o{ Post : "Post.authorId (PostAuthor)"',
   '  Post |o--o{ Post : "Post.parentId"',
 ].join("\n");
 
@@ -177,6 +229,25 @@ function architectureModel(): GraphViewModel {
     throw new Error("Expected a parsed architecture diagram");
   }
   return fromArchitectureDocument(parsed.document);
+}
+
+const SEQUENCE_SOURCE: string = [
+  "sequenceDiagram",
+  "  actor User",
+  "  participant API",
+  "  participant DB",
+  "  User->>API: request",
+  "  API-->>DB: read",
+  "  DB->>DB: retry",
+  "  Note over User,DB: handled",
+].join("\n");
+
+function sequenceModel(): GraphViewModel {
+  const parsed = parseMermaidSequence(SEQUENCE_SOURCE);
+  if (parsed.document === null) {
+    throw new Error("Expected a parsed sequence diagram");
+  }
+  return fromSequenceDocument(parsed.document);
 }
 
 function connectionIds(container: HTMLElement): readonly (string | null)[] {
@@ -738,9 +809,12 @@ describe("GraphNavigation stacked rows", () => {
     ]);
 
     const labelRow: Element = children[0];
-    expect(
-      labelRow.querySelector(`span[id="${style.rowChip}"]`)?.textContent,
-    ).toBe("Post.authorId");
+    const labelText: Element | null = labelRow.querySelector(
+      `span[id="${style.erLabelText}"]`,
+    );
+    // The ER label row shows the alias B as plain text, never a chip.
+    expect(labelText?.textContent).toBe("PostAuthor");
+    expect(labelRow.querySelector(`span[id="${style.rowChip}"]`)).toBeNull();
 
     const fieldRow: Element = children[1];
     expect(
@@ -753,19 +827,36 @@ describe("GraphNavigation stacked rows", () => {
     expect(row.querySelector(`span[id="${style.rowNeighborLabel}"]`)).toBeNull();
   });
 
-  test("shares one label-chip rule between ER and stacked connection rows", () => {
+  test("keeps the label-chip rule for stacked connection rows only", () => {
     const css: string = readFileSync(
       "src/styles/components/GraphNavigation.module.css",
       "utf8",
     );
-    const start: number = css.indexOf("& > span#erLabelRow > span#rowChip,");
+    // The ER label row is plain text now, not part of the chip rule.
+    expect(css).not.toContain("& > span#erLabelRow > span#rowChip");
+    const start: number = css.indexOf(
+      "&.stackedRow > span#rowContent > span#rowChip {",
+    );
     expect(start).toBeGreaterThanOrEqual(0);
     const block: string = css.slice(start, css.indexOf("}", start));
-    expect(block).toContain("&.stackedRow > span#rowContent > span#rowChip");
     expect(block).toContain("border-radius: var(--radius-pill)");
     expect(block).toContain("background: var(--bg)");
     expect(block).toContain("color: var(--ink-soft)");
     expect(block).toContain("overflow-wrap: anywhere");
+  });
+
+  test("falls back to the display label in the ER label row when there is no alias", () => {
+    const { result, setSelection } = renderPanel(erModel());
+    setSelection({ kind: "node", id: "Post" });
+    flush();
+    const row: HTMLElement = result.container.querySelector(
+      '[data-edge-id="r1"]',
+    ) as HTMLElement;
+    const labelText: Element | null = row.querySelector(
+      `span[id="${style.erLabelText}"]`,
+    );
+    expect(labelText?.textContent).toBe("Post.parentId");
+    expect(row.querySelector(`span[id="${style.rowChip}"]`)).toBeNull();
   });
 
   test("marks flow, state, and architecture connection rows as stacked but not ER", () => {
@@ -826,6 +917,134 @@ describe("GraphNavigation stacked rows", () => {
     expect(erFrom.querySelector(`span[id="${style.endpointLabel}"]`)).toHaveTextContent(
       "User.id",
     );
+  });
+});
+
+describe("GraphNavigation history controls", () => {
+  test("renders named Back and Forward controls beside the heading", () => {
+    const { result } = renderPanel(flowModel());
+    const heading: HTMLElement = result.getByRole("heading", {
+      name: "Navigation",
+    });
+    expect(heading).toHaveAttribute("tabindex", "-1");
+    const back: HTMLElement = result.getByRole("button", { name: "Back" });
+    const forward: HTMLElement = result.getByRole("button", { name: "Forward" });
+    expect(back).toBeDisabled();
+    expect(forward).toBeDisabled();
+  });
+
+  test("enables each control from its stack and calls its action", () => {
+    const { result, backCalls, forwardCalls } = renderPanel(flowModel(), {
+      canGoBack: () => true,
+      canGoForward: () => true,
+    });
+    const back: HTMLElement = result.getByRole("button", { name: "Back" });
+    const forward: HTMLElement = result.getByRole("button", { name: "Forward" });
+    expect(back).toBeEnabled();
+    expect(forward).toBeEnabled();
+
+    fireEvent.click(back);
+    fireEvent.click(forward);
+    flush();
+
+    expect(backCalls).toEqual(["back"]);
+    expect(forwardCalls).toEqual(["forward"]);
+  });
+
+  test("keeps focus on the pressed control while it stays enabled", () => {
+    const { result } = renderPanel(flowModel(), { canGoBack: () => true });
+    const back: HTMLElement = result.getByRole("button", { name: "Back" });
+    back.focus();
+    fireEvent.click(back);
+    flush();
+    expect(document.activeElement).toBe(back);
+  });
+
+  test("moves focus to the heading when the pressed control becomes disabled", () => {
+    const [canGoBack, setCanGoBack] = createSignal<boolean>(true);
+    const { result } = renderPanel(flowModel(), {
+      canGoBack: () => canGoBack(),
+      onBack: () => setCanGoBack(false),
+    });
+    const back: HTMLElement = result.getByRole("button", { name: "Back" });
+    back.focus();
+    fireEvent.click(back);
+    flush();
+    expect(back).toBeDisabled();
+    expect(document.activeElement).toBe(
+      result.getByRole("heading", { name: "Navigation" }),
+    );
+  });
+});
+
+describe("GraphNavigation activation sources", () => {
+  test("connection rows use the history-stacking callback; outline and endpoints reset", () => {
+    const { result, setSelection, nodeActivations, connectionActivations } =
+      renderPanel(flowModel());
+    setSelection({ kind: "node", id: "A" });
+    flush();
+
+    fireEvent.click(
+      result.container.querySelector('[data-edge-id="e0"]') as HTMLElement,
+    );
+    flush();
+    expect(connectionActivations).toEqual(["B"]);
+    expect(nodeActivations).toEqual([]);
+
+    fireEvent.click(result.getByRole("button", { name: "Start" }));
+    flush();
+    expect(nodeActivations).toEqual(["A"]);
+
+    setSelection({ kind: "edge", id: "e0" });
+    flush();
+    fireEvent.click(result.getByRole("button", { name: "To Decide" }));
+    flush();
+    expect(nodeActivations).toEqual(["A", "B"]);
+    expect(connectionActivations).toEqual(["B"]);
+  });
+});
+
+describe("GraphNavigation sequence specifics", () => {
+  test("outlines participants and messages and previews a participant", () => {
+    const { result, setSelection } = renderPanel(sequenceModel());
+    expect(result.getByText("Participants")).toBeInTheDocument();
+    expect(result.getByText("Messages")).toBeInTheDocument();
+
+    setSelection({ kind: "node", id: "API" });
+    flush();
+    const card: HTMLElement = previewCardOf(result.container);
+    expect(within(card).getByText("Participant")).toBeInTheDocument();
+    expect(card.querySelector('[data-kind="participant"]')).not.toBeNull();
+    expect(within(card).getByText("2 messages")).toBeInTheDocument();
+    expect(connectionIds(result.container)).toEqual(["m1", "m0"]);
+    expect(result.getByText("Outgoing")).toBeInTheDocument();
+    expect(result.getByText("Incoming")).toBeInTheDocument();
+
+    setSelection({ kind: "node", id: "User" });
+    flush();
+    expect(within(previewCardOf(result.container)).getByText("Actor")).toBeInTheDocument();
+    expect(
+      previewCardOf(result.container).querySelector('[data-kind="actor"]'),
+    ).not.toBeNull();
+    expect(
+      within(previewCardOf(result.container)).getByText("1 message"),
+    ).toBeInTheDocument();
+
+    setSelection({ kind: "edge", id: "m1" });
+    flush();
+    expect(result.getByRole("button", { name: "From API" })).toBeInTheDocument();
+    expect(result.getByRole("button", { name: "To DB" })).toBeInTheDocument();
+  });
+
+  test("self messages appear once as a self-loop connection row", () => {
+    const { result, setSelection } = renderPanel(sequenceModel());
+    setSelection({ kind: "node", id: "DB" });
+    flush();
+    expect(connectionIds(result.container)).toEqual(["m1", "m2"]);
+    expect(result.getByText("Self-loop")).toBeInTheDocument();
+    expect(
+      result.container.querySelectorAll('[data-edge-id="m2"]'),
+    ).toHaveLength(1);
   });
 });
 

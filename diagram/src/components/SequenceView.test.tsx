@@ -1,6 +1,7 @@
 import { captureArtifact, expectNoDiagnostics } from "@solidjs/diagnostics";
 import { cleanup, fireEvent, render } from "@solidjs/testing-library";
-import { flush } from "solid-js";
+import { readFileSync } from "node:fs";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import SequenceView, {
   stickyAltStack,
@@ -17,7 +18,9 @@ import type {
   SequencePositionedBlock,
   SequencePositionedDivider,
   SequencePositionedMessage,
+  SequencePositionedParticipant,
 } from "../lib/sequence/types";
+import type { GraphSelection } from "../lib/navigation/types";
 import style from "../styles/components/SequenceView.module.css";
 
 const SOURCE: string = [
@@ -111,6 +114,7 @@ interface ViewportOptions {
   readonly scrollTop?: number;
   readonly scale?: number;
   readonly viewportHeight?: number;
+  readonly selection?: GraphSelection;
 }
 
 interface ViewportRender {
@@ -129,7 +133,12 @@ function renderInViewport(
 ): ViewportRender {
   const result: ReturnType<typeof render> = render(() => (
     <div data-diagram-viewport="true">
-      <SequenceView layout={layout} title="Sticky sequence" slug="sticky" />
+      <SequenceView
+        layout={layout}
+        title="Sticky sequence"
+        slug="sticky"
+        selection={options.selection}
+      />
     </div>
   ));
   flush();
@@ -362,10 +371,14 @@ describe("SequenceView", () => {
     expect(firstMarkers).toEqual([
       "seq-arrow-solid-alpha",
       "seq-arrow-open-alpha",
+      "seq-arrow-solid-accent-alpha",
+      "seq-arrow-open-accent-alpha",
     ]);
     expect(secondMarkers).toEqual([
       "seq-arrow-solid-beta",
       "seq-arrow-open-beta",
+      "seq-arrow-solid-accent-beta",
+      "seq-arrow-open-accent-beta",
     ]);
     expect(firstSvg.querySelector("title")?.id).toBe("seq-title-alpha");
     expect(secondSvg.querySelector("title")?.id).toBe("seq-title-beta");
@@ -405,6 +418,149 @@ describe("SequenceView", () => {
     expect(svg.querySelector("desc")).toHaveTextContent(
       "0 participants, 0 messages",
     );
+  });
+
+  test("marks a selected participant header and keeps sticky clones aria-hidden", () => {
+    const layout: SequenceLayout = layoutOf(STICKY_SOURCE);
+    const participant: SequencePositionedParticipant = layout.participants[0];
+    const { result } = renderInViewport(layout, {
+      scrollTop: 200,
+      scale: 2,
+      selection: { kind: "node", id: participant.id },
+    });
+
+    const header: Element | null = result.container.querySelector(
+      `g[data-node-id="${participant.id}"]`,
+    );
+    expect(header).not.toBeNull();
+    expect(header?.getAttribute("data-selected")).toBe("true");
+    expect(header?.classList.contains(style.participantSelected)).toBe(true);
+    // The selected group is the translated header group itself.
+    expect(
+      result.container
+        .querySelector(`g[id="${style.participants}"]`)
+        ?.getAttribute("transform"),
+    ).toBe("translate(0 56)");
+    expect(
+      result.container
+        .querySelector(`g[id="${style.stickyAlts}"]`)
+        ?.getAttribute("aria-hidden"),
+    ).toBe("true");
+  });
+
+  test("marks a selected message with a hit path and an accent arrowhead", () => {
+    const layout: SequenceLayout = layoutOf(SOURCE);
+    const message: SequencePositionedMessage | undefined = layout.messages.find(
+      (candidate: SequencePositionedMessage): boolean =>
+        candidate.arrow && !candidate.self,
+    );
+    if (message === undefined) {
+      throw new Error("Expected an arrowed non-self message");
+    }
+    const { container } = render(() => (
+      <SequenceView
+        layout={layout}
+        title="Selected sequence"
+        slug="selected"
+        selection={{ kind: "edge", id: message.id }}
+      />
+    ));
+    const group: Element | null = container.querySelector(
+      `g[data-edge-id="${message.id}"]`,
+    );
+    expect(group).not.toBeNull();
+    expect(group?.getAttribute("data-selected")).toBe("true");
+    expect(group?.classList.contains(style.messageSelected)).toBe(true);
+
+    const hit: Element | null | undefined = group?.querySelector(
+      `path[id="${style.messageHit}"]`,
+    );
+    expect(hit?.getAttribute("d")).toBe(message.path);
+    const line: Element | null | undefined = group?.querySelector(
+      `path[id="${style.messageLine}"]`,
+    );
+    const marker: string = line?.getAttribute("marker-end") ?? "";
+    expect(marker).toContain("accent");
+    expect(marker).toContain(message.line === "dashed" ? "open" : "solid");
+
+    // Nothing in the SVG becomes focusable.
+    const svg: SVGSVGElement = svgOf(container);
+    expect(svg.querySelectorAll("[tabindex]")).toHaveLength(0);
+  });
+
+  test("makes each message label part of its message hit target", () => {
+    const layout: SequenceLayout = layoutOf(SOURCE);
+    const { container } = render(() => (
+      <SequenceView layout={layout} title="Label sequence" slug="labels" />
+    ));
+    const svg: SVGSVGElement = svgOf(container);
+    const groups: readonly SVGGElement[] = Array.from(
+      svg.querySelectorAll<SVGGElement>(`g[id="${style.message}"]`),
+    );
+    expect(groups.length).toBeGreaterThan(0);
+
+    for (const group of groups) {
+      expect(group.getAttribute("data-edge-id")).not.toBeNull();
+      const label: Element | null = group.querySelector(
+        `text[id="${style.messageLabel}"]`,
+      );
+      expect(label).not.toBeNull();
+      expect(label?.closest("[data-edge-id]")).toBe(group);
+    }
+  });
+
+  test("keeps the non-scaling hit target and accent selection in the CSS contract", () => {
+    const css: string = readFileSync(
+      "src/styles/components/SequenceView.module.css",
+      "utf8",
+    );
+    expect(css).toMatch(
+      /& > path#messageHit \{[\s\S]*?stroke-width: 12;[\s\S]*?pointer-events: stroke;[\s\S]*?vector-effect: non-scaling-stroke;/,
+    );
+    expect(css).toMatch(
+      /@media \(pointer: coarse\) \{[\s\S]*?path#messageHit \{[\s\S]*?stroke-width: 24;/,
+    );
+    expect(css).toMatch(
+      /&\.messageSelected > path#messageLine \{[\s\S]*?stroke: var\(--accent\);[\s\S]*?stroke-width: 2;/,
+    );
+    expect(css).toMatch(
+      /&:hover:not\(\.messageSelected\) > path#messageLine \{[\s\S]*?stroke: var\(--ink\);/,
+    );
+    expect(css).toMatch(
+      /&\.participantSelected > rect#participantBox \{[\s\S]*?stroke: var\(--accent\);[\s\S]*?stroke-width: 2;/,
+    );
+    expect(css).toMatch(
+      /& > g#messages > g#message \{[\s\S]*?& > text#messageLabel \{[\s\S]*?pointer-events: auto;/,
+    );
+  });
+
+  test("selection changes render without reactive diagnostics", async () => {
+    const { artifact } = await captureArtifact(
+      (): void => {
+        const layout: SequenceLayout = layoutOf(SOURCE);
+        const [selection, setSelection] = createSignal<GraphSelection>({
+          kind: "none",
+        });
+        render(() => (
+          <SequenceView
+            layout={layout}
+            title="Selection sequence"
+            slug="selection"
+            selection={selection()}
+          />
+        ));
+        setSelection({ kind: "node", id: layout.participants[0].id });
+        flush();
+        const message: SequencePositionedMessage | undefined = layout.messages[0];
+        if (message !== undefined) {
+          setSelection({ kind: "edge", id: message.id });
+          flush();
+        }
+      },
+      { scenario: "sequence-selection", attribution: false },
+    );
+
+    expectNoDiagnostics(artifact);
   });
 
   test("renders without reactive diagnostics", async () => {

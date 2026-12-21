@@ -28,6 +28,12 @@ import type {
   ArchitecturePositionedJunction,
   ArchitecturePositionedService,
 } from "../architecture/types";
+import { DEFAULT_SEQUENCE_METRICS } from "../sequence/metrics";
+import type {
+  SequenceLayout,
+  SequencePositionedMessage,
+  SequencePositionedParticipant,
+} from "../sequence/types";
 import type { GraphBox, GraphSelection } from "./types";
 import { markerNodeId, stateNodeId } from "./state";
 
@@ -193,6 +199,78 @@ export function architectureSelectionBox(
         candidate.id === selection.id,
     );
     return edge === undefined ? null : unionBoxes(edge.points.map(pointBox));
+  }
+  return null;
+}
+
+/**
+ * Bounding box of a sequence participant header or message selection
+ * (§19.10). A participant box is its header; a message box unions the path
+ * geometry, the label text box, and the number badge when present. A self
+ * message's loop size comes from DEFAULT_SEQUENCE_METRICS because the layout
+ * does not repeat it on the positioned message.
+ */
+export function sequenceSelectionBox(
+  layout: SequenceLayout,
+  selection: GraphSelection,
+): GraphBox | null {
+  if (selection.kind === "node") {
+    const participant: SequencePositionedParticipant | undefined =
+      layout.participants.find(
+        (candidate: SequencePositionedParticipant): boolean =>
+          candidate.id === selection.id,
+      );
+    return participant === undefined
+      ? null
+      : rectBox(
+          participant.x - participant.width / 2,
+          participant.y,
+          participant.width,
+          participant.height,
+        );
+  }
+  if (selection.kind === "edge") {
+    const message: SequencePositionedMessage | undefined =
+      layout.messages.find(
+        (candidate: SequencePositionedMessage): boolean =>
+          candidate.id === selection.id,
+      );
+    if (message === undefined) {
+      return null;
+    }
+    const path: GraphBox = message.self
+      ? rectBox(
+          message.x1,
+          message.y,
+          DEFAULT_SEQUENCE_METRICS.selfLoopWidth,
+          DEFAULT_SEQUENCE_METRICS.selfLoopHeight,
+        )
+      : rectBox(
+          Math.min(message.x1, message.x2),
+          message.y,
+          Math.abs(message.x2 - message.x1),
+          0,
+        );
+    const label: GraphBox = rectBox(
+      message.labelAnchor === "middle"
+        ? message.labelX - message.labelWidth / 2
+        : message.labelX,
+      message.labelY,
+      message.labelWidth,
+      message.labelHeight,
+    );
+    const boxes: GraphBox[] = [path, label];
+    if (message.badge !== null) {
+      boxes.push(
+        rectBox(
+          message.badge.x,
+          message.badge.y,
+          message.badge.size,
+          message.badge.size,
+        ),
+      );
+    }
+    return unionBoxes(boxes);
   }
   return null;
 }
