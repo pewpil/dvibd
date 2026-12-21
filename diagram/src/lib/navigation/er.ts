@@ -45,7 +45,11 @@ export function fromErDocument(document: ErDocument): GraphViewModel {
       id: relationship.id,
       from: relationship.from.entityId,
       to: relationship.to.entityId,
-      label: relationship.label ?? undefined,
+      // B from a source `A (B)` label names the relationship in navigation;
+      // fall back to A when there is no alias (§19.3, §19.8).
+      label:
+        relationship.alias ??
+        (relationship.displayLabel === "" ? undefined : relationship.displayLabel),
       line: relationship.lineStyle === "identifying" ? "solid" : "dashed",
       arrow: false,
       cardinalityFrom: relationship.from.cardinality,

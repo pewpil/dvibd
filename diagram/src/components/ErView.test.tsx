@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { captureArtifact, expectNoDiagnostics } from "@solidjs/diagnostics";
 import { cleanup, render } from "@solidjs/testing-library";
-import { flush } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, test } from "vitest";
 import ErView from "./ErView";
 import { layoutEr } from "../lib/er/layout";
@@ -12,6 +12,7 @@ import type {
   ErLayout,
   ErParseResult,
   ErPositionedEntity,
+  ErPositionedRelationship,
 } from "../lib/er/types";
 import type { GraphSelection } from "../lib/navigation/types";
 import style from "../styles/components/ErView.module.css";
@@ -30,6 +31,24 @@ const SOURCE: string = [
   "  }",
   '  User ||--o{ Post : "Post.authorId"',
   '  User |o..o| Post : "optional link"',
+].join("\n");
+
+/** Three relationships: two converge on User.id, the third shares the trunk. */
+const CONVERGING_SOURCE: string = [
+  "erDiagram",
+  "  User {",
+  "    String id PK",
+  "  }",
+  "  Notification {",
+  "    String recipientId FK",
+  "    String actorId FK",
+  "  }",
+  "  Post {",
+  "    String authorId FK",
+  "  }",
+  '  User ||--o{ Notification : "Notification.recipientId"',
+  '  User ||--o{ Notification : "Notification.actorId"',
+  '  User ||--o{ Post : "Post.authorId"',
 ].join("\n");
 
 function documentOf(source: string): ErDocument {
@@ -81,6 +100,21 @@ function layerOf(svg: SVGSVGElement, name: string): SVGGElement {
     throw new Error(`Expected the ${name} layer`);
   }
   return layer;
+}
+
+/** Relationship groups as painted, in DOM order. */
+function relationshipGroups(svg: SVGSVGElement): readonly SVGGElement[] {
+  return Array.from(
+    layerOf(svg, style.relationships).querySelectorAll<SVGGElement>(
+      `g[id="${style.relationshipGroup}"]`,
+    ),
+  );
+}
+
+function paintedEdgeIds(svg: SVGSVGElement): readonly (string | null)[] {
+  return relationshipGroups(svg).map(
+    (group: SVGGElement): string | null => group.getAttribute("data-edge-id"),
+  );
 }
 
 afterEach(() => {
@@ -315,6 +349,68 @@ describe("ErView", () => {
     expect(labels[1].textContent).toContain("optional link");
   });
 
+  test("carries the owning relationship id on each label chip", () => {
+    const layout: ErLayout = layoutOf(SOURCE);
+    const { container } = renderView(layout);
+    const svg: SVGSVGElement = svgOf(container);
+    const labelled: readonly ErPositionedRelationship[] =
+      layout.relationships.filter(
+        (relationship: ErPositionedRelationship): boolean =>
+          relationship.label !== null,
+      );
+    expect(labelled.length).toBeGreaterThan(0);
+
+    for (const relationship of labelled) {
+      const group: SVGGElement | null = svg.querySelector<SVGGElement>(
+        `g[id="${style.relationshipLabel}"][data-edge-id="${relationship.id}"]`,
+      );
+      expect(group).not.toBeNull();
+      const chip: Element | null | undefined = group?.querySelector(
+        `rect[id="${style.labelChip}"]`,
+      );
+      expect(chip?.closest("[data-edge-id]")).toBe(group);
+      const text: Element | null | undefined = group?.querySelector(
+        `text[id="${style.labelText}"]`,
+      );
+      expect(text?.closest("[data-edge-id]")).toBe(group);
+    }
+    expect(
+      svg.querySelectorAll(
+        `g[id="${style.relationshipLabel}"][data-edge-id]`,
+      ),
+    ).toHaveLength(labelled.length);
+  });
+
+  test("keeps label pointer events in the CSS contract", () => {
+    const css: string = readFileSync(
+      "src/styles/components/ErView.module.css",
+      "utf8",
+    );
+    expect(css).toMatch(
+      /& > g#relationshipLabels > g#relationshipLabel \{[\s\S]*?pointer-events: auto;/,
+    );
+  });
+
+  test("renders only A from an A (B) label and describes A", () => {
+    const layout: ErLayout = layoutOf(
+      [
+        "erDiagram",
+        '  User ||--o{ Post : "Post.authorId (PostAuthor)"',
+      ].join("\n"),
+    );
+    const { container } = renderView(layout, "er-ab", "Aliased model");
+    const svg: SVGSVGElement = svgOf(container);
+    const labels: readonly SVGGElement[] = Array.from(
+      svg.querySelectorAll<SVGGElement>(`g[id="${style.relationshipLabel}"]`),
+    );
+    expect(labels).toHaveLength(1);
+    expect(labels[0].textContent).toContain("Post.authorId");
+    expect(labels[0].textContent).not.toContain("PostAuthor");
+    const description: string = svg.querySelector("desc")?.textContent ?? "";
+    expect(description).toContain("Post.authorId");
+    expect(description).not.toContain("PostAuthor");
+  });
+
   test("renders attribute rows without any event handlers", () => {
     const { container } = renderView();
     const svg: SVGSVGElement = svgOf(container);
@@ -388,6 +484,80 @@ describe("ErView", () => {
     ).not.toBeNull();
   });
 
+  test("paints the selected relationship last and keeps the others in source order", () => {
+    const layout: ErLayout = layoutOf(CONVERGING_SOURCE);
+    expect(layout.relationships.length).toBeGreaterThanOrEqual(3);
+    const first: ErPositionedRelationship = layout.relationships[0];
+    const second: ErPositionedRelationship = layout.relationships[1];
+    const third: ErPositionedRelationship = layout.relationships[2];
+    const { container } = renderView(layout, "er-test", "Converging model", {
+      kind: "edge",
+      id: first.id,
+    });
+    const svg: SVGSVGElement = svgOf(container);
+
+    expect(paintedEdgeIds(svg)).toEqual([second.id, third.id, first.id]);
+    const groups: readonly SVGGElement[] = relationshipGroups(svg);
+    const selected: SVGGElement = groups[groups.length - 1];
+    expect(selected.getAttribute("data-edge-id")).toBe(first.id);
+    expect(selected.getAttribute("data-selected")).toBe("true");
+    expect(
+      selected
+        .querySelector(`path[id="${style.relationship}"]`)
+        ?.classList.contains(style.relationshipSelected),
+    ).toBe(true);
+    for (let index: number = 0; index < groups.length - 1; index += 1) {
+      expect(groups[index].getAttribute("data-selected")).toBeNull();
+    }
+  });
+
+  test("paints relationships in source order without an edge selection", () => {
+    const layout: ErLayout = layoutOf(CONVERGING_SOURCE);
+    const sourceOrder: readonly string[] = layout.relationships.map(
+      (relationship: ErPositionedRelationship): string => relationship.id,
+    );
+
+    const none = renderView(layout);
+    expect(paintedEdgeIds(svgOf(none.container))).toEqual(sourceOrder);
+
+    const node = renderView(layout, "er-test", "Converging model", {
+      kind: "node",
+      id: layout.entities[0].id,
+    });
+    expect(paintedEdgeIds(svgOf(node.container))).toEqual(sourceOrder);
+  });
+
+  test("reorders the selected relationship reactively without remounting", () => {
+    const layout: ErLayout = layoutOf(CONVERGING_SOURCE);
+    const first: ErPositionedRelationship = layout.relationships[0];
+    const second: ErPositionedRelationship = layout.relationships[1];
+    const third: ErPositionedRelationship = layout.relationships[2];
+    const [selection, setSelection] = createSignal<GraphSelection>({
+      kind: "edge",
+      id: first.id,
+    });
+    const { container } = render(() => (
+      <ErView
+        layout={layout}
+        title="Converging model"
+        slug="er-test"
+        selection={selection()}
+      />
+    ));
+    const svg: SVGSVGElement = svgOf(container);
+    expect(paintedEdgeIds(svg)).toEqual([second.id, third.id, first.id]);
+    const secondGroup: SVGGElement = relationshipGroups(svg)[0];
+
+    setSelection({ kind: "edge", id: second.id });
+    flush();
+    expect(paintedEdgeIds(svg)).toEqual([first.id, third.id, second.id]);
+    expect(relationshipGroups(svg)[2]).toBe(secondGroup);
+
+    setSelection({ kind: "none" });
+    flush();
+    expect(paintedEdgeIds(svg)).toEqual([first.id, second.id, third.id]);
+  });
+
   test("renders the local shared data model when it is present", () => {
     const layout: ErLayout | null = realLayout();
     if (layout === null) {
@@ -407,7 +577,11 @@ describe("ErView", () => {
     ).toHaveLength(36);
     expect(
       svg.querySelectorAll(`g[id="${style.relationshipLabel}"]`),
-    ).toHaveLength(36);
+    ).toHaveLength(
+      layout.relationships.filter(
+        (relationship): boolean => relationship.label !== null,
+      ).length,
+    );
     expect(
       svg.querySelectorAll(`g[id="${style.keyBadge}"]`).length,
     ).toBeGreaterThan(0);

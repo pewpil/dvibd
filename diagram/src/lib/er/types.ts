@@ -166,6 +166,11 @@ export interface ErMetrics {
   readonly maxLabelWidth: number;
   /** Gap between a marker and the nearest label edge. */
   readonly labelGap: number;
+  /**
+   * Minimum clear gap between a label chip and any non-own edge segment,
+   * card, marker/anchor keep-out, or other label (§17.6).
+   */
+  readonly labelClearance: number;
   /** Reach of a self loop outside its card. */
   readonly selfLoopSize: number;
   /** Extra reach for a second self loop on the same card. */
@@ -332,6 +337,20 @@ export interface ErPositionedRelationship {
   readonly label: ErPositionedLabel | null;
 }
 
+/**
+ * Routing quality of a layout.
+ *
+ * - `exact`: the bounded exact router placed every run. Unrelated
+ *   relationships never share, touch, or bundle; shared runs stay inside the
+ *   bounded shared-anchor convergence trunk; distinct parallel lanes keep
+ *   `laneSpacing`; every label is placed, attached, and clear.
+ * - `degraded`: the document exceeded the exact router's bounded capacity
+ *   (dense graph or the capped large-document channel router). Routes stay
+ *   orthogonal, card-clear, and contained, but unrelated shared runs or
+ *   omitted labels may occur and are signalled by this flag, never silently.
+ */
+export type ErRoutingQuality = "exact" | "degraded";
+
 /** The complete, deterministic layout result. */
 export interface ErLayout {
   readonly width: number;
@@ -341,4 +360,6 @@ export interface ErLayout {
   readonly relationships: readonly ErPositionedRelationship[];
   /** One entry per distinct `(field, role, marker type)` anchor. */
   readonly fieldAnchors: readonly ErFieldAnchor[];
+  /** Whether the exact routing and label guarantees hold (§17.6). */
+  readonly routing: ErRoutingQuality;
 }

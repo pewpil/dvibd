@@ -1,5 +1,5 @@
 import type { JSX } from "@solidjs/web";
-import { For, Show } from "solid-js";
+import { createMemo, For, Show } from "solid-js";
 import type {
   ErKey,
   ErLayout,
@@ -64,6 +64,37 @@ function segmentsPath(segments: readonly ErSegment[]): string {
         `M ${segment.x1} ${segment.y1} L ${segment.x2} ${segment.y2}`,
     )
     .join(" ");
+}
+
+/**
+ * Paint order (§17.16, §19.9): a selected relationship is drawn last in the
+ * relationships layer so its 2px accent stroke and hit path stay above every
+ * other relationship where they converge or share an exit trunk. All other
+ * relationships keep their source order, and no edge selection means plain
+ * source order. Returning the layout array unchanged keeps the DOM stable
+ * when nothing is selected.
+ */
+function paintOrderedRelationships(
+  relationships: readonly ErPositionedRelationship[],
+  selection: GraphSelection | undefined,
+): readonly ErPositionedRelationship[] {
+  if (selection === undefined || selection.kind !== "edge") {
+    return relationships;
+  }
+  const selected: ErPositionedRelationship | undefined = relationships.find(
+    (relationship: ErPositionedRelationship): boolean =>
+      relationship.id === selection.id,
+  );
+  if (selected === undefined) {
+    return relationships;
+  }
+  return [
+    ...relationships.filter(
+      (relationship: ErPositionedRelationship): boolean =>
+        relationship !== selected,
+    ),
+    selected,
+  ];
 }
 
 function KeyBadge(props: {
@@ -303,11 +334,12 @@ function MarkerShape(props: {
 
 function LabelChip(props: {
   label: ErPositionedLabel;
+  edgeId: string;
   metrics: ErMetrics;
   selected: boolean;
 }): JSX.Element {
   return (
-    <g id={style.relationshipLabel}>
+    <g id={style.relationshipLabel} data-edge-id={props.edgeId}>
       <rect
         id={style.labelChip}
         class={{ [style.labelChipSelected]: props.selected }}
@@ -347,6 +379,9 @@ function LabelChip(props: {
 export default function ErView(props: ErViewProps): JSX.Element {
   const titleId = (): string => `er-title-${props.slug}`;
   const descriptionId = (): string => `er-desc-${props.slug}`;
+  const orderedRelationships = createMemo<readonly ErPositionedRelationship[]>(
+    () => paintOrderedRelationships(props.layout.relationships, props.selection),
+  );
 
   return (
     <figure id={style.er}>
@@ -363,7 +398,7 @@ export default function ErView(props: ErViewProps): JSX.Element {
         <title id={titleId()}>{props.title}</title>
         <desc id={descriptionId()}>{describeErLayout(props.layout, props.title)}</desc>
         <g id={style.relationships}>
-          <For each={props.layout.relationships}>
+          <For each={orderedRelationships()}>
             {(relationship) => (
               <RelationshipShape
                 relationship={relationship}
@@ -397,6 +432,7 @@ export default function ErView(props: ErViewProps): JSX.Element {
                 {(label) => (
                   <LabelChip
                     label={label()}
+                    edgeId={relationship.id}
                     metrics={props.metrics ?? DEFAULT_ER_METRICS}
                     selected={relationshipSelected(
                       props.selection,

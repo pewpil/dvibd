@@ -30,13 +30,13 @@ export const DEFAULT_ER_METRICS: ErMetrics = {
   minCardWidth: 240,
   maxCardWidth: 360,
   rowGap: 4,
-  gridGapX: 160,
-  gridGapY: 160,
+  gridGapX: 96,
+  gridGapY: 96,
   channelWidth: 16,
   /** Distance between adjacent routing lanes inside one grid gap. */
-  laneSpacing: 16,
+  laneSpacing: 20,
   /** Minimum distance a routed segment keeps from a card's bounds. */
-  routeClearance: 28,
+  routeClearance: 16,
   parallelOffset: 8,
   fieldAnchorSpacing: 12,
   fieldPortPadding: 6,
@@ -54,9 +54,11 @@ export const DEFAULT_ER_METRICS: ErMetrics = {
   labelPaddingY: 4,
   maxLabelWidth: 180,
   labelGap: 8,
+  /** Minimum clear gap between a label chip and anything it is not attached to. */
+  labelClearance: 8,
   selfLoopSize: 24,
   selfLoopOffset: 8,
-  margin: 96,
+  margin: 32,
   bendPenalty: 24,
   occupancyPenalty: 360,
 };

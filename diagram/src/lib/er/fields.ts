@@ -44,7 +44,48 @@ export interface ErResolvedRelationship {
   readonly from: ErResolvedEndpoint;
   readonly to: ErResolvedEndpoint;
   readonly lineStyle: ErLineStyle;
+  /** Raw source label, kept for callers that need the exact text. */
   readonly label: string | null;
+  /** A from a source `A (B)` label: the text rendered on the canvas. */
+  readonly displayLabel: string;
+  /** B from a source `A (B)` label: navigation alias metadata, or null. */
+  readonly alias: string | null;
+}
+
+/** A source label split into its rendered text A and its alias B. */
+export interface ErLabelSplit {
+  readonly displayLabel: string;
+  readonly alias: string | null;
+}
+
+/**
+ * Split a source relationship label `A (B)` (§17.16).
+ *
+ * The label is trimmed. When it ends with a final top-level parenthetical whose
+ * inside B is non-empty, has no nested parentheses, and A before it is
+ * non-empty, the result is `A` and `B`. Otherwise the whole trimmed label is A
+ * and there is no alias. The canvas renders A only; navigation names B.
+ */
+export function splitErLabel(raw: string | null): ErLabelSplit {
+  const trimmed: string = raw === null ? "" : raw.trim();
+  if (!trimmed.endsWith(")")) {
+    return { displayLabel: trimmed, alias: null };
+  }
+  const open: number = trimmed.lastIndexOf("(");
+  if (open === -1) {
+    return { displayLabel: trimmed, alias: null };
+  }
+  const inside: string = trimmed.slice(open + 1, -1);
+  const before: string = trimmed.slice(0, open).trim();
+  if (
+    before === "" ||
+    inside.trim() === "" ||
+    inside.includes("(") ||
+    inside.includes(")")
+  ) {
+    return { displayLabel: trimmed, alias: null };
+  }
+  return { displayLabel: before, alias: inside.trim() };
 }
 
 /** A field name is an identifier; a leading `Entity.field` is the only syntax. */
@@ -139,6 +180,7 @@ export function resolveErFields(
 
   return document.relationships.map(
     (relationship: ErRelationship): ErResolvedRelationship => {
+      const split: ErLabelSplit = splitErLabel(relationship.label);
       const left: ErEntity | undefined = byId.get(relationship.left);
       const right: ErEntity | undefined = byId.get(relationship.right);
       const leftEntity: ErEntity = left ?? {
@@ -181,6 +223,8 @@ export function resolveErFields(
         to: endpoint("to", rightEntity, rightField, relationship.rightCardinality),
         lineStyle: relationship.lineStyle,
         label: relationship.label,
+        displayLabel: split.displayLabel,
+        alias: split.alias,
       };
     },
   );

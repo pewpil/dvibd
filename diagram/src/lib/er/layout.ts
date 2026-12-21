@@ -50,8 +50,13 @@ import type {
   ErSegment,
 } from "./types";
 
-/** Radius around an anchor row where converged routes may still share track. */
-export const ER_ANCHOR_STUB_DISTANCE: number = 64;
+/**
+ * Radius of the anchor exit stub zone. Converged endpoints may share edges
+ * only inside this square around a shared anchor; every run past it must be
+ * exclusive (§17.6). The bound is what keeps a shared bundle from running a
+ * whole lane.
+ */
+export const ER_ANCHOR_STUB_DISTANCE: number = 288;
 
 /**
  * Above this many entities the exact lattice search is too slow for a
@@ -60,6 +65,13 @@ export const ER_ANCHOR_STUB_DISTANCE: number = 64;
  * clearance and containment hold, at O(1) routing work per relationship.
  */
 export const ER_FAST_ROUTING_ENTITY_LIMIT: number = 64;
+
+/**
+ * Relationship cap for the exact router as well: past this many edges the
+ * lattice search stops paying for itself and the deterministic channel
+ * router keeps the reader interactive.
+ */
+export const ER_FAST_ROUTING_RELATIONSHIP_LIMIT: number = 40;
 
 interface Rect {
   readonly x: number;
@@ -102,12 +114,6 @@ interface PlacedEntity {
   readonly column: number;
 }
 
-interface QueueEntry {
-  readonly cost: number;
-  readonly order: number;
-  readonly state: number;
-}
-
 interface RouteRequest {
   readonly relationshipId: string;
   readonly start: ErPoint;
@@ -126,72 +132,8 @@ interface LaneSet {
   readonly byGap: readonly (readonly number[])[];
 }
 
-/** Binary min-heap with a stable insertion-order tie-break. */
-class MinQueue {
-  private readonly entries: QueueEntry[] = [];
-
-  public get size(): number {
-    return this.entries.length;
-  }
-
-  public push(entry: QueueEntry): void {
-    this.entries.push(entry);
-    let index: number = this.entries.length - 1;
-    while (index > 0) {
-      const parent: number = (index - 1) >> 1;
-      if (!lessEntry(this.entries[index], this.entries[parent])) {
-        break;
-      }
-      const swap: QueueEntry = this.entries[parent];
-      this.entries[parent] = this.entries[index];
-      this.entries[index] = swap;
-      index = parent;
-    }
-  }
-
-  public pop(): QueueEntry | undefined {
-    const top: QueueEntry | undefined = this.entries[0];
-    const last: QueueEntry | undefined = this.entries.pop();
-    if (top === undefined || last === undefined) {
-      return top;
-    }
-    if (this.entries.length > 0) {
-      this.entries[0] = last;
-      let index: number = 0;
-      for (;;) {
-        const left: number = index * 2 + 1;
-        const right: number = left + 1;
-        let smallest: number = index;
-        if (
-          left < this.entries.length &&
-          lessEntry(this.entries[left], this.entries[smallest])
-        ) {
-          smallest = left;
-        }
-        if (
-          right < this.entries.length &&
-          lessEntry(this.entries[right], this.entries[smallest])
-        ) {
-          smallest = right;
-        }
-        if (smallest === index) {
-          break;
-        }
-        const swap: QueueEntry = this.entries[smallest];
-        this.entries[smallest] = this.entries[index];
-        this.entries[index] = swap;
-        index = smallest;
-      }
-    }
-    return top;
-  }
-}
-
-function lessEntry(a: QueueEntry, b: QueueEntry): boolean {
-  return a.cost < b.cost || (a.cost === b.cost && a.order < b.order);
-}
-
-function clamp(value: number, min: number, max: number): number {  if (max < min) {
+function clamp(value: number, min: number, max: number): number {
+  if (max < min) {
     return min;
   }
   return Math.min(max, Math.max(min, value));
@@ -210,19 +152,49 @@ function nearestIndex(values: readonly number[], value: number): number {
   return best;
 }
 
-function rectsIntersect(a: Rect, b: Rect): boolean {
+/**
+ * Conservative axis-aligned segment/rect touch test. A zero-width or
+ * zero-height rect (a marker line) still counts.
+ */
+function segmentTouchesRect(a: ErPoint, b: ErPoint, rect: Rect): boolean {
+  const minX: number = Math.min(a.x, b.x);
+  const maxX: number = Math.max(a.x, b.x);
+  const minY: number = Math.min(a.y, b.y);
+  const maxY: number = Math.max(a.y, b.y);
   return (
-    a.x < b.x + b.width &&
-    b.x < a.x + a.width &&
-    a.y < b.y + b.height &&
-    b.y < a.y + a.height
+    minX <= rect.x + rect.width + 1e-9 &&
+    maxX >= rect.x - 1e-9 &&
+    minY <= rect.y + rect.height + 1e-9 &&
+    maxY >= rect.y - 1e-9
   );
 }
 
-function intersectionArea(a: Rect, b: Rect): number {
-  const width: number = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
-  const height: number = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
-  return width > 0 && height > 0 ? width * height : 0;
+/** Exact distance between a rect and an axis-aligned segment. */
+function segmentRectDistance(a: ErPoint, b: ErPoint, rect: Rect): number {
+  const minX: number = Math.min(a.x, b.x);
+  const maxX: number = Math.max(a.x, b.x);
+  const minY: number = Math.min(a.y, b.y);
+  const maxY: number = Math.max(a.y, b.y);
+  const dx: number = Math.max(rect.x - maxX, minX - (rect.x + rect.width), 0);
+  const dy: number = Math.max(rect.y - maxY, minY - (rect.y + rect.height), 0);
+  return Math.hypot(dx, dy);
+}
+
+/** True when two rects describe the same area. */
+function sameRect(a: Rect, b: Rect): boolean {
+  return (
+    Math.abs(a.x - b.x) < 1e-6 &&
+    Math.abs(a.y - b.y) < 1e-6 &&
+    Math.abs(a.width - b.width) < 1e-6 &&
+    Math.abs(a.height - b.height) < 1e-6
+  );
+}
+
+/** Exact distance between two rects; 0 when they intersect or touch. */
+function rectDistance(a: Rect, b: Rect): number {
+  const dx: number = Math.max(b.x - (a.x + a.width), a.x - (b.x + b.width), 0);
+  const dy: number = Math.max(b.y - (a.y + a.height), a.y - (b.y + b.height), 0);
+  return Math.hypot(dx, dy);
 }
 
 function badgeWidth(key: ErKey, metrics: ErMetrics): number {
@@ -526,7 +498,7 @@ function columnCount(sizes: readonly SizedEntity[]): number {
   const averageWidth: number = Math.max(1, totalWidth / count);
   const averageHeight: number = Math.max(1, totalHeight / count);
   const ideal: number = Math.sqrt((count * averageHeight) / averageWidth);
-  return clamp(Math.round(ideal), 1, count);
+  return clamp(Math.round(ideal), count > 1 ? 2 : 1, count);
 }
 
 function entityDegrees(document: ErDocument): Map<string, number> {
@@ -545,6 +517,7 @@ function placeEntities(
   document: ErDocument,
   sizes: ReadonlyMap<string, SizedEntity>,
   metrics: ErMetrics,
+  gapX?: readonly number[],
 ): readonly PlacedEntity[] {
   const count: number = document.entities.length;
   const columns: number = columnCount(
@@ -587,7 +560,7 @@ function placeEntities(
     );
   cells.sort(
     (a: Cell, b: Cell): number =>
-      ring(a) - ring(b) || a.row - b.row || a.column - b.column,
+      ring(a) - ring(b) || b.row - a.row || a.column - b.column,
   );
 
   const assigned: { readonly entity: ErEntityLike; readonly cell: Cell }[] = [];
@@ -613,7 +586,7 @@ function placeEntities(
   let cursorX: number = metrics.margin;
   for (let column: number = 0; column < columns; column += 1) {
     columnX.push(cursorX);
-    cursorX += columnWidths[column] + metrics.gridGapX;
+    cursorX += columnWidths[column] + (gapX?.[column] ?? metrics.gridGapX);
   }
   const rowY: number[] = [];
   let cursorY: number = metrics.margin;
@@ -716,19 +689,16 @@ function mergeCoordinates(
  * Mark the lattice edges a polyline covers, so later routes know who owns
  * them. Partial edges at a stub are counted for the lattice span they cross.
  */
-function recordOccupancy(
+function claimedEdges(
   points: readonly ErPoint[],
   xs: readonly number[],
   ys: readonly number[],
-  owners: Map<string, string[]>,
-  relationshipId: string,
-): void {
+): readonly string[] {
+  const keys: string[] = [];
   const claim = (key: string): void => {
-    const list: string[] = owners.get(key) ?? [];
-    if (!list.includes(relationshipId)) {
-      list.push(relationshipId);
+    if (!keys.includes(key)) {
+      keys.push(key);
     }
-    owners.set(key, list);
   };
   for (let index: number = 0; index < points.length - 1; index += 1) {
     const a: ErPoint = points[index];
@@ -763,9 +733,27 @@ function recordOccupancy(
       }
     }
   }
+  return keys;
 }
 
-function simplify(points: readonly ErPoint[]): readonly ErPoint[] {  const output: ErPoint[] = [];
+function recordOccupancy(
+  points: readonly ErPoint[],
+  xs: readonly number[],
+  ys: readonly number[],
+  owners: Map<string, string[]>,
+  relationshipId: string,
+): void {
+  for (const key of claimedEdges(points, xs, ys)) {
+    const list: string[] = owners.get(key) ?? [];
+    if (!list.includes(relationshipId)) {
+      list.push(relationshipId);
+    }
+    owners.set(key, list);
+  }
+}
+
+function simplify(points: readonly ErPoint[]): readonly ErPoint[] {
+  const output: ErPoint[] = [];
   for (const point of points) {
     const last: ErPoint | undefined = output[output.length - 1];
     if (last !== undefined && Math.abs(last.x - point.x) < 1e-9 && Math.abs(last.y - point.y) < 1e-9) {
@@ -904,16 +892,80 @@ function markerAt(
   }
 }
 
+/**
+ * Split one label line at readable boundaries: spaces, dots, underscores and
+ * hyphens, plus the lower-to-upper case transition of a camelCase name. The
+ * chunks concatenate back to the original text, so wrapping never inserts or
+ * drops a character.
+ */
+function labelChunks(line: string): readonly string[] {
+  const chunks: string[] = [];
+  let current: string = "";
+  for (let index: number = 0; index < line.length; index += 1) {
+    const char: string = line[index];
+    current += char;
+    const next: string = line[index + 1] ?? "";
+    const boundary: boolean =
+      char === " " ||
+      char === "." ||
+      char === "_" ||
+      char === "-" ||
+      (/[a-z0-9]/.test(char) && /[A-Z]/.test(next));
+    if (boundary && current.trim() !== "") {
+      chunks.push(current);
+      current = "";
+    }
+  }
+  if (current !== "") {
+    chunks.push(current);
+  }
+  return chunks;
+}
+
+/**
+ * Wrap a label at readable boundaries only. A chunk too wide for the chip is
+ * hard-split as a last resort, but identifiers are never cut mid-word while a
+ * natural break exists.
+ */
+function wrapErLabel(
+  lines: readonly string[],
+  maxWidth: number,
+  metrics: ErMetrics,
+): readonly string[] {
+  const output: string[] = [];
+  for (const line of lines) {
+    let current: string = "";
+    for (const chunk of labelChunks(line)) {
+      const candidate: string = current + chunk;
+      const width: number = measureLineWidth(
+        candidate,
+        metrics.labelFontSize,
+        metrics.labelCharWidth,
+      );
+      if (current !== "" && width > maxWidth) {
+        output.push(current.trimEnd());
+        current = chunk;
+      } else {
+        current = candidate;
+      }
+    }
+    if (current !== "") {
+      output.push(current.trimEnd());
+    }
+  }
+  return output.length > 0 ? output : [""];
+}
+
 function chipOf(
   text: string,
   lines: readonly string[],
   metrics: ErMetrics,
 ): { readonly lines: readonly string[]; readonly width: number; readonly height: number } {
-  const wrapped: readonly string[] = wrapLines(lines.length > 0 ? lines : [text], {
-    maxWidth: metrics.maxLabelWidth,
-    fontSize: metrics.labelFontSize,
-    charWidth: metrics.labelCharWidth,
-  });
+  const wrapped: readonly string[] = wrapErLabel(
+    lines.length > 0 ? lines : [text],
+    metrics.maxLabelWidth,
+    metrics,
+  );
   const block = measureBlock(
     wrapped,
     metrics.labelFontSize,
@@ -927,180 +979,316 @@ function chipOf(
   };
 }
 
+interface RouteSegment {
+  readonly a: ErPoint;
+  readonly b: ErPoint;
+}
+
+/**
+ * Place one label chip (§17.6). A chip is accepted only when it is attached to
+ * its own relationship (covers or abuts one own straight segment), covers no
+ * elbow and at most that one own segment, keeps `labelClearance` from every
+ * other relationship's segments, every card, every anchor keep-out, and every
+ * already placed label, and never sits closer to an unrelated edge than to its
+ * own route. The chip first tries its natural wrap, then narrower wraps, so a
+ * dense neighbourhood can still hold it. There is no detached fallback:
+ * `null` asks the caller to reserve room and retry.
+ */
 function placeLabel(
   text: string,
   lines: readonly string[],
   points: readonly ErPoint[],
-  endpointKeepOuts: readonly Rect[],
   cards: readonly Rect[],
   placed: readonly Rect[],
-  rowChannels: readonly number[],
+  otherSegments: readonly RouteSegment[],
+  anchorKeepOuts: readonly Rect[],
   target: ErPoint,
   metrics: ErMetrics,
-): ErPositionedLabel {
-  const chip = chipOf(text, lines, metrics);
-  interface Candidate {
-    readonly x: number;
-    readonly y: number;
-    readonly score: number;
-    readonly order: number;
+  candidateOut?: Rect[],
+): ErPositionedLabel | null {
+  const clearance: number = metrics.labelClearance;
+  const ownSegments: RouteSegment[] = [];
+  for (let index: number = 0; index < points.length - 1; index += 1) {
+    ownSegments.push({ a: points[index], b: points[index + 1] });
   }
-  const candidates: Candidate[] = [];
-  let order: number = 0;
+  const ownHits = (rect: Rect): number =>
+    ownSegments.filter(
+      (segment: RouteSegment): boolean =>
+        segmentRectDistance(segment.a, segment.b, rect) <= 1e-9,
+    ).length;
+  const ownDistance = (rect: Rect): number => {
+    let best: number = Number.POSITIVE_INFINITY;
+    for (const segment of ownSegments) {
+      best = Math.min(
+        best,
+        segmentRectDistance(segment.a, segment.b, rect),
+      );
+    }
+    return best;
+  };
+  /** A chip never sits on an elbow: own corners stay outside it. */
+  const vertexInside = (rect: Rect): boolean =>
+    points.some(
+      (point: ErPoint, index: number): boolean =>
+        index > 0 &&
+        index < points.length - 1 &&
+        point.x > rect.x + 1e-9 &&
+        point.x < rect.x + rect.width - 1e-9 &&
+        point.y > rect.y + 1e-9 &&
+        point.y < rect.y + rect.height - 1e-9,
+    );
+  const valid = (rect: Rect): boolean => {
+    if (ownHits(rect) > 1 || vertexInside(rect)) {
+      return false;
+    }
+    /*
+     * Attachment: the chip covers or abuts one own straight segment, so it
+     * always reads as a label of this relationship.
+     */
+    const own: number = ownDistance(rect);
+    if (own > metrics.labelGap + 1e-9) {
+      return false;
+    }
+    for (const card of cards) {
+      if (rectDistance(rect, card) < clearance - 1e-9) {
+        return false;
+      }
+    }
+    for (const segment of otherSegments) {
+      const distance: number = segmentRectDistance(segment.a, segment.b, rect);
+      if (distance < clearance - 1e-9) {
+        return false;
+      }
+    }
+    for (const keepOut of anchorKeepOuts) {
+      if (rectDistance(rect, keepOut) < clearance - 1e-9) {
+        return false;
+      }
+    }
+    for (const other of placed) {
+      if (rectDistance(rect, other) < clearance - 1e-9) {
+        return false;
+      }
+    }
+    return true;
+  };
 
-  const addCandidate = (centreX: number, centreY: number, baseScore: number): void => {
-    const rect: Rect = {
+  /*
+   * Natural wrap first, then narrower wraps: a shorter chip fits gaps that a
+   * wide one cannot, and the design's maxLabelWidth is a maximum.
+   */
+  /*
+   * Narrow wraps stay readable because breaks happen only at dots, case
+   * changes and spaces: a chip can never fragment an identifier into letter
+   * groups.
+   */
+  const widths: readonly number[] = [
+    metrics.maxLabelWidth,
+    Math.min(metrics.maxLabelWidth, 150),
+    Math.min(metrics.maxLabelWidth, 120),
+    Math.min(metrics.maxLabelWidth, 100),
+    Math.min(metrics.maxLabelWidth, 80),
+    Math.min(metrics.maxLabelWidth, 60),
+    Math.min(metrics.maxLabelWidth, 40),
+  ].filter(
+    (width: number, index: number, all: readonly number[]): boolean =>
+      width > 24 && all.indexOf(width) === index,
+  );
+
+  /*
+   * Readable boundaries first at every track wide enough to hold an
+   * identifier chunk. Only when every readable chip failed does the ladder
+   * repeat with a hard character wrap, so a label is never omitted.
+   */
+  for (let widthIndex: number = 0; widthIndex < widths.length * 2; widthIndex += 1) {
+    const width: number = widths[widthIndex % widths.length];
+    const hard: boolean = widthIndex >= widths.length;
+    if (!hard && width < 120) {
+      continue;
+    }
+    const wrapped: readonly string[] = hard
+      ? wrapLines(lines.length > 0 ? lines : [text], {
+          maxWidth: width,
+          fontSize: metrics.labelFontSize,
+          charWidth: metrics.labelCharWidth,
+        })
+      : wrapErLabel(lines.length > 0 ? lines : [text], width, metrics);
+    const block = measureBlock(
+      wrapped,
+      metrics.labelFontSize,
+      metrics.labelLineHeight,
+      metrics.labelCharWidth,
+    );
+    const chip = {
+      lines: wrapped,
+      width: block.width + metrics.labelPaddingX * 2,
+      height: block.height + metrics.labelPaddingY * 2,
+    };
+    const labelFrom = (rect: Rect): ErPositionedLabel => ({
+      text,
+      lines: chip.lines,
+      x: rect.x,
+      y: rect.y,
+      width: chip.width,
+      height: chip.height,
+    });
+    const chipAt = (centreX: number, centreY: number): Rect => ({
       x: centreX - chip.width / 2,
       y: centreY - chip.height / 2,
       width: chip.width,
       height: chip.height,
-    };
-    let score: number = baseScore;
-    for (const card of cards) {
-      if (rectsIntersect(rect, card)) {
-        score += 1e6 + intersectionArea(rect, card);
-      }
-    }
-    for (const other of placed) {
-      if (rectsIntersect(rect, other)) {
-        score += 1e6 + intersectionArea(rect, other);
-      }
-    }
-    for (const keepOut of endpointKeepOuts) {
-      if (rectsIntersect(rect, keepOut)) {
-        score += 1e5 + intersectionArea(rect, keepOut);
-      }
-    }
-    candidates.push({ x: rect.x, y: rect.y, score, order });
-    order += 1;
-  };
+    });
 
-  for (let index: number = 0; index < points.length - 1; index += 1) {
-    const a: ErPoint = points[index];
-    const b: ErPoint = points[index + 1];
-    const horizontal: boolean = Math.abs(a.y - b.y) < 1e-9;
-    const length: number = horizontal ? Math.abs(b.x - a.x) : Math.abs(b.y - a.y);
-    if (length < 1) {
-      continue;
+    interface Candidate {
+      readonly centreX: number;
+      readonly centreY: number;
+      readonly score: number;
+      readonly order: number;
     }
-    const alongExtent: number = horizontal ? chip.width : chip.height;
-    const direction: number = horizontal ? Math.sign(b.x - a.x) : Math.sign(b.y - a.y);
-    const rankPenalty: number = horizontal ? 0 : 150;
-    const anchors: readonly { readonly rank: number; readonly position: number }[] = [
-      {
-        rank: 0,
-        position:
-          (horizontal ? b.x : b.y) -
-          direction * (metrics.markerZone + metrics.labelGap + alongExtent / 2),
-      },
-      {
-        rank: 1,
-        position:
-          (horizontal ? a.x : a.y) +
-          direction * (metrics.markerZone + metrics.labelGap + alongExtent / 2),
-      },
-      { rank: 2, position: (horizontal ? (a.x + b.x) / 2 : (a.y + b.y) / 2) },
-    ];
-    for (const anchor of anchors) {
-      const overflow: number =
-        anchor.rank === 2
-          ? Math.max(0, alongExtent - length)
-          : Math.max(
-              0,
-              metrics.markerZone +
-                metrics.labelGap +
-                alongExtent -
-                length,
-            );
-      if (overflow > 0 && anchor.rank !== 2) {
+    const candidates: Candidate[] = [];
+    const add = (centreX: number, centreY: number, score: number): void => {
+      candidates.push({
+        centreX,
+        centreY,
+        score,
+        order: candidates.length,
+      });
+    };
+
+    const step: number = 8;
+    for (let index: number = 0; index < ownSegments.length; index += 1) {
+      const a: ErPoint = ownSegments[index].a;
+      const b: ErPoint = ownSegments[index].b;
+      const horizontal: boolean = Math.abs(a.y - b.y) < 1e-9;
+      const length: number = horizontal ? Math.abs(b.x - a.x) : Math.abs(b.y - a.y);
+      if (length < 1) {
         continue;
       }
-      const baseScore: number =
-        anchor.rank * 400 + rankPenalty + overflow * 10 - Math.min(length, 500) * 0.1;
-      if (horizontal) {
-        addCandidate(anchor.position, a.y, baseScore);
+      const alongExtent: number = horizontal ? chip.width : chip.height;
+      const crossExtent: number = horizontal ? chip.height : chip.width;
+      const direction: number = horizontal
+        ? Math.sign(b.x - a.x)
+        : Math.sign(b.y - a.y);
+      const min: number = horizontal ? Math.min(a.x, b.x) : Math.min(a.y, b.y);
+      const max: number = horizontal ? Math.max(a.x, b.x) : Math.max(a.y, b.y);
+      const targetCoordinate: number = horizontal ? target.x : target.y;
+      const targetOnSegment: boolean =
+        (horizontal
+          ? Math.abs(target.y - a.y) < 1e-9
+          : Math.abs(target.x - a.x) < 1e-9) &&
+        targetCoordinate >= min - 1e-9 &&
+        targetCoordinate <= max + 1e-9;
+      const preferred: number = targetOnSegment
+        ? targetCoordinate +
+          direction * (metrics.markerZone + metrics.labelGap + alongExtent / 2)
+        : (min + max) / 2;
+      const low: number = min + alongExtent / 2;
+      const high: number = max - alongExtent / 2;
+
+      const positions: number[] = [];
+      const pushPosition = (value: number): void => {
+        if (
+          positions.some(
+            (existing: number): boolean => Math.abs(existing - value) < 1e-6,
+          )
+        ) {
+          return;
+        }
+        positions.push(value);
+      };
+      if (low <= high) {
+        pushPosition(clamp(preferred, low, high));
+        const reach: number = Math.max(high - low, step);
+        for (let delta: number = step; delta <= reach; delta += step) {
+          pushPosition(clamp(preferred + delta, low, high));
+          pushPosition(clamp(preferred - delta, low, high));
+        }
       } else {
-        addCandidate(a.x, anchor.position, baseScore);
+        // Shorter than the chip: only a centred slot with overhang exists.
+        pushPosition((min + max) / 2);
       }
-    }
-  }
+      /*
+       * Sliding just past either end keeps the chip attached (distance <=
+       * labelGap) while reaching space the segment itself does not have.
+       */
+      for (const edgePosition of [
+        min - alongExtent / 2,
+        min - alongExtent / 2 - metrics.labelGap,
+        max + alongExtent / 2,
+        max + alongExtent / 2 + metrics.labelGap,
+      ]) {
+        pushPosition(edgePosition);
+      }
 
-  for (const channel of rowChannels) {
-    const distance: number = Math.abs(channel - target.y);
-    addCandidate(target.x, channel, 5000 + distance);
-  }
-
-  if (candidates.length === 0) {
-    return {
-      text,
-      lines: chip.lines,
-      x: target.x,
-      y: target.y,
-      width: chip.width,
-      height: chip.height,
-    };
-  }
-
-  let best: Candidate = candidates[0];
-  for (const candidate of candidates) {
-    if (
-      candidate.score < best.score - 1e-9 ||
-      (Math.abs(candidate.score - best.score) < 1e-9 && candidate.order < best.order)
-    ) {
-      best = candidate;
-    }
-  }
-
-  /*
-   * When every scored candidate touches a card, label, or marker, sweep the
-   * row channels for a fully clear slot. Row bands are card-free for a chip
-   * that fits the grid gap, so this converges on the real sources instead of
-   * accepting the least-bad overlap.
-   */
-  if (best.score >= 1e6) {
-    const clear = (rect: Rect): boolean =>
-      !cards.some((card: Rect): boolean => rectsIntersect(rect, card)) &&
-      !placed.some((other: Rect): boolean => rectsIntersect(rect, other)) &&
-      !endpointKeepOuts.some((keepOut: Rect): boolean => rectsIntersect(rect, keepOut));
-    const channels: readonly number[] = [...rowChannels].sort(
-      (a: number, b: number): number =>
-        Math.abs(a - target.y) - Math.abs(b - target.y) || a - b,
-    );
-    const step: number = Math.max(16, Math.round(chip.width / 4));
-    for (const channel of channels) {
-      for (let ring: number = 0; ring < 48; ring += 1) {
-        const offsets: readonly number[] =
-          ring === 0 ? [0] : [ring * step, -ring * step];
-        for (const offset of offsets) {
-          const rect: Rect = {
-            x: target.x + offset - chip.width / 2,
-            y: channel - chip.height / 2,
-            width: chip.width,
-            height: chip.height,
-          };
-          if (clear(rect)) {
-            return {
-              text,
-              lines: chip.lines,
-              x: rect.x,
-              y: rect.y,
-              width: chip.width,
-              height: chip.height,
-            };
-          }
+      const offsets: readonly number[] = [
+        0,
+        crossExtent / 2 + metrics.labelGap,
+        -(crossExtent / 2 + metrics.labelGap),
+      ];
+      for (const position of positions) {
+        const overhang: number = Math.max(
+          0,
+          min - (position - alongExtent / 2),
+          position + alongExtent / 2 - max,
+        );
+        for (
+          let offsetIndex: number = 0;
+          offsetIndex < offsets.length;
+          offsetIndex += 1
+        ) {
+          const offset: number = offsets[offsetIndex];
+          const centreX: number = horizontal ? position : a.x + offset;
+          const centreY: number = horizontal ? a.y + offset : position;
+          add(
+            centreX,
+            centreY,
+            index * 6 +
+              (horizontal ? 0 : 100) +
+              offsetIndex * 40 +
+              overhang * 8 +
+              Math.abs(position - preferred) * 0.4 +
+              Math.hypot(centreX - target.x, centreY - target.y) * 0.05,
+          );
         }
       }
     }
-  }
 
-  return {
-    text,
-    lines: chip.lines,
-    x: best.x,
-    y: best.y,
-    width: chip.width,
-    height: chip.height,
-  };
+    candidates.sort(
+      (p: Candidate, q: Candidate): number =>
+        p.score - q.score || p.order - q.order,
+    );
+    for (const candidate of candidates) {
+      const rect: Rect = chipAt(candidate.centreX, candidate.centreY);
+      if (valid(rect)) {
+        return labelFrom(rect);
+      }
+      /*
+       * Remember attached candidates that only failed on clearance: the
+       * caller can reserve such a slot and re-route the runs crossing it.
+       */
+      if (
+        candidateOut !== undefined &&
+        candidateOut.length < 12 &&
+        ownHits(rect) <= 1 &&
+        !vertexInside(rect) &&
+        ownDistance(rect) <= metrics.labelGap + 1e-9 &&
+        // Only edge clearance can be fixed by re-routing.
+        cards.every(
+          (card: Rect): boolean => rectDistance(rect, card) >= clearance - 1e-9,
+        ) &&
+        anchorKeepOuts.every(
+          (keepOut: Rect): boolean =>
+            rectDistance(rect, keepOut) >= clearance - 1e-9,
+        ) &&
+        placed.every(
+          (other: Rect): boolean => rectDistance(rect, other) >= clearance - 1e-9,
+        )
+      ) {
+        candidateOut.push(rect);
+      }
+    }
+    }
+  return null;
 }
 
 interface AnchorGroupPlan {
@@ -1321,7 +1509,11 @@ function assignFieldAnchors(
  * Lay out a parsed ER diagram. All visual numbers come from `metrics`; the
  * result is deterministic for the same document and metrics.
  */
-export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
+function layoutErOnce(
+  document: ErDocument,
+  metrics: ErMetrics,
+  gapBoost: readonly number[],
+): ErLayout {
   if (document.entities.length === 0) {
     return {
       width: 0,
@@ -1330,10 +1522,42 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
       entities: [],
       relationships: [],
       fieldAnchors: [],
+      routing: "exact",
     };
   }
 
   const resolved: readonly ErResolvedRelationship[] = resolveErFields(document);
+  interface PendingLabel {
+    readonly index: number;
+    readonly text: string;
+    readonly lines: readonly string[];
+    readonly chipWidth: number;
+    readonly chipHeight: number;
+  }
+  const pendingLabels: PendingLabel[] = [];
+  document.relationships.forEach((relationship: ErRelationship, index: number): void => {
+    // The canvas renders A only; B is navigation alias metadata (§17.16).
+    const display: string = resolved[index].displayLabel;
+    if (display === "") {
+      return;
+    }
+    const chip = chipOf(display, normalizeLabel(display), metrics);
+    pendingLabels.push({
+      index,
+      text: display,
+      lines: chip.lines,
+      chipWidth: chip.width,
+      chipHeight: chip.height,
+    });
+  });
+  pendingLabels.sort(
+    (a: PendingLabel, b: PendingLabel): number => a.index - b.index,
+  );
+  const pendingByIndex: Map<number, PendingLabel> = new Map<number, PendingLabel>();
+  for (const pending of pendingLabels) {
+    pendingByIndex.set(pending.index, pending);
+  }
+
   const plan: AnchorPlan = planFieldAnchors(document, resolved);
 
   const sizes: Map<string, SizedEntity> = new Map<string, SizedEntity>();
@@ -1341,7 +1565,73 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
     sizes.set(entity.id, measureEntity(entity, metrics, plan.counts));
   }
 
-  const placed: readonly PlacedEntity[] = placeEntities(document, sizes, metrics);
+  /*
+   * Local lane capacity: the column with the most anchor endpoints (the hub)
+   * needs enough >= laneSpacing tracks beside its left border for its
+   * converged relationships to fan out. Only the gap immediately left of that
+   * column widens; every other table gap stays compact.
+   */
+  const anchorWeightByEntity: Map<string, number> = new Map<string, number>();
+  for (const group of plan.groups) {
+    anchorWeightByEntity.set(
+      group.entityId,
+      (anchorWeightByEntity.get(group.entityId) ?? 0) +
+        group.relationshipIndices.length,
+    );
+  }
+  const initialPlaced: readonly PlacedEntity[] = placeEntities(
+    document,
+    sizes,
+    metrics,
+  );
+  const initialColumns: number =
+    Math.max(...initialPlaced.map((entity: PlacedEntity): number => entity.column)) + 1;
+  const columnWeights: number[] = Array.from(
+    { length: initialColumns },
+    (): number => 0,
+  );
+  for (const entity of initialPlaced) {
+    columnWeights[entity.column] +=
+      anchorWeightByEntity.get(entity.sized.id) ?? 0;
+  }
+  const gapX: number[] = Array.from(
+    { length: Math.max(0, initialColumns - 1) },
+    (): number => metrics.gridGapX,
+  );
+  /*
+   * Two relationships can leave one lane in opposite directions, so a column
+   * needs about half its anchor count as lanes, plus a small buffer for
+   * pass-through routes. Every gap keeps the compact default unless its
+   * neighbouring column asks for more.
+   */
+  let busiestColumn: number = 0;
+  for (let column: number = 1; column < columnWeights.length; column += 1) {
+    if (columnWeights[column] > columnWeights[busiestColumn]) {
+      busiestColumn = column;
+    }
+  }
+  for (let column: number = 1; column < columnWeights.length; column += 1) {
+    if (columnWeights[column] <= 0) {
+      continue;
+    }
+    const neededLanes: number = Math.min(12, Math.max(5, Math.ceil(columnWeights[column] / 2)));
+    gapX[column - 1] = Math.max(
+      gapX[column - 1],
+      metrics.routeClearance * 2 + (neededLanes - 1) * metrics.laneSpacing,
+    );
+  }
+  // Local room for labels that could not place on an earlier pass.
+  for (let gap: number = 0; gap < gapX.length; gap += 1) {
+    gapX[gap] += gapBoost[gap] ?? 0;
+  }
+
+
+  const placed: readonly PlacedEntity[] = placeEntities(
+    document,
+    sizes,
+    metrics,
+    gapX,
+  );
   const placedById: Map<string, PlacedEntity> = new Map<string, PlacedEntity>();
   for (const entity of placed) {
     placedById.set(entity.sized.id, entity);
@@ -1361,7 +1651,7 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
   let cursorX: number = metrics.margin;
   for (let column: number = 0; column < columns; column += 1) {
     columnX.push(cursorX);
-    cursorX += columnWidths[column] + metrics.gridGapX;
+    cursorX += columnWidths[column] + (gapX[column] ?? metrics.gridGapX);
   }
   const rowY: number[] = [];
   let cursorY: number = metrics.margin;
@@ -1428,19 +1718,70 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
     return anchorAssignment.byGroupKey.get(groupKey) ?? null;
   };
 
-  const xs: readonly number[] = mergeCoordinates(
-    verticalLanes.all,
-    entities.flatMap((entity: ErPositionedEntity): readonly number[] =>
-      [0, 1, 2].map(
-        (step: number): number =>
-          entity.x - metrics.routeClearance - step * metrics.laneSpacing,
-      ),
-    ),
-  );
+  /*
+   * Routing coordinates: every grid lane, plus card-adjacent tracks only when
+   * they are a full lane from every kept coordinate. Two parallel runs on
+   * closer tracks would visually merge, so such a track is not offered.
+   */
+  const xs: readonly number[] = ((): readonly number[] => {
+    const kept: number[] = [...verticalLanes.all].sort(
+      (a: number, b: number): number => a - b,
+    );
+    const extras: number[] = entities
+      .flatMap((entity: ErPositionedEntity): readonly number[] =>
+        [0, 1, 2].map(
+          (step: number): number =>
+            entity.x - metrics.routeClearance - step * metrics.laneSpacing,
+        ),
+      )
+      .sort((a: number, b: number): number => a - b);
+    for (const value of extras) {
+      if (
+        kept.every(
+          (existing: number): boolean =>
+            Math.abs(existing - value) >= metrics.laneSpacing - 1e-9,
+        )
+      ) {
+        kept.push(value);
+      }
+    }
+    return kept.sort((a: number, b: number): number => a - b);
+  })();
   const ys: readonly number[] = mergeCoordinates(
     horizontalLanes.all,
     fieldAnchors.map((anchor: ErFieldAnchor): number => anchor.y),
   );
+
+  /**
+   * Parallel lattice edges closer than `laneSpacing` to `key`. A run on one
+   * of them would visually merge with a run on the other.
+   */
+  const parallelKeys = (key: string): readonly string[] => {
+    const parts: string[] = key.split(":");
+    const horizontal: boolean = parts[0] === "H";
+    const xi: number = horizontal ? Number(parts[2]) : Number(parts[1]);
+    const yi: number = horizontal ? Number(parts[1]) : Number(parts[2]);
+    const keys: string[] = [];
+    const values: readonly number[] = horizontal ? ys : xs;
+    const own: number = horizontal ? yi : xi;
+    const index: number = horizontal ? xi : yi;
+    for (const direction of [-1, 1]) {
+      for (
+        let other: number = own + direction;
+        other >= 0 && other < values.length;
+        other += direction
+      ) {
+        if (
+          Math.abs(values[other] - values[own]) >=
+          metrics.laneSpacing - 1e-9
+        ) {
+          break;
+        }
+        keys.push(horizontal ? `H:${other}:${index}` : `V:${index}:${other}`);
+      }
+    }
+    return keys;
+  };
 
   /** Anchor ids owned by each relationship, for intentional bundling. */
   const anchorIdsByRelationship: Map<string, Set<string>> = new Map<
@@ -1474,6 +1815,45 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
   };
 
   /*
+   * Exit lane per endpoint: relationships that converge on one anchor take
+   * distinct lanes, alternating vertical direction, so a 17-way hub fans out
+   * deterministically instead of competing for the nearest lane. The stub
+   * along the anchor row is the only shared part.
+   */
+  const indexById: Map<string, number> = new Map<string, number>();
+  document.relationships.forEach((relationship, index: number): void => {
+    indexById.set(relationship.id, index);
+  });
+  const exitLaneByEndpoint: Map<string, number> = new Map<string, number>();
+  for (const group of plan.groups) {
+    const anchor: ErFieldAnchor | undefined = anchorAssignment.byGroupKey.get(group.key);
+    if (anchor === undefined) {
+      continue;
+    }
+    // Every track left of the border within one trunk length, nearest first.
+    const lanes: readonly number[] = xs
+      .filter(
+        (value: number): boolean =>
+          value <= anchor.x - metrics.routeClearance + 1e-9 &&
+          value >= anchor.x - ER_ANCHOR_STUB_DISTANCE - 1e-9,
+      )
+      .sort((a: number, b: number): number => b - a);
+    if (lanes.length === 0) {
+      continue;
+    }
+    group.relationshipIds.forEach((id: string, rank: number): void => {
+      const index: number | undefined = indexById.get(id);
+      if (index === undefined) {
+        return;
+      }
+      exitLaneByEndpoint.set(
+        `${index}:${group.role}`,
+        lanes[Math.floor(rank / 2) % lanes.length],
+      );
+    });
+  }
+
+  /*
    * Large documents (the capped 256-entity case) cannot afford a full
    * lattice search per relationship. The fast router keeps every segment on
    * a lane, so a route still never crosses or crowds a card, but it picks
@@ -1481,7 +1861,7 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
    */
   const fastRouting: boolean =
     document.entities.length > ER_FAST_ROUTING_ENTITY_LIMIT ||
-    document.relationships.length > ER_FAST_ROUTING_ENTITY_LIMIT * 2;
+    document.relationships.length > ER_FAST_ROUTING_RELATIONSHIP_LIMIT;
 
   const fastRoute = (
     relationship: ErRelationship,
@@ -1513,9 +1893,8 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
         Math.abs(a - middleY) - Math.abs(b - middleY) || a - b,
     );
     const rowLane: number =
-      rowCandidates[
-        index % Math.min(3, Math.max(1, rowCandidates.length))
-      ] ?? middleY;
+      rowCandidates[index % Math.min(3, Math.max(1, rowCandidates.length))] ??
+      middleY;
     return simplify([
       { x: fromAnchor.x, y: fromAnchor.y },
       { x: startLane, y: fromAnchor.y },
@@ -1574,14 +1953,235 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
   }
 
   /*
-   * Edge ownership: each lattice edge records the relationships that used it.
-   * A route may bundle with an owner only when they share a field anchor.
+   * Marker keep-outs for routing: the drawn cardinality geometry at every
+   * anchor. A route may cross its own anchors' markers (the stub leaves
+   * through them) but never another relationship's (§17.6).
    */
-  const occupancy: Map<string, string[]> = new Map<string, string[]>();
+  interface MarkerKeepOut {
+    readonly anchorId: string;
+    readonly rect: Rect;
+  }
+  const markerKeepOuts: readonly MarkerKeepOut[] = fieldAnchors.map(
+    (anchor: ErFieldAnchor): MarkerKeepOut => {
+      let minX: number = anchor.x;
+      let maxX: number = anchor.x;
+      let minY: number = anchor.y;
+      let maxY: number = anchor.y;
+      for (const segment of anchor.marker.segments) {
+        minX = Math.min(minX, segment.x1, segment.x2);
+        maxX = Math.max(maxX, segment.x1, segment.x2);
+        minY = Math.min(minY, segment.y1, segment.y2);
+        maxY = Math.max(maxY, segment.y1, segment.y2);
+      }
+      if (anchor.marker.circle !== null) {
+        const circle = anchor.marker.circle;
+        minX = Math.min(minX, circle.cx - circle.r);
+        maxX = Math.max(maxX, circle.cx + circle.r);
+        minY = Math.min(minY, circle.cy - circle.r);
+        maxY = Math.max(maxY, circle.cy + circle.r);
+      }
+      return {
+        anchorId: anchor.id,
+        rect: {
+          x: minX,
+          y: minY,
+          width: Math.max(0, maxX - minX),
+          height: Math.max(0, maxY - minY),
+        },
+      };
+    },
+  );
+
+  /*
+   * Label keep-outs are the drawn marker geometry (plus labelClearance in the
+   * checks), not a square around the anchor: the marker is wide but shallow,
+   * so a square would block rows that are visually free.
+   */
+  const anchorKeepOuts: readonly Rect[] = fieldAnchors.map(
+    (anchor: ErFieldAnchor): Rect => {
+      let minX: number = anchor.x;
+      let maxX: number = anchor.x;
+      let minY: number = anchor.y;
+      let maxY: number = anchor.y;
+      for (const segment of anchor.marker.segments) {
+        minX = Math.min(minX, segment.x1, segment.x2);
+        maxX = Math.max(maxX, segment.x1, segment.x2);
+        minY = Math.min(minY, segment.y1, segment.y2);
+        maxY = Math.max(maxY, segment.y1, segment.y2);
+      }
+      if (anchor.marker.circle !== null) {
+        minX = Math.min(minX, anchor.marker.circle.cx - anchor.marker.circle.r);
+        maxX = Math.max(maxX, anchor.marker.circle.cx + anchor.marker.circle.r);
+        minY = Math.min(minY, anchor.marker.circle.cy - anchor.marker.circle.r);
+        maxY = Math.max(maxY, anchor.marker.circle.cy + anchor.marker.circle.r);
+      }
+      return {
+        x: minX,
+        y: minY,
+        width: Math.max(0, maxX - minX),
+        height: Math.max(0, maxY - minY),
+      };
+    },
+  );
+  interface RouteOptions {
+    /** Plan a path as if no other relationship had routed yet. */
+    readonly ignoreOccupancy?: boolean;
+    /** Keep one lane from any occupied parallel edge. */
+    readonly hardParallel?: boolean;
+    /** Strongly prefer a corridor with no close parallel run. */
+    readonly quiet?: boolean;
+    /** Allow temporary sharing, priced by present and history congestion. */
+    readonly soft?: boolean;
+    readonly presentPenalty?: number;
+    readonly history?: ReadonlyMap<string, number>;
+  }
+
+  /*
+   * Static search lookups, computed once: which anchors' markers touch each
+   * lattice edge, and which parallel edges are closer than one lane. Checking
+   * them per move as a short list beats scanning every marker or coordinate.
+   */
+  const edgeMarkers: Map<string, string[]> = new Map<string, string[]>();
+  const addEdgeMarker = (key: string, anchorId: string): void => {
+    const list: string[] = edgeMarkers.get(key) ?? [];
+    if (!list.includes(anchorId)) {
+      list.push(anchorId);
+    }
+    edgeMarkers.set(key, list);
+  };
+  for (const keepOut of markerKeepOuts) {
+    const rect: Rect = keepOut.rect;
+    for (let yi: number = 0; yi < ys.length; yi += 1) {
+      if (ys[yi] < rect.y - 1e-9 || ys[yi] > rect.y + rect.height + 1e-9) {
+        continue;
+      }
+      for (let xi: number = 0; xi < xs.length - 1; xi += 1) {
+        if (
+          xs[xi + 1] < rect.x - 1e-9 ||
+          xs[xi] > rect.x + rect.width + 1e-9
+        ) {
+          continue;
+        }
+        addEdgeMarker(`H:${yi}:${xi}`, keepOut.anchorId);
+      }
+    }
+    for (let xi: number = 0; xi < xs.length; xi += 1) {
+      if (xs[xi] < rect.x - 1e-9 || xs[xi] > rect.x + rect.width + 1e-9) {
+        continue;
+      }
+      for (let yi: number = 0; yi < ys.length - 1; yi += 1) {
+        if (
+          ys[yi + 1] < rect.y - 1e-9 ||
+          ys[yi] > rect.y + rect.height + 1e-9
+        ) {
+          continue;
+        }
+        addEdgeMarker(`V:${xi}:${yi}`, keepOut.anchorId);
+      }
+    }
+  }
+
+  const closeColumns: number[][] = xs.map((value: number, xi: number): number[] => {
+    const list: number[] = [];
+    for (let other: number = 0; other < xs.length; other += 1) {
+      if (
+        other !== xi &&
+        Math.abs(xs[other] - value) < metrics.laneSpacing - 1e-9
+      ) {
+        list.push(other);
+      }
+    }
+    return list;
+  });
+  const closeRows: number[][] = ys.map((value: number, yi: number): number[] => {
+    const list: number[] = [];
+    for (let other: number = 0; other < ys.length; other += 1) {
+      if (
+        other !== yi &&
+        Math.abs(ys[other] - value) < metrics.laneSpacing - 1e-9
+      ) {
+        list.push(other);
+      }
+    }
+    return list;
+  });
+
+  /*
+   * Reusable A* buffers. The search runs once per relationship and many times
+   * per layout, so the arrays and the binary heap are allocated once and
+   * refilled instead of rebuilt per call.
+   */
+  const searchStateCount: number = xs.length * ys.length * 3;
+  const searchDistance: Float64Array = new Float64Array(searchStateCount);
+  const searchPrevious: Int32Array = new Int32Array(searchStateCount);
+  const searchClosed: Uint8Array = new Uint8Array(searchStateCount);
+  const heapEstimate: number[] = [];
+  const heapOrder: number[] = [];
+  const heapState: number[] = [];
+
+  const heapLess = (a: number, b: number): boolean =>
+    heapEstimate[a] < heapEstimate[b] ||
+    (heapEstimate[a] === heapEstimate[b] && heapOrder[a] < heapOrder[b]);
+
+  const heapSwap = (a: number, b: number): void => {
+    const estimate: number = heapEstimate[a];
+    heapEstimate[a] = heapEstimate[b];
+    heapEstimate[b] = estimate;
+    const order: number = heapOrder[a];
+    heapOrder[a] = heapOrder[b];
+    heapOrder[b] = order;
+    const state: number = heapState[a];
+    heapState[a] = heapState[b];
+    heapState[b] = state;
+  };
+
+  const heapPush = (estimate: number, order: number, state: number): void => {
+    let index: number = heapState.length;
+    heapEstimate.push(estimate);
+    heapOrder.push(order);
+    heapState.push(state);
+    while (index > 0) {
+      const parent: number = (index - 1) >> 1;
+      if (!heapLess(index, parent)) {
+        break;
+      }
+      heapSwap(index, parent);
+      index = parent;
+    }
+  };
+
+  const heapPop = (): number => {
+    const top: number = heapState[0];
+    const last: number = heapState.length - 1;
+    if (last > 0) {
+      heapSwap(0, last);
+    }
+    heapEstimate.pop();
+    heapOrder.pop();
+    heapState.pop();
+    let index: number = 0;
+    for (;;) {
+      const left: number = index * 2 + 1;
+      const right: number = left + 1;
+      let smallest: number = index;
+      if (left < heapState.length && heapLess(left, smallest)) {
+        smallest = left;
+      }
+      if (right < heapState.length && heapLess(right, smallest)) {
+        smallest = right;
+      }
+      if (smallest === index) {
+        break;
+      }
+      heapSwap(index, smallest);
+      index = smallest;
+    }
+    return top;
+  };
 
   const routeOnce = (
     request: RouteRequest,
-    mode: number,
+    options?: RouteOptions,
   ): readonly ErPoint[] | null => {
     const nx: number = xs.length;
     const ny: number = ys.length;
@@ -1592,8 +2192,7 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
      */
     const startLane: number = nearestIndex(
       xs,
-      request.startChannels[request.startChannels.length - 1] ??
-        request.start.x,
+      request.startChannels[request.startChannels.length - 1] ?? request.start.x,
     );
     const endLane: number = nearestIndex(
       xs,
@@ -1602,16 +2201,12 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
     const startRowIndex: number = nearestIndex(ys, request.start.y);
     const endRowIndex: number = nearestIndex(ys, request.end.y);
 
-    const stateCount: number = nx * ny * 3;
-    const dist: number[] = Array.from(
-      { length: stateCount },
-      (): number => Number.POSITIVE_INFINITY,
-    );
-    const previous: number[] = Array.from(
-      { length: stateCount },
-      (): number => -1,
-    );
-    const queue: MinQueue = new MinQueue();
+    searchDistance.fill(Number.POSITIVE_INFINITY);
+    searchPrevious.fill(-1);
+    searchClosed.fill(0);
+    heapEstimate.length = 0;
+    heapOrder.length = 0;
+    heapState.length = 0;
     let order: number = 0;
 
     const stateOf = (xi: number, yi: number, direction: number): number =>
@@ -1619,15 +2214,22 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
     const xiOf = (state: number): number => Math.floor(state / 3) % nx;
     const yiOf = (state: number): number => Math.floor(state / (3 * nx));
     const directionOf = (state: number): number => state % 3;
+    /** Admissible estimate: Manhattan distance to the end anchor. */
+    const heuristic = (xi: number, yi: number): number =>
+      Math.abs(xs[xi] - request.end.x) + Math.abs(ys[yi] - request.end.y);
 
     const relax = (state: number, cost: number, parent: number): void => {
-      if (cost + 1e-9 < dist[state]) {
-        dist[state] = cost;
-        previous[state] = parent;
-        queue.push({ cost, order, state });
+      if (cost + 1e-9 < searchDistance[state]) {
+        searchDistance[state] = cost;
+        searchPrevious[state] = parent;
+        heapPush(cost + heuristic(xiOf(state), yiOf(state)), order, state);
         order += 1;
       }
     };
+
+    const ignoreOccupancy: boolean = options?.ignoreOccupancy === true;
+    const ownAnchors: ReadonlySet<string> | undefined =
+      anchorIdsByRelationship.get(request.relationshipId);
 
     /*
      * The stub ends at the nearest lane; a route changes lanes only after a
@@ -1649,22 +2251,141 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
       }
     }
 
+    const consider = (
+      entryCost: number,
+      entryDirection: number,
+      parentState: number,
+      nxi: number,
+      nyi: number,
+      direction: number,
+      length: number,
+      key: string,
+    ): void => {
+      const blocked: boolean =
+        direction === 1
+          ? blockedHorizontal.has(key)
+          : blockedVertical.has(key);
+      if (blocked) {
+        return;
+      }
+      const owners: readonly string[] = ignoreOccupancy
+        ? []
+        : (occupancy.get(key) ?? []);
+      const nextX: number = xs[nxi];
+      const nextY: number = ys[nyi];
+      /*
+       * The only permitted shared runs are inside the exit stub zone of an
+       * anchor this relationship shares with every owner: converged
+       * endpoints fan out there, then reserve their edges exclusively
+       * (§17.6). The zone is bounded, so a bundle can never run a lane.
+       */
+      const inStubZone = (anchor: ErPoint): boolean =>
+        direction === 1 &&
+        Math.abs(nextY - anchor.y) < 1e-9 &&
+        Math.abs(ys[nyi] - anchor.y) < 1e-9 &&
+        Math.min(nextX, xs[nxi]) >=
+          anchor.x - ER_ANCHOR_STUB_DISTANCE - 1e-9 &&
+        Math.max(nextX, xs[nxi]) <= anchor.x + 1e-9;
+      const stubEdge: boolean =
+        owners.length > 0 &&
+        owners.every((owner: string): boolean =>
+          sharesAnchor(request.relationshipId, owner),
+        ) &&
+        (inStubZone(request.start) || inStubZone(request.end));
+      const soft: boolean = options?.soft === true;
+      if (owners.length > 0 && !stubEdge && !soft) {
+        return;
+      }
+      let congestion: number = 0;
+      if (soft && !stubEdge && owners.length > 0) {
+        const present: number = options?.presentPenalty ?? 0;
+        congestion += present * owners.length;
+        congestion += (options?.history?.get(key) ?? 0) * present * 2;
+      }
+
+      /*
+       * Parallel runs of different relationships keep laneSpacing: never ride
+       * a coordinate closer than one lane to an occupied parallel edge.
+       */
+      const edgeX: number = Math.min(xiOf(parentState), nxi);
+      const edgeY: number = Math.min(yiOf(parentState), nyi);
+      const parallelOccupied: boolean =
+        !ignoreOccupancy &&
+        (direction === 1
+          ? closeRows[nyi].some(
+              (row: number): boolean =>
+                (occupancy.get(`H:${row}:${edgeX}`) ?? []).length > 0,
+            )
+          : closeColumns[nxi].some(
+              (column: number): boolean =>
+                (occupancy.get(`V:${column}:${edgeY}`) ?? []).length > 0,
+            ));
+      /*
+       * A run never crosses another relationship's cardinality marker; the
+       * request's own anchor markers are the stub it leaves through.
+       */
+      const inTrunk: boolean =
+        direction === 1 &&
+        (inStubZone(request.start) || inStubZone(request.end));
+      if (parallelOccupied && !inTrunk && options?.hardParallel === true) {
+        return;
+      }
+
+      const quietCost: number =
+        parallelOccupied && !inTrunk && options?.quiet === true
+          ? metrics.laneSpacing * 1000
+          : 0;
+
+
+      for (const reserved of labelReservations) {
+        if (
+          segmentTouchesRect(
+            { x: xs[nxi], y: ys[nyi] },
+            { x: nextX, y: nextY },
+            reserved,
+          )
+        ) {
+          return;
+        }
+      }
+      const touching: readonly string[] = edgeMarkers.get(key) ?? [];
+      if (
+        touching.some(
+          (anchorId: string): boolean =>
+            ownAnchors === undefined || !ownAnchors.has(anchorId),
+        )
+      ) {
+        return;
+      }
+      relax(
+        stateOf(nxi, nyi, direction),
+        entryCost +
+          length +
+          (parallelOccupied && !inTrunk ? metrics.laneSpacing * 8 : 0) +
+          congestion +
+          quietCost +
+          (entryDirection !== 0 && entryDirection !== direction
+            ? metrics.bendPenalty
+            : 0),
+        parentState,
+      );
+    };
+
     let bestState: number = -1;
     let bestCost: number = Number.POSITIVE_INFINITY;
-    while (queue.size > 0) {
-      const entry: QueueEntry | undefined = queue.pop();
-      if (entry === undefined) {
-        break;
-      }
-      if (entry.cost > dist[entry.state] + 1e-9) {
+    while (heapState.length > 0) {
+      const state: number = heapPop();
+      if (searchClosed[state] === 1) {
         continue;
       }
-      if (entry.cost >= bestCost - 1e-9) {
+      searchClosed[state] = 1;
+      const cost: number = searchDistance[state];
+      if (cost >= bestCost - 1e-9) {
         break;
       }
-      const xi: number = xiOf(entry.state);
-      const yi: number = yiOf(entry.state);
-      const direction: number = directionOf(entry.state);
+      const xi: number = xiOf(state);
+      const yi: number = yiOf(state);
+      const direction: number = directionOf(state);
 
       const goalReached: boolean = request.endHorizontal
         ? yi === endRowIndex && xi === endLane
@@ -1679,127 +2400,24 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
             (!request.endHorizontal && direction === 1))
             ? metrics.bendPenalty
             : 0;
-        const total: number = entry.cost + finalMove + bend;
+        const total: number = cost + finalMove + bend;
         if (total < bestCost - 1e-9) {
           bestCost = total;
-          bestState = entry.state;
+          bestState = state;
         }
       }
 
-      const moves: {
-        xi: number;
-        yi: number;
-        direction: number;
-        length: number;
-        key: string;
-      }[] = [];
       if (xi + 1 < nx) {
-        moves.push({
-          xi: xi + 1,
-          yi,
-          direction: 1,
-          length: xs[xi + 1] - xs[xi],
-          key: `H:${yi}:${xi}`,
-        });
+        consider(cost, direction, state, xi + 1, yi, 1, xs[xi + 1] - xs[xi], `H:${yi}:${xi}`);
       }
       if (xi - 1 >= 0) {
-        moves.push({
-          xi: xi - 1,
-          yi,
-          direction: 1,
-          length: xs[xi] - xs[xi - 1],
-          key: `H:${yi}:${xi - 1}`,
-        });
+        consider(cost, direction, state, xi - 1, yi, 1, xs[xi] - xs[xi - 1], `H:${yi}:${xi - 1}`);
       }
       if (yi + 1 < ny) {
-        moves.push({
-          xi,
-          yi: yi + 1,
-          direction: 2,
-          length: ys[yi + 1] - ys[yi],
-          key: `V:${xi}:${yi}`,
-        });
+        consider(cost, direction, state, xi, yi + 1, 2, ys[yi + 1] - ys[yi], `V:${xi}:${yi}`);
       }
       if (yi - 1 >= 0) {
-        moves.push({
-          xi,
-          yi: yi - 1,
-          direction: 2,
-          length: ys[yi] - ys[yi - 1],
-          key: `V:${xi}:${yi - 1}`,
-        });
-      }
-      for (const move of moves) {
-        const blocked: boolean =
-          move.direction === 1
-            ? blockedHorizontal.has(move.key)
-            : blockedVertical.has(move.key);
-        if (blocked) {
-          continue;
-        }
-        const owners: readonly string[] = occupancy.get(move.key) ?? [];
-        /*
-         * Intentional bundling: an edge may be shared with a relationship
-         * that shares a field anchor, and the stub zone around an anchor is
-         * always exempt so converged endpoints can share their exit.
-         */
-        const inStubZone = (
-          anchor: ErPoint,
-          x1: number,
-          x2: number,
-          y1: number,
-          y2: number,
-        ): boolean =>
-          Math.min(x1, x2) >= anchor.x - ER_ANCHOR_STUB_DISTANCE &&
-          Math.max(x1, x2) <= anchor.x + ER_ANCHOR_STUB_DISTANCE &&
-          Math.min(y1, y2) >= anchor.y - ER_ANCHOR_STUB_DISTANCE &&
-          Math.max(y1, y2) <= anchor.y + ER_ANCHOR_STUB_DISTANCE;
-        const nextX: number = xs[move.xi];
-        const nextY: number = ys[move.yi];
-        const stubEdge: boolean =
-          inStubZone(
-            request.start,
-            Math.min(xs[xi], nextX),
-            Math.max(xs[xi], nextX),
-            Math.min(ys[yi], nextY),
-            Math.max(ys[yi], nextY),
-          ) ||
-          inStubZone(
-            request.end,
-            Math.min(xs[xi], nextX),
-            Math.max(xs[xi], nextX),
-            Math.min(ys[yi], nextY),
-            Math.max(ys[yi], nextY),
-          );
-        const unrelatedShared: boolean = owners.some(
-          (owner: string): boolean =>
-            !sharesAnchor(request.relationshipId, owner),
-        );
-        /*
-         * Mode 0 keeps every edge unique, mode 1 allows bundling with
-         * relationships that share an anchor, mode 2 is the last-resort soft
-         * pass. The stub zone is always exempt.
-         */
-        const mustDetour: boolean =
-          (mode === 0 && owners.length > 0) ||
-          ((mode === 1 || mode === 2) && unrelatedShared);
-        if (mustDetour && (mode === 2 || !stubEdge)) {
-          continue;
-        }
-        const sharedCost: number = owners.reduce(
-          (total: number, owner: string): number =>
-            total +
-            (sharesAnchor(request.relationshipId, owner)
-              ? metrics.occupancyPenalty
-              : metrics.occupancyPenalty * 100),
-          0,
-        );
-        const cost: number =
-          entry.cost +
-          move.length +
-          sharedCost +
-          (direction !== 0 && direction !== move.direction ? metrics.bendPenalty : 0);
-        relax(stateOf(move.xi, move.yi, move.direction), cost, entry.state);
+        consider(cost, direction, state, xi, yi - 1, 2, ys[yi] - ys[yi - 1], `V:${xi}:${yi - 1}`);
       }
     }
 
@@ -1811,7 +2429,7 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
     let cursor: number = bestState;
     while (cursor !== -1) {
       chain.push(cursor);
-      cursor = previous[cursor];
+      cursor = searchPrevious[cursor];
     }
     chain.reverse();
 
@@ -1835,32 +2453,26 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
     }
     const simplified: readonly ErPoint[] = simplify(points);
 
-    recordOccupancy(simplified, xs, ys, occupancy, request.relationshipId);
+    // A planning pass must not claim lanes for the relationship it plans.
+    if (!ignoreOccupancy) {
+      recordOccupancy(simplified, xs, ys, occupancy, request.relationshipId);
+    }
 
     return simplified;
   };
 
-  const route = (request: RouteRequest): readonly ErPoint[] => {
-    for (const mode of [0, 1, 2]) {
-      const attempt: readonly ErPoint[] | null = routeOnce(request, mode);
-      if (attempt !== null) {
-        return attempt;
-      }
-    }
-    const soft: readonly ErPoint[] | null = routeOnce(request, 3);
-    return soft ?? simplify([request.start, request.end]);
-  };
-
   interface RawRelationshipRoute {
     readonly index: number;
-    readonly points: readonly ErPoint[];
     readonly selfLoop: boolean;
+    points: readonly ErPoint[];
   }
 
   const routes: RawRelationshipRoute[] = [];
-  const selfLoopCounter: Map<string, number> = new Map<string, number>();
-
-  document.relationships.forEach((relationship, index: number): void => {
+  /** Lane ownership: each lattice edge records the relationships using it. */
+  const occupancy: Map<string, string[]> = new Map<string, string[]>();
+  /** Chip rects reserved for labels; later routes keep clear of them. */
+  const labelReservations: Rect[] = [];
+  document.relationships.forEach((relationship: ErRelationship, index: number): void => {
     const fromAnchor: ErFieldAnchor | null = anchorFor(index, "from");
     const toAnchor: ErFieldAnchor | null = anchorFor(index, "to");
     if (fromAnchor === null || toAnchor === null) {
@@ -1877,11 +2489,560 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
       return;
     }
 
-    if (relationship.left === relationship.right) {
-      const loopIndex: number = selfLoopCounter.get(relationship.left) ?? 0;
-      selfLoopCounter.set(relationship.left, loopIndex + 1);
+    /*
+     * Non-self relationships are routed by the solver below, and self loops
+     * after it so they can step around the reserved runs.
+     */
+    routes.push({
+      index,
+      selfLoop: relationship.left === relationship.right,
+      points: [],
+    });
+  });
+
+  /**
+   * Label-space reservation hook, installed by the solver: reserve a chip rect,
+   * rip up the runs that cross it, and re-route them around it.
+   */
+  let rerouteAroundLabel: ((rect: Rect) => readonly number[] | null) | null = null;
+  /** True when the bounded exact solver produced the drawn routes. */
+  let solvedExact: boolean = false;
+  /** Move one relationship itself to a quieter route, for a stuck label. */
+  let rerouteSelf: ((index: number) => boolean) | null = null;
+  /** Detour a stuck relationship through open space so its label fits. */
+  let detourForLabel: ((index: number) => boolean) | null = null;
+
+  if (!fastRouting) {
+    interface RouteJob {
+      readonly index: number;
+      readonly relationshipId: string;
+      readonly request: RouteRequest;
+      readonly distance: number;
+    }
+
+    /*
+     * Every non-self relationship is a job. One exclusive pass routes them in
+     * source order; only a conflict triggers the bounded guided rip-up, and a
+     * final planning pass keeps the layout contained if that cannot converge.
+     */
+    const jobs: RouteJob[] = [];
+    document.relationships.forEach(
+      (relationship: ErRelationship, index: number): void => {
+        if (relationship.left === relationship.right) {
+          return;
+        }
+        const fromAnchor: ErFieldAnchor | null = anchorFor(index, "from");
+        const toAnchor: ErFieldAnchor | null = anchorFor(index, "to");
+        if (fromAnchor === null || toAnchor === null) {
+          return;
+        }
+        const fromEntity: ErPositionedEntity | undefined = entityById.get(
+          relationship.left,
+        );
+        const toEntity: ErPositionedEntity | undefined = entityById.get(
+          relationship.right,
+        );
+        jobs.push({
+          index,
+          relationshipId: relationship.id,
+          distance:
+            Math.abs(fromAnchor.x - toAnchor.x) +
+            Math.abs(fromAnchor.y - toAnchor.y),
+          request: {
+            relationshipId: relationship.id,
+            start: { x: fromAnchor.x, y: fromAnchor.y },
+            startHorizontal: true,
+            startChannels: [
+              exitLaneByEndpoint.get(`${index}:from`) ??
+                (fromEntity?.x ?? fromAnchor.x) - metrics.routeClearance,
+            ],
+            end: { x: toAnchor.x, y: toAnchor.y },
+            endHorizontal: true,
+            endChannels: [
+              exitLaneByEndpoint.get(`${index}:to`) ??
+                (toEntity?.x ?? toAnchor.x) - metrics.routeClearance,
+            ],
+          },
+        });
+      },
+    );
+
+    /** Undo one relationship's claims so a rip-up can retry it. */
+    const removeOccupancy = (relationshipId: string): void => {
+      for (const [key, owners] of occupancy) {
+        const kept: string[] = owners.filter(
+          (owner: string): boolean => owner !== relationshipId,
+        );
+        if (kept.length === 0) {
+          occupancy.delete(key);
+        } else {
+          occupancy.set(key, kept);
+        }
+      }
+    };
+
+    const routeExclusive = (
+      order: readonly RouteJob[],
+    ): Map<number, readonly ErPoint[]> | null => {
+      occupancy.clear();
+      labelReservations.length = 0;
+      const routed: Map<number, readonly ErPoint[]> = new Map<
+        number,
+        readonly ErPoint[]
+      >();
+      for (const job of order) {
+        const points: readonly ErPoint[] | null = routeOnce(job.request);
+        if (points === null) {
+          return null;
+        }
+        routed.set(job.index, points);
+      }
+      return routed;
+    };
+
+    /*
+     * Guided rip-up: when a job fails, plan the path it would take with the
+     * lanes empty, find the routed relationships that plan conflicts with, and
+     * rip them up. Both are retried, so the conflicting group is resolved
+     * instead of cycling between unrelated routes.
+     */
+    const routeGuided = (
+      order: readonly RouteJob[],
+      budget: number,
+    ): Map<number, readonly ErPoint[]> | null => {
+      occupancy.clear();
+      labelReservations.length = 0;
+      const routed: Map<number, readonly ErPoint[]> = new Map<
+        number,
+        readonly ErPoint[]
+      >();
+      const queue: RouteJob[] = [...order];
+      for (let step: number = 0; step < budget && queue.length > 0; step += 1) {
+        const job: RouteJob = queue.shift() as RouteJob;
+        const points: readonly ErPoint[] | null = routeOnce(job.request);
+        if (points !== null) {
+          routed.set(job.index, points);
+          continue;
+        }
+        const dream: readonly ErPoint[] | null = routeOnce(job.request, {
+          ignoreOccupancy: true,
+        });
+        if (dream === null) {
+          return null;
+        }
+        const victims: RouteJob[] = [];
+        for (const key of claimedEdges(dream, xs, ys)) {
+          for (const edgeKey of [key, ...parallelKeys(key)]) {
+            for (const owner of occupancy.get(edgeKey) ?? []) {
+              const candidate: RouteJob | undefined = jobs.find(
+                (entry: RouteJob): boolean => entry.relationshipId === owner,
+              );
+              if (
+                candidate !== undefined &&
+                routed.has(candidate.index) &&
+                !victims.includes(candidate)
+              ) {
+                victims.push(candidate);
+              }
+            }
+          }
+        }
+        if (victims.length === 0) {
+          return null;
+        }
+        for (const victim of victims) {
+          removeOccupancy(victim.relationshipId);
+          routed.delete(victim.index);
+        }
+        queue.unshift(...victims, job);
+      }
+      return queue.length === 0 ? routed : null;
+    };
+
+    const anchorById: Map<string, ErFieldAnchor> = new Map<string, ErFieldAnchor>();
+    for (const anchor of fieldAnchors) {
+      anchorById.set(anchor.id, anchor);
+    }
+
+    /** True when an edge is only the shared exit stub of all its owners. */
+    const isStubEdge = (key: string, owners: readonly string[]): boolean => {
+      if (owners.length === 0) {
+        return false;
+      }
+      let shared: Set<string> | null = null;
+      for (const owner of owners) {
+        const ids: ReadonlySet<string> | undefined =
+          anchorIdsByRelationship.get(owner);
+        if (ids === undefined) {
+          return false;
+        }
+        shared =
+          shared === null
+            ? new Set<string>(ids)
+            : new Set<string>(
+                [...shared].filter((id: string): boolean => ids.has(id)),
+              );
+        if (shared.size === 0) {
+          return false;
+        }
+      }
+      if (shared === null) {
+        return false;
+      }
+      const parts: string[] = key.split(":");
+      const horizontal: boolean = parts[0] === "H";
+      // Keys are `H:${yi}:${xi}` and `V:${xi}:${yi}` (recordOccupancy).
+      const xi: number = horizontal ? Number(parts[2]) : Number(parts[1]);
+      const yi: number = horizontal ? Number(parts[1]) : Number(parts[2]);
+      const x1: number = xs[xi];
+      const x2: number = horizontal ? xs[xi + 1] : xs[xi];
+      const y1: number = ys[yi];
+      const y2: number = horizontal ? ys[yi] : ys[yi + 1];
+      for (const id of shared) {
+        const anchor: ErFieldAnchor | undefined = anchorById.get(id);
+        if (anchor === undefined) {
+          continue;
+        }
+        if (
+          !horizontal ||
+          Math.abs(y1 - anchor.y) > 1e-9 ||
+          Math.abs(y2 - anchor.y) > 1e-9 ||
+          Math.min(x1, x2) < anchor.x - ER_ANCHOR_STUB_DISTANCE - 1e-9 ||
+          Math.max(x1, x2) > anchor.x + 1e-9
+        ) {
+          continue;
+        }
+        return true;
+      }
+      return false;
+    };
+
+    const routeNegotiated = (
+      order: readonly RouteJob[],
+    ): Map<number, readonly ErPoint[]> | null => {
+      const history: Map<string, number> = new Map<string, number>();
+      for (let iteration: number = 0; iteration < 8; iteration += 1) {
+        occupancy.clear();
+        const routed: Map<number, readonly ErPoint[]> = new Map<
+          number,
+          readonly ErPoint[]
+        >();
+        let failed: boolean = false;
+        for (const job of order) {
+          const points: readonly ErPoint[] | null = routeOnce(job.request, {
+            soft: true,
+            presentPenalty: 240 + iteration * 60,
+            history,
+          });
+          if (points === null) {
+            failed = true;
+            break;
+          }
+          routed.set(job.index, points);
+        }
+        if (failed) {
+          continue;
+        }
+        const congested: string[] = [];
+        for (const [key, owners] of occupancy) {
+          if (owners.length > 1 && !isStubEdge(key, owners)) {
+            congested.push(key);
+          }
+        }
+        if (congested.length === 0) {
+          return routed;
+        }
+        for (const key of congested) {
+          history.set(key, (history.get(key) ?? 0) + 1);
+        }
+      }
+      return null;
+    };
+
+    const bySource: RouteJob[] = [...jobs];
+    const byDistance: RouteJob[] = [...jobs].sort(
+      (a: RouteJob, b: RouteJob): number =>
+        a.distance - b.distance || a.index - b.index,
+    );
+    const budget: number = jobs.length * 6 + 24;
+    let solved: Map<number, readonly ErPoint[]> | null =
+      routeExclusive(byDistance);
+    if (solved === null) {
+      solved = routeExclusive(bySource);
+    }
+    if (solved === null) {
+      solved = routeGuided(byDistance, budget);
+    }
+    if (solved === null) {
+      solved = routeGuided(bySource, budget);
+    }
+    if (solved === null) {
+      solved = routeNegotiated(byDistance);
+    }
+    if (solved === null) {
+      solved = routeNegotiated(bySource);
+    }
+
+    if (solved !== null) {
+      solvedExact = true;
+      for (const entry of solved) {
+        const route: RawRelationshipRoute | undefined = routes.find(
+          (candidate: RawRelationshipRoute): boolean =>
+            candidate.index === entry[0],
+        );
+        if (route !== undefined) {
+          route.points = entry[1];
+        }
+      }
+    } else {
+      /*
+       * Last resort: contained, deterministic planning routes. The
+       * verification suite rejects residual bundles, so this is only for
+       * documents beyond the tested capacity.
+       */
+      occupancy.clear();
+      for (const job of jobs) {
+        const points: readonly ErPoint[] =
+          routeOnce(job.request, { ignoreOccupancy: true }) ??
+          // Orthogonal dogleg: never a diagonal even beyond capacity.
+          simplify([
+            job.request.start,
+            { x: job.request.start.x, y: job.request.end.y },
+            job.request.end,
+          ]);
+        const route: RawRelationshipRoute | undefined = routes.find(
+          (candidate: RawRelationshipRoute): boolean =>
+            candidate.index === job.index,
+        );
+        if (route !== undefined) {
+          route.points = points;
+        }
+      }
+    }
+    if (solved !== null) {
+      const current: Map<number, readonly ErPoint[]> = solved;
+      rerouteAroundLabel = (rect: Rect): readonly number[] | null => {
+        const reserved: Rect = {
+          x: rect.x - metrics.labelClearance,
+          y: rect.y - metrics.labelClearance,
+          width: rect.width + metrics.labelClearance * 2,
+          height: rect.height + metrics.labelClearance * 2,
+        };
+        const blockers: RouteJob[] = [];
+        for (const [index, points] of current) {
+          let crosses: boolean = false;
+          for (let step: number = 0; step < points.length - 1 && !crosses; step += 1) {
+            crosses = segmentTouchesRect(points[step], points[step + 1], reserved);
+          }
+          if (!crosses) {
+            continue;
+          }
+          const job: RouteJob | undefined = jobs.find(
+            (entry: RouteJob): boolean => entry.index === index,
+          );
+          if (job !== undefined) {
+            blockers.push(job);
+          }
+        }
+        if (blockers.length === 0 || blockers.length > 16) {
+          return null;
+        }
+        const saved: [RouteJob, readonly ErPoint[]][] = blockers.map(
+          (job: RouteJob): [RouteJob, readonly ErPoint[]] => [
+            job,
+            current.get(job.index) as readonly ErPoint[],
+          ],
+        );
+        labelReservations.push(reserved);
+        for (const job of blockers) {
+          removeOccupancy(job.relationshipId);
+          current.delete(job.index);
+        }
+        let ok: boolean = true;
+        for (const job of blockers) {
+          const points: readonly ErPoint[] | null = routeOnce(job.request);
+          /*
+           * The anchor stub is outside the search, so a route can still end
+           * up crossing the reservation through it; that is a failed reroute.
+           */
+          const crossesStub: boolean =
+            points !== null &&
+            points.some(
+              (point: ErPoint, step: number): boolean =>
+                step < points.length - 1 &&
+                segmentTouchesRect(point, points[step + 1], reserved),
+            );
+          if (points === null || crossesStub) {
+            ok = false;
+            break;
+          }
+          current.set(job.index, points);
+        }
+        if (!ok) {
+          labelReservations.pop();
+          for (const job of blockers) {
+            removeOccupancy(job.relationshipId);
+          }
+          for (const [job, points] of saved) {
+            current.set(job.index, points);
+            recordOccupancy(points, xs, ys, occupancy, job.relationshipId);
+          }
+          return null;
+        }
+        for (const job of blockers) {
+          const route: RawRelationshipRoute | undefined = routes.find(
+            (candidate: RawRelationshipRoute): boolean =>
+              candidate.index === job.index,
+          );
+          if (route !== undefined) {
+            route.points = current.get(job.index) as readonly ErPoint[];
+          }
+        }
+        return blockers.map((job: RouteJob): number => job.index);
+      };
+      rerouteSelf = (index: number): boolean => {
+        const job: RouteJob | undefined = jobs.find(
+          (entry: RouteJob): boolean => entry.index === index,
+        );
+        const previous: readonly ErPoint[] | undefined = current.get(index);
+        if (job === undefined || previous === undefined) {
+          return false;
+        }
+        removeOccupancy(job.relationshipId);
+        current.delete(index);
+        const points: readonly ErPoint[] | null = routeOnce(job.request, {
+          quiet: true,
+        });
+        if (points === null) {
+          current.set(index, previous);
+          recordOccupancy(previous, xs, ys, occupancy, job.relationshipId);
+          return false;
+        }
+        current.set(index, points);
+        const route: RawRelationshipRoute | undefined = routes.find(
+          (candidate: RawRelationshipRoute): boolean =>
+            candidate.index === index,
+        );
+        if (route !== undefined) {
+          route.points = points;
+        }
+        return true;
+      };
+      detourForLabel = (index: number): boolean => {
+        const job: RouteJob | undefined = jobs.find(
+          (entry: RouteJob): boolean => entry.index === index,
+        );
+        const previous: readonly ErPoint[] | undefined = current.get(index);
+        if (job === undefined || previous === undefined) {
+          return false;
+        }
+        const middleX: number = Math.floor(xs.length / 2);
+        const middleY: number = Math.floor(ys.length / 2);
+        const waypoints: ErPoint[] = [
+          { x: xs[0], y: ys[middleY] },
+          { x: xs[xs.length - 1], y: ys[middleY] },
+          { x: xs[middleX], y: ys[0] },
+          { x: xs[middleX], y: ys[ys.length - 1] },
+        ];
+        for (const waypoint of waypoints) {
+          removeOccupancy(job.relationshipId);
+          current.delete(index);
+          const first: readonly ErPoint[] | null = routeOnce({
+            relationshipId: job.relationshipId,
+            start: job.request.start,
+            startHorizontal: true,
+            startChannels: job.request.startChannels,
+            end: waypoint,
+            endHorizontal: false,
+            endChannels: [waypoint.x],
+          });
+          if (first === null) {
+            continue;
+          }
+          const second: readonly ErPoint[] | null = routeOnce({
+            relationshipId: job.relationshipId,
+            start: waypoint,
+            startHorizontal: false,
+            startChannels: [waypoint.x],
+            end: job.request.end,
+            endHorizontal: true,
+            endChannels: job.request.endChannels,
+          });
+          if (second === null) {
+            removeOccupancy(job.relationshipId);
+            continue;
+          }
+          const combined: readonly ErPoint[] = simplify([
+            ...first,
+            ...second.slice(1),
+          ]);
+          current.set(index, combined);
+          const route: RawRelationshipRoute | undefined = routes.find(
+            (candidate: RawRelationshipRoute): boolean =>
+              candidate.index === index,
+          );
+          if (route !== undefined) {
+            route.points = combined;
+          }
+          return true;
+        }
+        current.set(index, previous);
+        recordOccupancy(previous, xs, ys, occupancy, job.relationshipId);
+        return false;
+      };
+    }
+  }
+
+  if (!fastRouting) {
+    /*
+     * Self loops are routed last: each needs one free vertical lane beside its
+     * card, and every other relationship has already reserved its runs.
+     */
+    const loopCounter: Map<string, number> = new Map<string, number>();
+    for (const loop of routes) {
+      if (!loop.selfLoop) {
+        continue;
+      }
+      const fromAnchor: ErFieldAnchor | null = anchorFor(loop.index, "from");
+      const toAnchor: ErFieldAnchor | null = anchorFor(loop.index, "to");
+      if (fromAnchor === null || toAnchor === null) {
+        continue;
+      }
+      const relationship: ErRelationship = document.relationships[loop.index];
+      const loopIndex: number = loopCounter.get(relationship.left) ?? 0;
+      loopCounter.set(relationship.left, loopIndex + 1);
       const fromColumn: number = placedById.get(relationship.left)?.column ?? 0;
       const lanes: readonly number[] = verticalLanes.byGap[fromColumn] ?? [];
+      const spanFree = (lane: number): boolean => {
+        const xi: number = xs.findIndex(
+          (value: number): boolean => Math.abs(value - lane) < 1e-9,
+        );
+        if (xi === -1) {
+          return false;
+        }
+        const minY: number = Math.min(fromAnchor.y, toAnchor.y);
+        const maxY: number = Math.max(fromAnchor.y, toAnchor.y);
+        for (let yi: number = 0; yi < ys.length - 1; yi += 1) {
+          if (ys[yi + 1] < minY - 1e-9 || ys[yi] > maxY + 1e-9) {
+            continue;
+          }
+          if ((occupancy.get(`V:${xi}:${yi}`) ?? []).length > 0) {
+            return false;
+          }
+          if (
+            labelReservations.some((reserved: Rect): boolean =>
+              segmentTouchesRect(
+                { x: lane, y: ys[yi] },
+                { x: lane, y: ys[yi + 1] },
+                reserved,
+              ),
+            )
+          ) {
+            return false;
+          }
+        }
+        return true;
+      };
       const laneScore = (lane: number): number => {
         const xi: number = xs.findIndex(
           (value: number): boolean => Math.abs(value - lane) < 1e-9,
@@ -1896,110 +3057,319 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
         return score;
       };
       const ordered: readonly number[] = [...lanes].sort(
-        (a: number, b: number): number => laneScore(a) - laneScore(b) || a - b,
+        (a: number, b: number): number =>
+          Number(spanFree(b)) - Number(spanFree(a)) ||
+          laneScore(a) - laneScore(b) ||
+          a - b,
       );
       const lane: number =
         ordered[loopIndex % Math.max(1, ordered.length)] ??
         fromAnchor.x - metrics.selfLoopSize;
-      const points: readonly ErPoint[] = simplify([
+      loop.points = simplify([
         { x: fromAnchor.x, y: fromAnchor.y },
         { x: lane, y: fromAnchor.y },
         { x: lane, y: toAnchor.y },
         { x: toAnchor.x, y: toAnchor.y },
       ]);
-      recordOccupancy(points, xs, ys, occupancy, relationship.id);
-      routes.push({ index, selfLoop: true, points });
-      return;
+      recordOccupancy(loop.points, xs, ys, occupancy, relationship.id);
     }
-
-    const fromEntity: ErPositionedEntity | undefined = entityById.get(
-      relationship.left,
-    );
-    const toEntity: ErPositionedEntity | undefined = entityById.get(
-      relationship.right,
-    );
-    const points: readonly ErPoint[] = route({
-      relationshipId: relationship.id,
-      start: { x: fromAnchor.x, y: fromAnchor.y },
-      startHorizontal: true,
-      startChannels: [
-        (fromEntity?.x ?? fromAnchor.x) - metrics.routeClearance,
-      ],
-      end: { x: toAnchor.x, y: toAnchor.y },
-      endHorizontal: true,
-      endChannels: [(toEntity?.x ?? toAnchor.x) - metrics.routeClearance],
-    });
-    routes.push({ index, selfLoop: false, points });
-  });
-
-  interface PendingLabel {
-    readonly index: number;
-    readonly text: string;
-    readonly lines: readonly string[];
-    readonly chipWidth: number;
-    readonly chipHeight: number;
   }
-  const pendingLabels: PendingLabel[] = [];
-  document.relationships.forEach((relationship, index: number): void => {
-    if (relationship.label === null || relationship.label.trim() === "") {
-      return;
-    }
-    const chip = chipOf(relationship.label, relationship.labelLines, metrics);
-    pendingLabels.push({
-      index,
-      text: relationship.label,
-      lines: chip.lines,
-      chipWidth: chip.width,
-      chipHeight: chip.height,
-    });
-  });
-  pendingLabels.sort(
-    (a: PendingLabel, b: PendingLabel): number =>
-      b.chipWidth * b.chipHeight - a.chipWidth * a.chipHeight || a.index - b.index,
-  );
 
+  const segmentsByIndex: Map<number, RouteSegment[]> = new Map<
+    number,
+    RouteSegment[]
+  >();
+  for (const route of routes) {
+    const segments: RouteSegment[] = [];
+    for (let index: number = 0; index < route.points.length - 1; index += 1) {
+      segments.push({ a: route.points[index], b: route.points[index + 1] });
+    }
+    segmentsByIndex.set(route.index, segments);
+  }
   const placedLabels: Rect[] = [];
+  const placedOwners: number[] = [];
   const labelByIndex: Map<number, ErPositionedLabel> = new Map<number, ErPositionedLabel>();
-  for (const pending of pendingLabels) {
-    const routePoints: readonly ErPoint[] = routes.find(
-      (candidate: RawRelationshipRoute): boolean => candidate.index === pending.index,
+  const routeOf = (index: number): readonly ErPoint[] =>
+    routes.find(
+      (candidate: RawRelationshipRoute): boolean => candidate.index === index,
     )?.points ?? [];
-    const targetAnchor: ErFieldAnchor | null = anchorFor(pending.index, "to");
-    const lastRoutePoint: ErPoint | undefined = routePoints[routePoints.length - 1];
-    const target: ErPoint =
-      targetAnchor !== null
-        ? { x: targetAnchor.x, y: targetAnchor.y }
-        : lastRoutePoint ?? { x: 0, y: 0 };
-    const keepOuts: Rect[] = [];
-    for (const anchor of [routePoints[0], lastRoutePoint]) {
-      if (anchor === undefined) {
+
+  /** Live segments of every relationship except `exclude`. */
+  const liveSegments = (exclude: number): RouteSegment[] => {
+    const segments: RouteSegment[] = [];
+    for (const candidateRoute of routes) {
+      if (candidateRoute.index === exclude) {
         continue;
       }
-      keepOuts.push({
-        x: anchor.x - metrics.markerZone,
-        y: anchor.y - metrics.markerZone,
-        width: metrics.markerZone * 2,
-        height: metrics.markerZone * 2,
-      });
+      for (
+        let step: number = 0;
+        step < candidateRoute.points.length - 1;
+        step += 1
+      ) {
+        segments.push({
+          a: candidateRoute.points[step],
+          b: candidateRoute.points[step + 1],
+        });
+      }
     }
-    const label: ErPositionedLabel = placeLabel(
-      pending.text,
-      pending.lines,
-      routePoints,
-      keepOuts,
-      cardRects,
-      placedLabels,
-      horizontalLanes.all,
-      target,
-      metrics,
-    );
-    placedLabels.push({
+    return segments;
+  };
+
+  const recordLabel = (index: number, label: ErPositionedLabel): void => {
+    const rect: Rect = {
       x: label.x,
       y: label.y,
       width: label.width,
       height: label.height,
-    });
-    labelByIndex.set(pending.index, label);
+    };
+    placedLabels.push(rect);
+    placedOwners.push(index);
+    labelByIndex.set(index, label);
+    const reserved: Rect = {
+      x: rect.x - metrics.labelClearance,
+      y: rect.y - metrics.labelClearance,
+      width: rect.width + metrics.labelClearance * 2,
+      height: rect.height + metrics.labelClearance * 2,
+    };
+    if (!labelReservations.some((existing: Rect): boolean => sameRect(existing, reserved))) {
+      labelReservations.push(reserved);
+    }
+  };
+
+  /** Drop a placed chip and its routing reservation after its route moved. */
+  const releasePlacedLabel = (index: number): void => {
+    const at: number = placedOwners.indexOf(index);
+    if (at !== -1) {
+      const rect: Rect = placedLabels[at];
+      placedOwners.splice(at, 1);
+      placedLabels.splice(at, 1);
+      const reserved: Rect = {
+        x: rect.x - metrics.labelClearance,
+        y: rect.y - metrics.labelClearance,
+        width: rect.width + metrics.labelClearance * 2,
+        height: rect.height + metrics.labelClearance * 2,
+      };
+      const reservationAt: number = labelReservations.findIndex(
+        (existing: Rect): boolean => sameRect(existing, reserved),
+      );
+      if (reservationAt !== -1) {
+        labelReservations.splice(reservationAt, 1);
+      }
+    }
+    labelByIndex.delete(index);
+  };
+
+  const ownDistanceOf = (
+    points: readonly ErPoint[],
+    rect: Rect,
+  ): number => {
+    let best: number = Number.POSITIVE_INFINITY;
+    for (let index: number = 0; index < points.length - 1; index += 1) {
+      best = Math.min(
+        best,
+        segmentRectDistance(points[index], points[index + 1], rect),
+      );
+    }
+    return best;
+  };
+
+  const ownHitsOf = (points: readonly ErPoint[], rect: Rect): number => {
+    let hits: number = 0;
+    for (let index: number = 0; index < points.length - 1; index += 1) {
+      if (segmentRectDistance(points[index], points[index + 1], rect) <= 1e-9) {
+        hits += 1;
+      }
+    }
+    return hits;
+  };
+
+  const elbowInside = (points: readonly ErPoint[], rect: Rect): boolean =>
+    points.some(
+      (point: ErPoint, index: number): boolean =>
+        index > 0 &&
+        index < points.length - 1 &&
+        point.x > rect.x + 1e-9 &&
+        point.x < rect.x + rect.width - 1e-9 &&
+        point.y > rect.y + 1e-9 &&
+        point.y < rect.y + rect.height - 1e-9,
+    );
+
+  /** Chips whose route moved under them, waiting for a new slot. */
+  const displaced: PendingLabel[] = [];
+
+  const chipReach = (pending: PendingLabel): number =>
+    Math.hypot(pending.chipWidth, pending.chipHeight) / 2 +
+    metrics.labelClearance;
+
+  const placePending = (pending: PendingLabel): ErPositionedLabel | null => {
+    const targetAnchor: ErFieldAnchor | null = anchorFor(pending.index, "to");
+    const targetOf = (): ErPoint => {
+      const last: ErPoint | undefined = routeOf(pending.index).at(-1);
+      return targetAnchor !== null
+        ? { x: targetAnchor.x, y: targetAnchor.y }
+        : last ?? { x: 0, y: 0 };
+    };
+    const candidates: Rect[] = [];
+    const attempt = (): ErPositionedLabel | null =>
+      placeLabel(
+        pending.text,
+        pending.lines,
+        routeOf(pending.index),
+        cardRects,
+        placedLabels,
+        liveSegments(pending.index),
+        anchorKeepOuts,
+        targetOf(),
+        metrics,
+        candidates,
+      );
+    let label: ErPositionedLabel | null = attempt();
+    let attempts: number = 0;
+    /*
+     * No clear attached slot: reserve the best attached candidate, re-route
+     * the runs crossing it, and try again. A relationship that moved loses
+     * its chip, which is re-placed after this one settles.
+     */
+    while (label === null && attempts < 12) {
+      attempts += 1;
+      if (candidates.length === 0) {
+        if (detourForLabel !== null && detourForLabel(pending.index)) {
+          candidates.length = 0;
+          label = attempt();
+          continue;
+        }
+        if (rerouteSelf !== null && rerouteSelf(pending.index)) {
+          candidates.length = 0;
+          label = attempt();
+          continue;
+        }
+        /*
+         * A placed chip may be the only obstruction: rip up the chips near
+         * this route, place this one, and let the displacement queue re-place
+         * them afterwards.
+         */
+        const route: readonly ErPoint[] = routeOf(pending.index);
+        const reach: Rect = {
+          x: Math.min(...route.map((point: ErPoint): number => point.x)) - chipReach(pending),
+          y: Math.min(...route.map((point: ErPoint): number => point.y)) - chipReach(pending),
+          width:
+            Math.max(...route.map((point: ErPoint): number => point.x)) -
+            Math.min(...route.map((point: ErPoint): number => point.x)) +
+            chipReach(pending) * 2,
+          height:
+            Math.max(...route.map((point: ErPoint): number => point.y)) -
+            Math.min(...route.map((point: ErPoint): number => point.y)) +
+            chipReach(pending) * 2,
+        };
+        const blocking: number[] = [];
+        placedOwners.forEach((owner: number, at: number): void => {
+          if (rectDistance(placedLabels[at], reach) <= 0 && blocking.length < 3) {
+            blocking.push(owner);
+          }
+        });
+        if (blocking.length === 0) {
+          continue;
+        }
+        for (const owner of blocking) {
+          const stale: PendingLabel | undefined = pendingByIndex.get(owner);
+          releasePlacedLabel(owner);
+          if (stale !== undefined) {
+            displaced.push(stale);
+          }
+        }
+        candidates.length = 0;
+        label = attempt();
+        continue;
+      }
+      const reserved: Rect = candidates.shift() as Rect;
+      const moved: readonly number[] | null =
+        rerouteAroundLabel === null ? null : rerouteAroundLabel(reserved);
+      if (moved === null) {
+        if (rerouteSelf !== null && rerouteSelf(pending.index)) {
+          candidates.length = 0;
+          label = attempt();
+        }
+        continue;
+      }
+      for (const index of moved) {
+        if (index !== pending.index && labelByIndex.has(index)) {
+          const stale: PendingLabel | undefined = pendingByIndex.get(index);
+          releasePlacedLabel(index);
+          if (stale !== undefined) {
+            displaced.push(stale);
+          }
+        }
+      }
+      candidates.length = 0;
+      label = attempt();
+    }
+    return label;
+  };
+
+  const displacedTries: Map<number, number> = new Map<number, number>();
+  const drainDisplaced = (): void => {
+    let guard: number = 0;
+    while (displaced.length > 0 && guard < pendingLabels.length * 2) {
+      guard += 1;
+      const pending: PendingLabel = displaced.shift() as PendingLabel;
+      if (labelByIndex.has(pending.index)) {
+        continue;
+      }
+      const label: ErPositionedLabel | null = placePending(pending);
+      if (label !== null) {
+        recordLabel(pending.index, label);
+        continue;
+      }
+      // Bounded retries: a label that keeps failing stops competing.
+      const tries: number = (displacedTries.get(pending.index) ?? 0) + 1;
+      displacedTries.set(pending.index, tries);
+      if (tries < 2) {
+        displaced.push(pending);
+      }
+    }
+  };
+
+  for (const pending of pendingLabels) {
+    const label: ErPositionedLabel | null = placePending(pending);
+    if (label !== null) {
+      recordLabel(pending.index, label);
+    }
+    drainDisplaced();
+  }
+  drainDisplaced();
+
+  /*
+   * Final validation: a chip must cover exactly one own straight segment, hold
+   * no own elbow, stay within labelGap of its own route, and clear every other
+   * segment. Anything that fails is released and re-placed.
+   */
+  for (let pass: number = 0; pass < 4; pass += 1) {
+    const position: number = placedOwners.findIndex(
+      (owner: number, at: number): boolean => {
+        const rect: Rect = placedLabels[at];
+        const own: readonly ErPoint[] = routeOf(owner);
+        return (
+          ownHitsOf(own, rect) !== 1 ||
+          elbowInside(own, rect) ||
+          ownDistanceOf(own, rect) > metrics.labelGap + 1e-9 ||
+          liveSegments(owner).some(
+            (segment: RouteSegment): boolean =>
+              segmentRectDistance(segment.a, segment.b, rect) <
+              metrics.labelClearance - 1e-9,
+          )
+        );
+      },
+    );
+    if (position === -1) {
+      break;
+    }
+    const owner: number = placedOwners[position];
+    const pending: PendingLabel | undefined = pendingByIndex.get(owner);
+    releasePlacedLabel(owner);
+    if (pending !== undefined) {
+      displaced.push(pending);
+    }
+    drainDisplaced();
   }
 
   const relationships: readonly ErPositionedRelationship[] = document.relationships.map(
@@ -2127,6 +3497,10 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
     height: maxY - minY + metrics.margin * 2,
   };
 
+  const exact: boolean =
+    !fastRouting &&
+    solvedExact &&
+    labelByIndex.size === pendingLabels.length;
   return {
     width: bounds.width,
     height: bounds.height,
@@ -2134,8 +3508,23 @@ export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
     entities,
     relationships,
     fieldAnchors,
+    routing: exact ? "exact" : "degraded",
   };
 }
+
+/**
+ * Lay out a parsed ER diagram. All visual numbers come from `metrics`; the
+ * result is deterministic for the same document and metrics.
+ *
+ * A label stays attached to its own relationship and clear of everything
+ * else; when the compact gaps leave no such slot, the label's space is
+ * reserved and the conflicting runs are re-routed around it.
+ */
+export function layoutEr(document: ErDocument, metrics: ErMetrics): ErLayout {
+  return layoutErOnce(document, metrics, []);
+}
+
+
 
 /**
  * True when a layout has nothing to draw. The reader shows its designed empty

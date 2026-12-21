@@ -60,6 +60,12 @@ figure#er {
     }
 
     & > g#relationshipLabels > g#relationshipLabel {
+      /*
+       * The label chip and text are part of their owning relationship's hit
+       * target; the figure's pointer-events: none still clears the rest.
+       */
+      pointer-events: auto;
+
       & > rect#labelChip {
         fill: var(--bg);
         stroke: var(--line);

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { parseMermaidEr } from "./parse-mermaid";
+import { resolveErFields, splitErLabel } from "./fields";
 import type {
   ErAttribute,
   ErDocument,
@@ -36,6 +37,52 @@ function entityNamed(document: ErDocument, id: string): ErEntity {
 function codes(result: ErParseResult): readonly string[] {
   return result.issues.map((issue: ErIssue): string => issue.code);
 }
+
+describe("splitErLabel", () => {
+  test("splits a final top-level parenthetical into display label and alias", () => {
+    expect(splitErLabel("Post.authorId (PostAuthor)")).toEqual({
+      displayLabel: "Post.authorId",
+      alias: "PostAuthor",
+    });
+    expect(splitErLabel("  A (B)  ")).toEqual({ displayLabel: "A", alias: "B" });
+    // Only the final parenthetical is the alias; earlier ones are text.
+    expect(splitErLabel("A (x) (B)")).toEqual({
+      displayLabel: "A (x)",
+      alias: "B",
+    });
+  });
+
+  test("keeps the full trimmed label when there is no usable alias", () => {
+    expect(splitErLabel(null)).toEqual({ displayLabel: "", alias: null });
+    expect(splitErLabel("plain")).toEqual({ displayLabel: "plain", alias: null });
+    expect(splitErLabel("(B)")).toEqual({ displayLabel: "(B)", alias: null });
+    expect(splitErLabel("A ()")).toEqual({ displayLabel: "A ()", alias: null });
+    expect(splitErLabel("A (B(C))")).toEqual({
+      displayLabel: "A (B(C))",
+      alias: null,
+    });
+    expect(splitErLabel("B.a (Some; label) @x")).toEqual({
+      displayLabel: "B.a (Some; label) @x",
+      alias: null,
+    });
+  });
+
+  test("resolves display label and alias while keeping the raw label", () => {
+    const document: ErDocument = documentOf(
+      [
+        "erDiagram",
+        '  User ||--o{ Post : "Post.authorId (PostAuthor)"',
+        "  User ||--o{ Post : plain",
+      ].join("\n"),
+    );
+    const resolved = resolveErFields(document);
+    expect(resolved[0].label).toBe("Post.authorId (PostAuthor)");
+    expect(resolved[0].displayLabel).toBe("Post.authorId");
+    expect(resolved[0].alias).toBe("PostAuthor");
+    expect(resolved[1].displayLabel).toBe("plain");
+    expect(resolved[1].alias).toBeNull();
+  });
+});
 
 describe("parseMermaidEr", () => {
   test("parses a header, implicit entities, every cardinality, and both line styles", () => {
