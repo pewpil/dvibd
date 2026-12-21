@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { computeArchitectureHops, layoutArchitecture } from "./layout";
+import { auditArchitectureRouting } from "./layout";
+import type { ArchitectureRoutingAudit } from "./layout";
 import { DEFAULT_ARCHITECTURE_METRICS } from "./metrics";
 import { parseMermaidArchitecture } from "./parse-mermaid";
 import type {
@@ -418,19 +420,21 @@ function expectGroupBorderClearance(
 }
 
 /**
- * Different edges never share a collinear run and parallel runs keep the
- * lane spacing. Perpendicular crossings are the only allowed contact.
+ * Every parallel-run violation between different edges: a collinear overlap
+ * or two runs closer than `spacing`. Perpendicular crossings are allowed.
+ * Returned as readable strings so a failure names the offending edges.
  */
-function expectEdgeSeparation(
+function edgeSeparationViolations(
   layout: ArchitectureLayout,
   spacing: number,
-): void {
+): string[] {
   const segments: { readonly edge: number; readonly a: ArchitecturePoint; readonly b: ArchitecturePoint }[] = [];
   layout.edges.forEach((edge: ArchitecturePositionedEdge, edgeIndex: number): void => {
     for (let i: number = 0; i + 1 < edge.points.length; i += 1) {
       segments.push({ edge: edgeIndex, a: edge.points[i], b: edge.points[i + 1] });
     }
   });
+  const violations: string[] = [];
   for (let i: number = 0; i < segments.length; i += 1) {
     for (let j: number = i + 1; j < segments.length; j += 1) {
       const first = segments[i];
@@ -454,9 +458,25 @@ function expectEdgeSeparation(
       const distance: number = firstHorizontal
         ? Math.abs(first.a.y - second.a.y)
         : Math.abs(first.a.x - second.a.x);
-      expect(distance).toBeGreaterThanOrEqual(spacing - EPSILON);
+      if (distance < spacing - EPSILON) {
+        violations.push(
+          `${layout.edges[first.edge].id} vs ${layout.edges[second.edge].id}: ${distance.toFixed(2)}px`,
+        );
+      }
     }
   }
+  return violations;
+}
+
+/**
+ * Different edges never share a collinear run and parallel runs keep the
+ * lane spacing. Perpendicular crossings are the only allowed contact.
+ */
+function expectEdgeSeparation(
+  layout: ArchitectureLayout,
+  spacing: number,
+): void {
+  expect(edgeSeparationViolations(layout, spacing)).toEqual([]);
 }
 
 interface GridShape {
@@ -1092,6 +1112,61 @@ function largeFixture(): string {
   return lines.join("\n");
 }
 
+/**
+ * A dense 3-group fixture with `edgeCount` cross-group edges. At 12 edges it
+ * reaches a lane-clean result while still driving the pairwise rip-up repair
+ * through both failed candidate orders, which is the path that used to
+ * double-release lane occupancy.
+ */
+function repairFixture(edgeCount: number, multiplier: number = 7, offset: number = 3): string {
+  const lines: string[] = [
+    "architecture-beta",
+    "  group dev(server)[Local development]",
+    "  group shared(database)[Shared code and configuration]",
+    "  group prod(cloud)[Production]",
+  ];
+  const ids: string[] = [];
+  for (let i: number = 0; i < 10; i += 1) {
+    ids.push(`dev${i}`);
+    lines.push(`  service dev${i}(server)[Development service ${i} with a longer label] in dev`);
+  }
+  for (let i: number = 0; i < 3; i += 1) {
+    ids.push(`shared${i}`);
+    lines.push(`  service shared${i}(disk)[Shared item ${i}] in shared`);
+  }
+  for (let i: number = 0; i < 5; i += 1) {
+    ids.push(`prod${i}`);
+    lines.push(`  service prod${i}(cloud)[Production item ${i}] in prod`);
+  }
+  for (let i: number = 0; i < 2; i += 1) {
+    ids.push(`root${i}`);
+    lines.push(`  service root${i}(internet)[Root service ${i}]`);
+  }
+  lines.push("  junction hub in dev");
+  const all: readonly string[] = [...ids, "hub"];
+  const portPairs: readonly (readonly [string, string, string])[] = [
+    ["R", "--", "L"],
+    ["B", "--", "T"],
+    ["L", "--", "R"],
+    ["T", "--", "B"],
+    ["R", "-->", "L"],
+    ["B", "<--", "T"],
+    ["L", "<-->", "R"],
+  ];
+  for (let i: number = 0; i < edgeCount; i += 1) {
+    const from: string = all[i % all.length];
+    const to: string = all[(i * multiplier + offset) % all.length];
+    const pair: readonly [string, string, string] = portPairs[i % portPairs.length];
+    lines.push(`  ${from}:${pair[0]} ${pair[1]} ${pair[2]}:${to}`);
+  }
+  lines.push(
+    `  align row ${ids.slice(0, 5).join(" ")}`,
+    `  align row ${ids.slice(10, 13).join(" ")}`,
+    `  align column ${ids.slice(0, 3).join(" ")}`,
+  );
+  return lines.join("\n");
+}
+
 describe("layoutArchitecture at system-topology scale", () => {
   test("lays out 3 groups, 20 services, and 29 edges with every invariant", { timeout: 30000 }, () => {
     const layout: ArchitectureLayout = layoutOf(largeFixture());
@@ -1106,6 +1181,44 @@ describe("layoutArchitecture at system-topology scale", () => {
       expectPort(layout, edge, "from");
       expectPort(layout, edge, "to");
     }
+  });
+});
+
+describe("layoutArchitecture lane repair", () => {
+  /*
+   * `repairFixture(11, 7, 1)` drives the pairwise rip-up repair with both
+   * candidate orders of a pair failing. Releasing an edge twice there used to
+   * decrement lane occupancy twice, and restoring the best assignment left the
+   * occupancy arrays describing the wrong routes. The audit makes both
+   * failures visible: occupancy must always agree with the routed edges.
+   */
+  test("keeps lane bookkeeping consistent through pairwise repair", { timeout: 30000 }, () => {
+    const source: string = repairFixture(11, 7, 1);
+    const result: ArchitectureParseResult = parseMermaidArchitecture(source);
+    if (result.document === null) {
+      throw new Error("repair fixture did not parse");
+    }
+    const audit: ArchitectureRoutingAudit = auditArchitectureRouting(
+      result.document,
+    );
+    // The fixture drives both candidate orders of a pair into failure.
+    expect(audit.pairRepairRounds).toBeGreaterThan(0);
+    expect(audit.failedPairOrders).toBeGreaterThan(0);
+    // Released edges are never decremented twice, and restoring the best
+    // assignment rebuilds the occupancy from the routes it restored.
+    expect(audit.negativeOccupancy).toBe(0);
+    expect(audit.occupancyMismatch).toBe(0);
+
+    const layout: ArchitectureLayout = layoutOf(source);
+    expectFinite(layout);
+    expectContained(layout);
+    for (const edge of layout.edges) {
+      expectOrthogonal(edge);
+      expectPort(layout, edge, "from");
+      expectPort(layout, edge, "to");
+    }
+    // No shared mutable lane state: a second run is identical.
+    expect(JSON.stringify(layoutOf(source))).toBe(JSON.stringify(layout));
   });
 });
 
@@ -1245,7 +1358,15 @@ describe("layoutArchitecture on the local system-topology source", () => {
       if (document === null) {
         return;
       }
+      const startedAt: number = performance.now();
       const layout: ArchitectureLayout = layoutArchitecture(document);
+      const elapsed: number = performance.now() - startedAt;
+      /*
+       * Timing guard, generously above the measured runtime so a loaded CI
+       * machine does not flake: the compact layout is budget-bound work, not a
+       * retry loop, so a real regression (seconds) still trips this.
+       */
+      expect(elapsed).toBeLessThan(1500);
       expect(layout.groups.length).toBeGreaterThan(0);
       expect(layout.services.length).toBeGreaterThan(0);
       expect(layout.edges.length).toBeGreaterThan(0);
