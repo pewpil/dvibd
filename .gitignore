@@ -56,8 +56,6 @@ pnpm-debug.log*
 # A hand-written skill that exists only in this repository is the exception:
 # add it below and track its directory.
 .agents/skills/*
-# Locally adapted skills are tracked because they are not retrievable upstream.
-!.agents/skills/git-commit/
 # !.agents/skills/<hand-written-skill>/
 
 # Generated Prisma clients

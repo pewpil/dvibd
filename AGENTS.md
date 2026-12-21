@@ -516,8 +516,9 @@ Notes:
 Use no em dash. Name the commands that were actually run. If no check ran,
 write `Verification: not run` and state why.
 
-The installed `git-commit` skill implements this policy. It still requires an
-explicit user request before it stages or commits anything.
+The `/commit` command (`commit.md` in the shell root's `.opencode/commands/`)
+implements this policy. It is a command, not an agent skill, and it still
+requires an explicit user request before it stages or commits anything.
 
 ## Deployment
 
@@ -557,13 +558,12 @@ Active agents live in `.opencode/agents/`:
 - Specialists: `planner`, `frontend`, `backend`, `database`, `debugger`,
   `devops`, `tester`, `reviewer`, `configurator`, and `uiux-designer`.
 
-Project stack skills and one local adaptation are installed under
-`.agents/skills/`. The Solid set ships with the installed packages; the
-Netlify, Prisma, Docker, and Microsoft TypeScript skills are fetched from
-their official repositories. `git-commit` is a local adaptation of the
-community-contributed `github/awesome-copilot` skill. New and changed
-scaffold-root skills are inherited from the scaffold root's `.opencode/skills/`
-directory; do not migrate or reinstall existing skills into `.agents/skills/`.
+Project stack skills are installed under `.agents/skills/`. The Solid set
+ships with the installed packages; the Netlify, Prisma, Docker, and Microsoft
+TypeScript skills are fetched from their official repositories. New and
+changed scaffold-root skills are inherited from the scaffold root's
+`.opencode/skills/` directory; do not migrate or reinstall existing skills into
+`.agents/skills/`.
 
 | Skill | Source | Primary owners |
 | --- | --- | --- |
@@ -574,7 +574,6 @@ directory; do not migrate or reinstall existing skills into `.agents/skills/`.
 | `docker-compose-patterns`, `docker-destructive-guardrails` | `docker/skills` | `database`, `devops` |
 | `typescript-strict` | `microsoft/typescript-skills` | `frontend`, `backend`, `database`, `tester`, `reviewer` |
 | `typescript-update` | `microsoft/typescript-skills` | `devops`, `reviewer` |
-| `git-commit` | `github/awesome-copilot`, adapted locally | `orchestrator`, `devops` |
 | `archify` | `tt-a1i/archify` (Apache-2.0) | `planner`, `frontend`, `backend`, `database`, `devops`, `orchestrator` |
 | `archify-pr` | `tt-a1i/archify` (Apache-2.0) | `devops` |
 | `supabase` | `supabase/agent-skills` (MIT) | `backend`, `database`, `devops` |
@@ -614,12 +613,6 @@ tracked retrieval record: it stores the source, commit, path, license, and
 hash for every installed skill. A hand-written skill that cannot be retrieved
 from an upstream source is the only tracked exception; add it below the ignore
 rule in `.gitignore`.
-
-`git-commit` is the one tracked local adaptation. Its directory is re-included
-by `.gitignore`, and `skills-lock.json` records it with
-`installMode: "tracked"`. The installer verifies its hash and does not fetch or
-overwrite it. Its `SOURCE.md` records the upstream commit, license, and every
-local change.
 
 `archify` and `archify-pr` are third-party Apache-2.0 skills. They are
 script-bearing: `archify.mjs` renders and validates diagrams, `archify-pr.mjs`

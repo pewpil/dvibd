@@ -163,10 +163,9 @@ diagram files in the same change. They are not committed. See
 ## Agents and skills
 
 Project instructions live in `AGENTS.md` and each app's `AGENTS.md`. Active
-OpenCode agents live in `.opencode/agents/`. The official Solid 2.0,
-Netlify, Prisma, Docker, and Microsoft TypeScript skills, the locally adapted
-`git-commit` skill, and the third-party Archify diagram skills, are installed
-under `.agents/skills/`.
+OpenCode agents live in `.opencode/agents/`. The official Solid 2.0, Netlify,
+Prisma, Docker, and Microsoft TypeScript skills and the third-party Archify
+diagram skills are installed under `.agents/skills/`.
 `skills-lock.json` records each source, commit, license, and hash. Restore the
 upstream skills after a dependency change with:
 

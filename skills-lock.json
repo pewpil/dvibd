@@ -185,15 +185,6 @@
       "computedHash": "71be08e87807f0771bac4ef404b4d041299d63daafa010ab94c6691ec83aa1ab",
       "license": "MIT"
     },
-    "git-commit": {
-      "source": "github/awesome-copilot",
-      "sourceType": "local-adaptation",
-      "upstreamCommit": "ddc1b0bf3722e2e08edf8178bf9a53b7b72f3268",
-      "upstreamSkillPath": "skills/git-commit/SKILL.md",
-      "installMode": "tracked",
-      "computedHash": "9457d137c94570c7852e2566adbdde77d89d70f5b4f7073a1b75232691dfc8ab",
-      "license": "MIT"
-    },
     "archify": {
       "source": "tt-a1i/archify",
       "sourceType": "github",
