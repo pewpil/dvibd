@@ -235,11 +235,12 @@ function TransitionShape(props: {
 
 function TransitionLabel(props: {
   label: StatePositionedLabel;
+  edgeId: string;
   metrics: StateMetrics;
   selected: boolean;
 }): JSX.Element {
   return (
-    <g id={style.edgeLabel}>
+    <g id={style.edgeLabel} data-edge-id={props.edgeId}>
       <rect
         id={style.edgeLabelChip}
         class={{ [style.edgeLabelChipSelected]: props.selected }}
@@ -425,6 +426,7 @@ export default function StateView(props: StateViewProps): JSX.Element {
                 {(label) => (
                   <TransitionLabel
                     label={label()}
+                    edgeId={transition.id}
                     metrics={metrics()}
                     selected={transitionSelected(props.selection, transition.id)}
                   />

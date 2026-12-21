@@ -134,7 +134,7 @@ function EdgeLabelShape(props: {
   return (
     <Show when={props.edge.label}>
       {(label) => (
-        <g>
+        <g data-edge-id={props.edge.id}>
           <rect
             id={style.edgeLabelChip}
             class={{ [style.edgeLabelChipSelected]: props.selected }}

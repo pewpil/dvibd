@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { captureArtifact, expectNoDiagnostics } from "@solidjs/diagnostics";
 import { cleanup, render } from "@solidjs/testing-library";
 import { flush } from "solid-js";
@@ -277,6 +278,49 @@ describe("FlowchartView", () => {
     expect(label).toBeDefined();
     const group: SVGGElement | null = label?.closest("g") ?? null;
     expect(group?.querySelector("rect")).not.toBeNull();
+  });
+
+  test("carries the owning edge id on each label group", () => {
+    const layout: FlowLayout = layoutOf(SOURCE);
+    const { container } = renderView(layout);
+    const svg: SVGSVGElement = svgOf(container);
+    const labelLayer: SVGGElement | null = svg.querySelector<SVGGElement>(
+      `g[id="${style.edgeLabels}"]`,
+    );
+    if (labelLayer === null) {
+      throw new Error("Expected the edge label layer");
+    }
+    const labelled: readonly FlowPositionedEdge[] = layout.edges.filter(
+      (edge: FlowPositionedEdge): boolean => edge.label !== null,
+    );
+    expect(labelled.length).toBeGreaterThan(0);
+
+    for (const edge of labelled) {
+      const group: SVGGElement | null = labelLayer.querySelector<SVGGElement>(
+        `g[data-edge-id="${edge.id}"]`,
+      );
+      expect(group).not.toBeNull();
+      const chip: Element | null | undefined = group?.querySelector(
+        `rect[id="${style.edgeLabelChip}"]`,
+      );
+      expect(chip?.closest("[data-edge-id]")).toBe(group);
+      const text: Element | null | undefined = group?.querySelector(
+        `text[id="${style.edgeLabelText}"]`,
+      );
+      expect(text?.closest("[data-edge-id]")).toBe(group);
+    }
+    // Only a labelled edge adds a label group: no orphan hit target.
+    expect(labelLayer.querySelectorAll("g[data-edge-id]")).toHaveLength(
+      labelled.length,
+    );
+  });
+
+  test("keeps label pointer events in the CSS contract", () => {
+    const css: string = readFileSync(
+      "src/styles/components/FlowchartView.module.css",
+      "utf8",
+    );
+    expect(css).toMatch(/& > g#edgeLabels > g \{[\s\S]*?pointer-events: auto;/);
   });
 
   test("keeps solid and dotted edges distinct", () => {

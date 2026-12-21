@@ -64,6 +64,12 @@ figure#flowchart {
     }
 
     & > g#edgeLabels > g {
+      /*
+       * The label chip and text are part of their owning edge's hit target;
+       * the figure's pointer-events: none still clears the blank label space.
+       */
+      pointer-events: auto;
+
       & > rect#edgeLabelChip {
         fill: var(--bg);
         stroke: var(--line);

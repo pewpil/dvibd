@@ -5,7 +5,7 @@ import { flush } from "solid-js";
 import { afterEach, describe, expect, test } from "vitest";
 import StateView from "./StateView";
 import { layoutState } from "../lib/state/layout";
-import type { StateLayout } from "../lib/state/layout";
+import type { StateLayout, StatePositionedTransition } from "../lib/state/layout";
 import { parseMermaidState } from "../lib/state/parse-mermaid";
 import type { StateDocument, StateParseResult } from "../lib/state/types";
 import { markerNodeId, stateNodeId } from "../lib/navigation/state";
@@ -212,6 +212,36 @@ describe("StateView", () => {
     expect(note?.textContent).toContain("Stream stays open");
   });
 
+  test("carries the owning transition id on each label group", () => {
+    const layout: StateLayout = layoutOf();
+    const { container } = renderView(layout);
+    const svg: SVGSVGElement = svgOf(container);
+    const labelled: readonly StatePositionedTransition[] =
+      layout.transitions.filter(
+        (transition: StatePositionedTransition): boolean =>
+          transition.label !== null,
+      );
+    expect(labelled.length).toBeGreaterThan(0);
+
+    for (const transition of labelled) {
+      const group: SVGGElement | null = svg.querySelector<SVGGElement>(
+        `g[id="${style.edgeLabel}"][data-edge-id="${transition.id}"]`,
+      );
+      expect(group).not.toBeNull();
+      const chip: Element | null | undefined = group?.querySelector(
+        `rect[id="${style.edgeLabelChip}"]`,
+      );
+      expect(chip?.closest("[data-edge-id]")).toBe(group);
+      const text: Element | null | undefined = group?.querySelector(
+        `text[id="${style.edgeLabelText}"]`,
+      );
+      expect(text?.closest("[data-edge-id]")).toBe(group);
+    }
+    expect(
+      svg.querySelectorAll(`g[id="${style.edgeLabel}"][data-edge-id]`),
+    ).toHaveLength(labelled.length);
+  });
+
   test("escapes hostile label text instead of rendering markup", () => {
     const layout: StateLayout = layoutOf(
       'stateDiagram-v2\n  state "Safe <script>alert(1)</script> text" as Hostile\n  Hostile --> Done\n',
@@ -315,6 +345,16 @@ describe("StateView", () => {
     );
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i);
     expect(css).not.toMatch(/\b(rgb|rgba|hsl|hsla)\(/i);
+  });
+
+  test("keeps label pointer events in the CSS contract", () => {
+    const css: string = readFileSync(
+      "src/styles/components/StateView.module.css",
+      "utf8",
+    );
+    expect(css).toMatch(
+      /& > g#edgeLabels > g#edgeLabel \{[\s\S]*?pointer-events: auto;/,
+    );
   });
 
   test("renders without reactive diagnostics", async () => {

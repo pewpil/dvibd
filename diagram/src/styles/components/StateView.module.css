@@ -43,6 +43,12 @@ figure#stateView {
     }
 
     & > g#edgeLabels > g#edgeLabel {
+      /*
+       * The label chip and text are part of their owning transition's hit
+       * target; the figure's pointer-events: none still clears the rest.
+       */
+      pointer-events: auto;
+
       & > rect#edgeLabelChip {
         fill: var(--bg);
         stroke: var(--line);
